@@ -33,6 +33,7 @@ class Scanner(Protocol):
     summary: ClassVar[str]
     # Youpdated sources this scanner's finds go under
     sources: ClassVar[tuple[str, ...]]
+    # Programs a scanner runs that would go online on their own are given environment variables turning that off: see each scanner's ENV
 
     def available(self) -> bool:
         """If there's anything to scan here: right OS, program on PATH, directory present. No subprocesses"""
@@ -43,8 +44,13 @@ class Scanner(Protocol):
         ...
 
 
+def neutral_directory() -> Path:
+    """Where programs are run from: the root of the home folder's drive"""
+    return Path(Path.home().anchor or os.sep)
+
+
 def run(program: str, *args: str, timeout: float, env: Mapping[str, str] | None = None) -> str:
-    """``program args`` output, found on PATH and run with ``env`` added to the environment"""
+    """``program args`` output, found on PATH and run from ``neutral_directory()`` with ``env`` added to the environment"""
     command = " ".join((program, *args))
     path = shutil.which(program)
     if path is None:
@@ -52,7 +58,7 @@ def run(program: str, *args: str, timeout: float, env: Mapping[str, str] | None 
     try:
         done = subprocess.run(
             [path, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout, env={**os.environ, **(env or {})},
+            timeout=timeout, env={**os.environ, **(env or {})}, cwd=neutral_directory(),
         )
     except subprocess.TimeoutExpired:
         raise ScanError(f"`{command}` took longer than {timeout:g} seconds") from None

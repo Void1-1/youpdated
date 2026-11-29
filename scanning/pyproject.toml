@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Void1-1", email = "161782542+Void1-1@users.noreply.github.com" }]
-keywords = ["updates", "release-tracking", "steam", "sparkle", "winget", "youpdated"]
+keywords = ["updates", "release-tracking", "steam", "sparkle", "winget", "homebrew", "pipx", "npm", "electron", "youpdated"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",

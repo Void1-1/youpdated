@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -78,7 +79,7 @@ def registry(monkeypatch, root: Path | None, uninstall=None, packages=None) -> _
         hive, path = entry["root"].split(":\\", 1)
         values = {
             name: entry[name] for name in ("DisplayName", "Publisher", "DisplayVersion", "SystemComponent",
-                                          "ParentKeyName", "ReleaseType")
+                                          "ParentKeyName", "ReleaseType", "InstallLocation")
             if entry.get(name) is not None
         }
         keys.setdefault((hive, path), {})[entry["key"]] = values
@@ -285,3 +286,24 @@ def test_a_path_in_a_name_doesnt_backtrack_forever():
         normalize(opening + "a\\" * 26 + " x", "")
     assert time.perf_counter() - started < 2
     assert normalize("Tool (C:\\Program Files\\Tool\\)", "").name == "Tool"
+
+
+def test_a_program_is_where_its_installer_recorded(tmp_path):
+    from youpdated_scanning.winget import install_location
+
+    folder = tmp_path / "Programs" / "some-app"
+    # quoted, with the separator after it
+    assert install_location(Program("App", "App", location=f'"{folder}{os.sep}"')) == folder.resolve()
+    assert install_location(Program("App", "App", location=str(folder))) == folder.resolve()
+    # a drive's root, or nothing recorded
+    assert install_location(Program("App", "App", location=folder.anchor)) is None
+    assert install_location(Program("App", "App", location="  ")) is None
+    assert install_location(Program("App", "App")) is None
+
+
+def test_the_registry_reader_keeps_install_locations(monkeypatch, tmp_path):
+    hklm = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+    (program,) = registry(monkeypatch, tmp_path, uninstall=[
+        {"root": hklm, "key": "App", "DisplayName": "App", "InstallLocation": r"C:\Program Files\App"},
+    ], packages=[]).programs()
+    assert program.location == r"C:\Program Files\App"

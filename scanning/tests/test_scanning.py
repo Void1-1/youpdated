@@ -115,3 +115,34 @@ def test_an_unexpected_error_is_a_warning_and_the_rest_still_run(scanners):
     assert [item.entry for item in scan(found)] == ["440"]
     assert found.warnings == ["broken failed: KeyError: 'CFBundleIdentifier'"]
     assert found.entries == {"steam": ["440"]}
+
+
+def test_one_scanners_finds_can_share_a_folder(scanners, tmp_path):
+    # winget programs of one suite can record the same InstallLocation
+    suite = tmp_path / "Suite"
+    scanners["winget"] = Fake([Installed("winget", "Vendor.One", where=suite), Installed("winget", "Vendor.Two", where=suite)])
+    scanners["electron"] = Fake([Installed("git", "github.com/vendor/suite", where=suite)])
+    found = Found()
+    scan(found)
+    assert found.entries == {"winget": ["Vendor.One", "Vendor.Two"]}
+
+
+def test_package_managers_run_before_browsers_and_app_feeds():
+    order = list(SCANNERS)
+    managers = ("homebrew", "winget", "flatpak", "pipx", "uv", "npm", "cargo", "go", "dotnet")
+    assert max(order.index(name) for name in managers) < order.index("browsers") < order.index("apps") < order.index("electron")
+
+
+def test_programs_run_from_a_folder_no_project_can_be_in(monkeypatch, tmp_path):
+    import subprocess
+
+    from youpdated_scanning import base
+
+    calls = []
+    monkeypatch.setattr(base.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(base.subprocess, "run", lambda command, **kwargs: calls.append(kwargs) or subprocess.CompletedProcess(command, 0, "", ""))
+    monkeypatch.chdir(tmp_path)
+    base.run("npm", "root", "-g", timeout=1)
+    (kwargs,) = calls
+    assert kwargs["cwd"] == base.neutral_directory()
+    assert kwargs["cwd"].parent == kwargs["cwd"]

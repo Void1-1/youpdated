@@ -220,7 +220,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scans.add_argument(
         "--only", action="append", metavar="SCANNER",
-        help="run only this scanner (steam, apps, winget, homebrew, flatpak)",
+        help="run only this scanner (repeatable), such as steam, homebrew, or apps",
     )
     scans.add_argument("-c", "--config", metavar="CONFIG", help=CONFIG_HELP)
     scans.add_argument("--test", action="store_true", help="show changes without writing")

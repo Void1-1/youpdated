@@ -125,9 +125,16 @@ If a dependency is found that no source can watch, it is listed as skipped: a de
 - **homebrew**: formulae and casks you installed. A cask's app isn't also added as its Sparkle feed.
 - **winget** (Windows): programs and Store apps winget can identify, under their winget id. Runtimes apps install on their own (VC++ Redistributable, the Windows App SDK) are left out.
 - **flatpak** (Linux): apps installed from Flathub, under `flathub`.
+- **pipx** and **uv**: Python apps installed with `pipx install` or `uv tool install`, under `pypi`. Ones installed from git, a URL, a path, or another index are left out, and so is Youpdated itself.
+- **npm**: packages installed with `npm install -g`, under `npm`, except npm and corepack, which come with Node.js, and packages `npm link`ed.
+- **cargo**: programs installed from crates.io with `cargo install`, under `crates`.
+- **go**: programs installed with `go install module@version`, under `go`, read from each program's build info. Ones built from a checkout (`(devel)`) are left out.
+- **dotnet**: .NET tools installed with `dotnet tool install -g`, under `nuget`. Needs the .NET 8 SDK or later.
+- **browsers** (macOS, Linux): Chrome, Brave, Firefox, and Edge, under `browser`. Only the stable channel is found. On Windows, winget finds them.
 - **apps** (macOS): apps in `/Applications` and `~/Applications` from the App Store, under `appstore`, or with a Sparkle feed, under `sparkle`. An App Store app is added by its bundle id, unless the config already lists it by number. iPhone and iPad apps aren't read.
+- **electron**: Electron apps that update from GitHub releases (their `app-update.yml` says `provider: github`), under `git`. An app winget or Homebrew installed is left to them.
 
-Scanning is local: it reads files and the registry, and runs `brew`, `flatpak`, and `mdls` (Spotlight's index), which only read what's installed. Nothing is fetched.
+Scanning is local: it reads files and the registry, and runs `brew`, `flatpak`, `pipx`, `uv`, `npm`, `dotnet`, and `mdls` (Spotlight's index), which only read what's installed. Each is run from the drive's root folder, so a project's settings don't apply, and with its own update checks, telemetry, and downloads turned off. cargo's and Go's programs are read from their files, without running `cargo` or `go`. Nothing is fetched.
 
 ## Machine-readable output
 

@@ -39,6 +39,8 @@ class Program:
     name: str
     publisher: str = ""
     version: str | None = None
+    # InstallLocation, where recorded
+    location: str | None = None
 
 
 @dataclass(frozen=True)
@@ -194,7 +196,8 @@ class _Registry:
                 ):
                     continue
                 program = Program(
-                    key, name, _string(values.get("Publisher")) or "", _string(values.get("DisplayVersion")) or None
+                    key, name, _string(values.get("Publisher")) or "", _string(values.get("DisplayVersion")) or None,
+                    _string(values.get("InstallLocation")),
                 )
                 programs.setdefault((key.casefold(), name), program)
         return list(programs.values())
@@ -249,6 +252,17 @@ def _values(winreg, key) -> dict[str, object]:
         index += 1
 
 
+def install_location(program: Program) -> Path | None:
+    """Where ``program`` is installed, so a later scanner reading that folder (electron) leaves it to winget"""
+    location = (program.location or "").strip().strip('"').strip()
+    if not location or Path(location).parent == Path(location):
+        return None
+    try:
+        return Path(location).resolve()
+    except OSError:
+        return None
+
+
 def _string(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
@@ -278,7 +292,7 @@ class WingetScanner:
             for program in programs:
                 match = index.match_program(program)
                 if match:
-                    found.append(Installed("winget", match[0], match[1], program.version))
+                    found.append(Installed("winget", match[0], match[1], program.version, install_location(program)))
             for full in packages:
                 package = parse_package_full_name(full)
                 match = index.match_package(package) if package else None
