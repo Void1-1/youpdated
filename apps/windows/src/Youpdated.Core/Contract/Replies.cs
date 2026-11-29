@@ -79,6 +79,8 @@ public sealed record NotifyReply(Notify Notify);
 
 public sealed record PriorityReply(Priority Priority);
 
+public sealed record InstalledReply(string? Installed, bool UpdateAvailable);
+
 /// <summary>A followed item's rules: <c>filters.get</c> and <c>filters.set</c></summary>
 /// <param name="Match">Globs; empty keeps every version</param>
 /// <param name="SkipPrereleasesInherited">The config skips them for the source</param>

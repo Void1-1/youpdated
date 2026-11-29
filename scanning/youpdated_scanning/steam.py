@@ -198,7 +198,7 @@ class SteamScanner:
         name = name.strip() if isinstance(name, str) and name.strip() else None
         if appid in TOOL_APPIDS or (name and TOOL_NAME_RE.match(name)):
             return None
-        build = _get(app, "buildid")
         installdir = _get(app, "installdir")
         where = (steamapps / "common" / installdir).resolve() if isinstance(installdir, str) and installdir else None
-        return Installed("steam", appid, name, build if isinstance(build, str) and build != "0" else None, where)
+        # No version: the manifest's `buildid` is a build number, and Steam's news items have no version to compare it to
+        return Installed("steam", appid, name, None, where)

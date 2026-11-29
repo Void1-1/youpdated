@@ -534,6 +534,25 @@ def _parse_min(value: Any, where: str, what: str) -> tuple[int, ...]:
     return numbers
 
 
+def parse_installed(value: Any, where: str, what: str = "installed") -> str | None:
+    """An entry's ``installed:`` version as written"""
+    if value is None:
+        return None
+    if isinstance(value, float):
+        raise ConfigError(
+            f"{where}`{what}` must be in quotes, as YAML reads {value} as a number "
+            f'and drops trailing zeros: "{value}"'
+        )
+    readable = isinstance(value, (str, int)) and not isinstance(value, bool)
+    text = str(value).strip() if readable else ""
+    if release(text) is None:
+        raise ConfigError(
+            f"{where}`{what}` must be the version you have, like "
+            f'"1.4.2" or "v3.13.0"; got {value!r}'
+        )
+    return text
+
+
 def _parse_versions(raw: Any, where: str) -> dict[str, dict[str, Any]]:
     """Parse top-level ``versions:``"""
     if raw is None:

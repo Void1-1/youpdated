@@ -59,6 +59,7 @@ Used for the desktop apps and `youpdated api serve` to communicate. [contract.sc
 - **Item ids** are opaque and stable for as long as the item is in the inbox.
 - **Baselines.** A target's first check records what exists without notification (as normal in cli). Its newest item goes into the inbox with `read: true` and `baseline: true`. After `targets.add`, the app checks the new `targets` with `check {"targets": [...]}`.
 - **Filters** are an entry's `ignore: [prerelease]` and `versions:` rules. `filters.get` and `filters.set` give the rules the entry runs under. `filters.set` takes every rule and writes the entry only what differs. After, the app checks the target. `filters.preview` fetches what the source lists currently, so the app doesn't have to match patterns itself, and keeps it for ten minutes.
+- **Installed versions.** A target's `installed` is its entry's `installed:` version, and `update_available` says a later release has been seen. `installed.set` writes it, or takes it out for a null or empty `version`. Only releases after it are reported, and a target's first check reports them instead of recording them silently. An engine before it sends neither field: read them as null and false.
 - **Alerts** are OS notifications the engine wants posted
   - High priority: one alert per target.
   - Normal: one combined alert per check. While a digest time is set there's none, and the items are `held` until `digest.send`. Turning the digest off sends what it held with the next check, in its `items` and `alerts`.

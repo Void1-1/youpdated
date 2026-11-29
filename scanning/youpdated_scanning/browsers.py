@@ -36,6 +36,18 @@ DESKTOP_FILES = {
     "microsoft-edge.desktop": "edge",
 }
 NAMES = {"chrome": "Google Chrome", "brave": "Brave", "firefox": "Firefox", "edge": "Microsoft Edge"}
+# Brave's bundle version puts its Chromium's major first: 158.1.100.59 is Brave 1.100.59
+_BRAVE_RE = re.compile(r"^\d+\.(\d+\.\d+\.\d+)$")
+
+
+def comparable(browser: str, version: str | None) -> str | None:
+    """``version`` as the browser source numbers ``browser``'s releases, or None when it can't be"""
+    if version is None or browser != "brave":
+        return version
+    found = _BRAVE_RE.match(version)
+    return found.group(1) if found else None
+
+
 _CHANNEL_RE = re.compile(r"""pref\(\s*["']app\.update\.channel["']\s*,\s*["']([^"']+)["']""")
 
 
@@ -93,8 +105,8 @@ class BrowsersScanner:
                 browser = BUNDLE_IDS.get(_text(info, "CFBundleIdentifier") or "") if info else None
                 if browser is None or (browser == "firefox" and firefox_channel(app) not in (None, "release")):
                     continue
-                version = _text(info, "CFBundleShortVersionString", "CFBundleVersion")
-                yield Installed("browser", browser, NAMES[browser], version, app.resolve())
+                version = _text(info, "CFBundleShortVersionString")
+                yield Installed("browser", browser, NAMES[browser], comparable(browser, version), app.resolve())
 
     def scan_linux(self) -> Iterable[Installed]:
         for directory in desktop_dirs() if self.dirs is None else self.dirs:

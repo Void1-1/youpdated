@@ -1,0 +1,17 @@
+{
+  "description": "null takes the entry's `installed:` out",
+  "request": {
+    "id": 74,
+    "op": "installed.set",
+    "source": "git",
+    "key": "github.com/python/cpython",
+    "version": null
+  },
+  "events": [],
+  "reply": {
+    "id": 74,
+    "ok": true,
+    "installed": null,
+    "update_available": false
+  }
+}

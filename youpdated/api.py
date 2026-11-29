@@ -53,6 +53,7 @@ from .edit import (
     remove_from_config,
     requested_urls,
     set_entry_rules,
+    set_installed,
     set_notify,
     set_privacy,
     write_config,
@@ -65,7 +66,14 @@ from .registry import all_aliases, all_sources, canonical_name, get_source
 from .runner import RunResult, _split_entry_rules, build_targets, record, run
 from .sources.base import ConfigEntryError, parse_iso
 from .state import State, StateBusy, StateError, inbox_id, stamp
-from .versions import ANY_BUMP, BUMPS, VersionRules, format_release, suggest_patterns
+from .versions import (
+    ANY_BUMP,
+    BUMPS,
+    VersionRules,
+    format_release,
+    newer_than,
+    suggest_patterns,
+)
 
 CONTRACT = 1
 
@@ -92,6 +100,7 @@ OPS = (
     "notify.set",
     "notify.test",
     "priority.set",
+    "installed.set",
     "filters.get",
     "filters.set",
     "filters.preview",
@@ -324,6 +333,8 @@ def target_rows(targets: list[Target], state: State) -> list[dict[str, Any]]:
     baselines = state.cache_items("baseline")
     unread = state.inbox_unread_by_target()
     latest = state.latest()
+    # what a `bump:` target shows: its highest release, not its newest
+    tops = state.latest("top")
     problems, _ = stored_problems(state)
     listed = []
     seen: set[Key] = set()
@@ -353,8 +364,19 @@ def target_rows(targets: list[Target], state: State) -> list[dict[str, Any]]:
             "last_error": error,
             "unread": unread.get(key, 0),
             "latest": latest.get(key),
+            "installed": t.versions.installed,
+            "update_available": update_available(
+                t.versions.installed, latest.get(key), tops.get(key) if t.versions.bump else None
+            ),
         })
     return listed
+
+
+def update_available(installed: str | None, *items: dict[str, Any] | None) -> bool:
+    """If any of a target's recorded ``items`` (``{version, ...}``) is a later release than ``installed``"""
+    if installed is None:
+        return False
+    return any(item is not None and newer_than(item.get("version"), installed) for item in items)
 
 
 def _problem(error: RunError) -> dict[str, str | None]:
@@ -1376,6 +1398,30 @@ class Engine:
             state.set_priority(canonical_name(source), key, priority)
         return {"priority": priority}
 
+    def op_installed_set(self, p: _Params) -> dict[str, Any]:
+        name, key = self._watched(p)
+        version = p.get("version", "str?", required=True)
+        p.done()
+        version = version.strip() if version is not None else None
+        path, text = self._config_text()
+        if not entries_watching(text, name, key):
+            raise ApiError("not_found", f"not watching {key} under {name}")
+        try:
+            change = set_installed(text, name, key, version or None)
+        except ConfigError as exc:
+            raise _bad(str(exc)) from exc
+        if change.applied:
+            self._write_config(path, change.text)
+        config = self._config()
+        targets, _ = build_targets(config)
+        with self._history(config) as state:
+            row = next(
+                (r for r in target_rows(targets, state) if (r["source"], r["key"]) == (name, key)), None
+            )
+        if row is None:
+            raise ApiError("not_found", f"not watching {key} under {name}")
+        return {"installed": row["installed"], "update_available": row["update_available"]}
+
     # filters: an entry's `ignore: [prerelease]` and `versions:`
 
     def _watched(self, p: _Params) -> Key:
@@ -1397,7 +1443,7 @@ class Engine:
             locked = "It's listed multiple times in the config, so its filters are edited there."
         elif len(hit.keys) > 1:
             locked = "Its config entry follows other items too, so its filters are edited there."
-        _, own, _ = _split_entry_rules(hit.entry, hit.section)
+        _, own, _, _ = _split_entry_rules(hit.entry, hit.section)
         listed = hit.entry.get("ignore") if isinstance(hit.entry, dict) else None
         # as build_targets gives them to the entry
         names = tuple(dict.fromkeys((name, hit.section)))

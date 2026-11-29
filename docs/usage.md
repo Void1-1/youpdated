@@ -64,11 +64,15 @@ youpdated add https://neovim.io        # a web page can be fetched first, if you
 youpdated add -y https://youtu.be/dQw4w9WgXcQ # a video adds its channel; -y fetches without asking
 youpdated remove git neovim/neovim     # stop watching it; any form works, like the full URL
 youpdated rm --wipe 440                # and delete its history
+youpdated installed pypi django 5.1.4  # the version you have: only later releases are reported
+youpdated installed pypi django --clear # forget it
+youpdated add pypi django --installed 5.1.4 # watch something, starting from the version you have
 youpdated import package.json Brewfile # watch everything listed in dependency files
 youpdated import --test requirements.txt # show what it would add without writing
 youpdated import --format requirements.txt <(pip freeze) # a pipe works too
 youpdated scan --test                  # what's installed here that could be watched (needs youpdated[scanning])
 youpdated scan --only steam            # watch every installed Steam game
+youpdated scan                         # again later: keeps installed versions current
 youpdated edit                         # open the config in the default editor
 youpdated init --force                 # rewrite the starter config
 youpdated init --encrypt               # starter config written encrypted from the start
@@ -87,7 +91,9 @@ Every command that reads the config takes `-c NAME` for a [named config](configu
 
 A check records what it found only once its report is out, so if the report or the `--rss` file can't be written, the same updates are reported again next time. `--since` narrows the report: a new item older than the window is left unrecorded, and a check without `--since` still reports. `--test` sends nothing, and lists the config's problems, such as an entry no source can read, in the `problems` panel, which counts for `--fail-on-error`. One run at a time uses a history file; another waits up to a minute for it, then exits `1`.
 
-`list` shows all watched targets, grouped by source and with some check info (latest version, stale-ness). Nothing is fetched externally, and it doesn't wait for a running check to finish. An item without a version shows it's title. A target with a `versions: {bump: ...}` rule shows the highest release. A target is flagged `⚠ failing` when its last check failed and it hasn't fetched cleanly for 12 hours. A skipped target is never flagged.
+`list` shows all watched targets, grouped by source and with some check info (latest version, stale-ness). Nothing is fetched externally, and it doesn't wait for a running check to finish. An item without a version shows it's title. A target with a `versions: {bump: ...}` rule shows the highest release. A target with an [installed version](configuration.md#installed-versions) shows `5.1.4 → 5.2.0` when a later release is out. `--json` gives `installed` and `update_available`. A target is flagged `⚠ failing` when its last check failed and it hasn't fetched cleanly for 12 hours. A skipped target is never flagged.
+
+`installed` sets an entry's [installed version](configuration.md#installed-versions): the version you have, so only later releases are reported. The entry is named the way `add` takes it, with the version last: `youpdated installed git neovim/neovim v0.11.2`. `--clear` takes it out, and `--test` shows the change. It says when an earlier check already saw a later release. `add --installed VERSION` sets it for the one entry it adds, or for one already watched. With an installed version, a new entry's first check reports the releases after it instead of recording them silently.
 
 `add` and `rm` (or `remove`) edit the config in place and keep comments and layout. `rm` removes entries watching what you name, including options and comments.
 
@@ -133,6 +139,8 @@ If a dependency is found that no source can watch, it is listed as skipped: a de
 - **browsers** (macOS, Linux): Chrome, Brave, Firefox, and Edge, under `browser`. Only the stable channel is found. On Windows, winget finds them.
 - **apps** (macOS): apps in `/Applications` and `~/Applications` from the App Store, under `appstore`, or with a Sparkle feed, under `sparkle`. An App Store app is added by its bundle id, unless the config already lists it by number. iPhone and iPad apps aren't read.
 - **electron**: Electron apps that update from GitHub releases (their `app-update.yml` says `provider: github`), under `git`. An app winget or Homebrew installed is left to them.
+
+Each find's installed version is written as its entry's [`installed:`](configuration.md#installed-versions), so the first check reports what's out since. Scanning again updates it on entries that already have one, and leaves alone those that don't. A version that's numbered differently from the source's releases isn't written.
 
 Scanning is local: it reads files and the registry, and runs `brew`, `flatpak`, `pipx`, `uv`, `npm`, `dotnet`, and `mdls` (Spotlight's index), which only read what's installed. Each is run from the drive's root folder, so a project's settings don't apply, and with its own update checks, telemetry, and downloads turned off. cargo's and Go's programs are read from their files, without running `cargo` or `go`. Nothing is fetched.
 

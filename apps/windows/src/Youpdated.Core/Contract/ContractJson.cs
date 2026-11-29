@@ -30,6 +30,7 @@ namespace Youpdated.Core.Contract;
 [JsonSerializable(typeof(PrivacyReply))]
 [JsonSerializable(typeof(NotifyReply))]
 [JsonSerializable(typeof(PriorityReply))]
+[JsonSerializable(typeof(InstalledReply))]
 [JsonSerializable(typeof(Filters))]
 [JsonSerializable(typeof(FiltersPreview))]
 [JsonSerializable(typeof(ProblemsListReply))]

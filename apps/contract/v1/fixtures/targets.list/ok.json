@@ -22,7 +22,9 @@
           "version": "app-v1.1.0",
           "title": "app-v1.1.0",
           "published": "2026-10-29T06:00:00Z"
-        }
+        },
+        "installed": null,
+        "update_available": false
       },
       {
         "source": "git",
@@ -37,7 +39,9 @@
           "version": "v3.14.7",
           "title": "v3.14.7",
           "published": "2026-10-28T14:02:11Z"
-        }
+        },
+        "installed": "3.14.5",
+        "update_available": true
       },
       {
         "source": "steam",
@@ -52,7 +56,9 @@
           "version": null,
           "title": "CLTF2 Halloween Cup",
           "published": "2026-10-28T19:30:00Z"
-        }
+        },
+        "installed": null,
+        "update_available": false
       },
       {
         "source": "npm",
@@ -67,7 +73,9 @@
           "version": "19.3.0",
           "title": "19.3.0",
           "published": "2026-10-27T21:15:40Z"
-        }
+        },
+        "installed": "19.3.0",
+        "update_available": false
       },
       {
         "source": "itch",
@@ -82,7 +90,9 @@
           "version": "0.9",
           "title": "Bar 0.9 is out",
           "published": "2026-10-25T10:00:00Z"
-        }
+        },
+        "installed": null,
+        "update_available": false
       },
       {
         "source": "youtube",
@@ -93,7 +103,9 @@
         "last_checked": null,
         "last_error": "FetchError: https://www.youtube.com/feeds/videos.xml?channel_id=UC123: HTTP 404",
         "unread": 0,
-        "latest": null
+        "latest": null,
+        "installed": null,
+        "update_available": false
       }
     ]
   }

@@ -138,3 +138,22 @@ def test_the_number_comes_from_spotlights_index(monkeypatch, result, number):
     app = Path("/Applications/Xcode.app")
     assert MacAppsScanner().app_store_number(app) == number
     assert calls == [["/usr/bin/mdls", "-raw", "-name", "kMDItemAppStoreAdamID", str(app)]]
+
+
+def test_only_a_short_version_compares_with_the_app_store(machine):
+    app = install(machine / "Applications", "ProtonVPN", "ProtonVPN.plist", receipt=True)
+    info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    del info["CFBundleShortVersionString"]
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+    (item,) = scan(machine)
+    assert (item.source, item.version) == ("appstore", None)
+
+
+def test_a_feed_without_a_short_version_compares_by_build(machine):
+    app = install(machine / "Applications", "ProtonVPN", "ProtonVPN.plist")
+    info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    del info["CFBundleShortVersionString"]
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+    (item,) = scan(machine)
+    # its appcast shows `sparkle:version` the same way
+    assert (item.source, item.version) == ("sparkle", "3624198.2610060731")

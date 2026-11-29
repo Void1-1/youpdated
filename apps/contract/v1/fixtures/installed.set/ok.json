@@ -1,0 +1,17 @@
+{
+  "description": "The user says which version they have; a later one has been seen",
+  "request": {
+    "id": 73,
+    "op": "installed.set",
+    "source": "git",
+    "key": "github.com/python/cpython",
+    "version": "3.14.5"
+  },
+  "events": [],
+  "reply": {
+    "id": 73,
+    "ok": true,
+    "installed": "3.14.5",
+    "update_available": true
+  }
+}

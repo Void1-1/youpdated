@@ -435,6 +435,29 @@ Other releases can push the one you follow off the list, and `track_latest` does
 
 A target with `bump` keeps its highest versions in its history. A new version is compared against releases the source no longer lists, and a source that lists only the current version, like `homebrew`, has something to compare the next one against. `check --all` compares only against what the source lists, since the history is past every version listed. So it can show the oldest listed version of a line as a bump, like 3.15.1 once 3.15.0 has dropped off the list. A target's first check with `bump` is compared the same way.
 
+## Installed versions
+
+Specify which version of an item is installed, and only releases after are reported:
+
+```yaml
+sources:
+  pypi:
+    - package: django
+      installed: "5.1.4"                # 5.1.5, 5.2.0, and 6.0.0; nothing from 5.1.4 or earlier
+  homebrew:
+    - name: wget
+      installed: "1.24.5"
+```
+
+Set it with `youpdated installed pypi django 5.1.4`, or when adding with `youpdated add pypi django --installed 5.1.4`, and remove with `youpdated installed pypi django --clear`. `youpdated scan` writes it for what it finds and adds, and updates it on entries that already have a installed version set. See [the command reference](usage.md#command-reference). Like `min:`, put it in quotes.
+
+- **A first check reports what you're behind on.** Normally a target's first check records what exists without reporting it. With `installed:`, the releases after it are reported, and notified, immediately. If you're up to date, the first check is silent as usual. Updates without a version, like commits and posts, aren't reported on a first check, and later checks report them as usual.
+- **A release at or before the installed version is left out**, and counted as seen, like one `min:` leaves out. Setting an older version later doesn't report releases you've already seen, but `youpdated list` shows that one is out: `5.1.4 → 5.2.0`.
+- **Versions are compared as PEP 440 when both fit**, so `5.2.0rc1` is after `5.1.4` and before `5.2.0`. Otherwise their numbers are compared with the same system as `bump:` (`v3.15.0`, `1.25.0_2`, `curl-8_11_1`), and at the same numbers a final release is after a beta. A version without numbers, like `stable`, is never later.
+- **It works alongside `versions:` and `ignore:`.** A release has to pass all of them: with `versions: {bump: minor}` and `installed: "5.1.4"`, 5.1.5 is left out and 5.2.0 is reported. A prerelease after the installed version is reported unless `ignore: [prerelease]` drops it.
+
+It's per entry, not per source. `installed:` is the version a source lists, so it has to be numbered the same way. A Mac app's App Store version and its Sparkle feed's are its "short version" (`6.5.2`), and a Steam game has no version to set.
+
 ## Tracking the latest release
 
 Each check reads only the newest items a source lists, ex: 10 releases for a GitHub repo (20 with a token, and on GitLab and Forgejo), and what a Steam game's news feed lists. A project that publishes nightlies, canaries, or announcements faster than you check can push a release off that list before it's seen.

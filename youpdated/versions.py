@@ -9,6 +9,8 @@ from datetime import datetime
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, Any, Iterable
 
+from packaging.version import InvalidVersion, Version
+
 if TYPE_CHECKING:
     from .models import Update
 
@@ -89,6 +91,52 @@ def _prerelease(update: Update) -> bool:
     return "prerelease" in update.tags
 
 
+_PRERELEASE_RE = re.compile(
+    r"(?i)(?<![a-z])(?:alpha|beta|preview|pre|rc|dev|nightly|snapshot)(?![a-z])"
+)
+
+
+def _pep440(version: str | None) -> Version | None:
+    if not version:
+        return None
+    try:
+        return Version(version)
+    except InvalidVersion:
+        return None
+
+
+def _looks_prerelease(version: str | None, pep: Version | None) -> bool:
+    if pep is not None:
+        return pep.is_prerelease
+    return bool(version and _PRERELEASE_RE.search(version))
+
+
+def _is_newer(
+    numbers: Release,
+    pep: Version | None,
+    pre: bool,
+    current: Release,
+    current_pep: Version | None,
+    current_pre: bool,
+) -> bool:
+    if pep is not None and current_pep is not None:
+        return pep > current_pep
+    if numbers != current:
+        return numbers > current
+    return current_pre and not pre
+
+
+def newer_than(version: str | None, installed: str, prerelease: bool = False) -> bool:
+    """If ``version`` is a later release than ``installed``: by PEP 440 when both read as it, otherwise by numbers.
+    ``prerelease`` is a source's own `prerelease` tag on ``version``. A version without numbers never is"""
+    numbers, current = release(version), release(installed)
+    if numbers is None or current is None:
+        return False
+    pep, current_pep = _pep440(version), _pep440(installed)
+    pre = prerelease or _looks_prerelease(version, pep)
+    return _is_newer(numbers, pep, pre, current, current_pep, _looks_prerelease(installed, current_pep))
+
+
 @dataclass(frozen=True)
 class Highest:
     """highest release of a target"""
@@ -147,6 +195,8 @@ class VersionRules:
     min: Release | None = None
     # Globs: only versions one of them matches
     match: tuple[str, ...] = ()
+    # An entry's `installed:` version: only later ones are reported
+    installed: str | None = None
 
     @classmethod
     def from_parts(cls, parts: dict[str, Any]) -> VersionRules:
@@ -166,7 +216,7 @@ class VersionRules:
 
     def admit(self, updates: list[Update], previous: Highest | None = None) -> list[Update]:
         """The ``updates`` reported by rules"""
-        if self.bump is None and self.min is None:
+        if self.bump is None and self.min is None and self.installed is None:
             return updates
         listed = [
             (numbers, u.published, _prerelease(u))
@@ -183,6 +233,10 @@ class VersionRules:
             if numbers is None:
                 continue
             if self.min is not None and numbers < self.min:
+                continue
+            if self.installed is not None and not newer_than(
+                update.version, self.installed, _prerelease(update)
+            ):
                 continue
             if self.bump is not None and not self._bumps(
                 numbers, update.published, _prerelease(update), listed, previous

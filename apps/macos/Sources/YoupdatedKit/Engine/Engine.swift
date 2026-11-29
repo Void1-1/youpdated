@@ -165,6 +165,11 @@ public struct Engine: Sendable {
         return reply.priority
     }
 
+    /// The entry's `installed:` version, or none for nil. Only when `hello.ops` has `installed.set`
+    public func setInstalled(_ version: String?, source: String, key: String) async throws -> InstalledReply {
+        try await client.call("installed.set", Params.SetInstalled(source: source, key: key, version: version))
+    }
+
     /// Only when `hello.ops` has `filters.get`
     public func filters(source: String, key: String) async throws -> Filters {
         try await client.call("filters.get", Params.Icon(source: source, key: key))
@@ -307,6 +312,21 @@ enum Params {
         let source: String
         let key: String
         let priority: Priority
+    }
+    struct SetInstalled: Encodable, Sendable {
+        let source: String
+        let key: String
+        let version: String?
+
+        // `version` is required, null included
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(source, forKey: .source)
+            try container.encode(key, forKey: .key)
+            try container.encode(version, forKey: .version)
+        }
+
+        enum CodingKeys: String, CodingKey { case source, key, version }
     }
     struct SetFilters: Encodable, Sendable {
         let source: String

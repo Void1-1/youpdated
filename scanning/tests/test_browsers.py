@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from youpdated.importers import Found
-from youpdated_scanning.browsers import BrowsersScanner, desktop_dirs, firefox_channel
+from youpdated_scanning.browsers import BrowsersScanner, comparable, desktop_dirs, firefox_channel
 
 FIXTURES = Path(__file__).parent / "fixtures" / "browsers"
 
@@ -37,7 +37,7 @@ def test_chrome_and_brave_by_bundle_id(tmp_path):
     install(tmp_path, "Brave Browser", "Brave.plist")
     finds = mac(tmp_path)
     assert [(item.source, item.entry, item.name, item.version) for item in finds] == [
-        ("browser", "brave", "Brave", "158.1.100.59"),
+        ("browser", "brave", "Brave", "1.100.59"),
         ("browser", "chrome", "Google Chrome", "158.0.8127.37"),
     ]
     assert finds[1].where == chrome.resolve()
@@ -101,3 +101,11 @@ def test_every_find_is_one_the_browser_source_reads(tmp_path):
         found.add(item.source, item.entry)
     # in the order of the apps' names
     assert found.entries == {"browser": ["brave", "firefox", "chrome", "edge"]} and not found.skipped
+
+
+@pytest.mark.parametrize(
+    "browser,version,expected",
+    [("brave", "158.1.100.59", "1.100.59"), ("brave", "1.100.59", None), ("chrome", "158.0.8127.37", "158.0.8127.37"), ("firefox", None, None)],
+)
+def test_versions_compare_with_the_browser_sources(browser, version, expected):
+    assert comparable(browser, version) == expected

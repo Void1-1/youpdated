@@ -12,6 +12,7 @@ import Testing
         "targets.remove": RemoveReply.self, "import.preview": ImportPreviewReply.self,
         "import.apply": ImportApplyReply.self, "settings.get": SettingsReply.self,
         "settings.set": SettingsReply.self, "priority.set": PriorityReply.self,
+        "installed.set": InstalledReply.self,
         "problems.list": ProblemsReply.self, "digest.send": DigestReply.self,
         "snapshot.write": SnapshotReply.self, "config.init": ConfigInitReply.self,
         "shutdown": EmptyReply.self, "icon.get": IconReply.self,
@@ -80,6 +81,19 @@ import Testing
         #expect(problem.kind == .other)
     }
 
+    @Test func targetsCarryTheirInstalledVersion() throws {
+        let targets = try Fixtures.reply("targets.list/ok", as: TargetsReply.self).targets
+        let cpython = try #require(targets.first { $0.key == "github.com/python/cpython" })
+        #expect(cpython.installed == "3.14.5" && cpython.updateAvailable)
+        #expect(targets.contains { $0.installed == nil && !$0.updateAvailable })
+        // from an engine before installed versions
+        let old = try ContractCoding.decoder().decode(Target.self, from: Data(#"""
+            {"source":"npm","key":"react","display":"react","priority":"normal","starred":false,
+             "last_checked":null,"last_error":null,"unread":0,"latest":null}
+            """#.utf8))
+        #expect(old.installed == nil && !old.updateAvailable)
+    }
+
     @Test func iconIsBase64() throws {
         let found: IconReply = try Fixtures.reply("icon.get/found")
         #expect(found.icon?.mime == "image/png")
@@ -130,6 +144,8 @@ import Testing
         ("notify.test/command_failed", Params.TestNotify(
             webhook: nil, command: NotifyCommand(run: #"notify-send "{label}" "{title}""#))),
         ("priority.set/ok", Params.SetPriority(source: "steam", key: "440", priority: .high)),
+        ("installed.set/ok", Params.SetInstalled(source: "git", key: "github.com/python/cpython", version: "3.14.5")),
+        ("installed.set/clear", Params.SetInstalled(source: "git", key: "github.com/python/cpython", version: nil)),
         ("config.init/existing", Params.ConfigInit(selfWatch: true)),
         ("icon.get/found", Params.Icon(source: "steam", key: "440")),
         ("filters.get/ok", Params.Icon(source: "git", key: "github.com/Void1-1/youpdated")),

@@ -126,7 +126,7 @@
     },
     "Target": {
       "type": "object",
-      "required": ["source", "key", "display", "priority", "starred", "last_checked", "last_error", "unread", "latest"],
+      "required": ["source", "key", "display", "priority", "starred", "last_checked", "last_error", "unread", "latest", "installed", "update_available"],
       "additionalProperties": false,
       "properties": {
         "source": { "type": "string" },
@@ -140,7 +140,9 @@
         "latest": {
           "description": "The newest item the engine has seen for the target, null before first fetch.",
           "oneOf": [{ "$ref": "#/$defs/Latest" }, { "type": "null" }]
-        }
+        },
+        "installed": { "type": ["string", "null"], "description": "The entry's `installed:` version, as written" },
+        "update_available": { "type": "boolean", "description": "A release later than `installed` has been seen. False with no `installed`" }
       }
     },
     "Latest": {
@@ -803,6 +805,26 @@
       "additionalProperties": false,
       "required": ["priority"],
       "properties": { "priority": { "$ref": "#/$defs/Priority" } }
+    },
+
+    "installed.set.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "key", "version"],
+      "properties": {
+        "source": { "type": "string" },
+        "key": { "type": "string" },
+        "version": { "type": ["string", "null"], "description": "The version installed; null or empty clears it" }
+      }
+    },
+    "installed.set.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["installed", "update_available"],
+      "properties": {
+        "installed": { "type": ["string", "null"] },
+        "update_available": { "type": "boolean" }
+      }
     },
 
     "Bump": {

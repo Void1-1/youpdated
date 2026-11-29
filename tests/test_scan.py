@@ -22,7 +22,7 @@ def config(tmp_path):
 @pytest.fixture
 def scanning(monkeypatch):
     """A stand-in youpdated_scanning whose scan adds what ``finds`` lists: (source, entry), (source, entry, name),
-    or (source, entry, name, aliases)"""
+    (source, entry, name, aliases), or (source, entry, name, aliases, version)"""
     module = types.ModuleType("youpdated_scanning")
     module.SCANNERS = dict.fromkeys(["steam", "homebrew", "winget", "flatpak", "apps"])
     module.finds = []
@@ -33,8 +33,10 @@ def scanning(monkeypatch):
         installed = []
         for source, entry, *rest in module.finds:
             found.add(source, entry)
-            name, aliases = (rest + [None, ()])[:2]
-            installed.append(SimpleNamespace(source=source, entry=entry, name=name, aliases=aliases))
+            name, aliases, version = (rest + [None, (), None][len(rest):])[:3]
+            installed.append(
+                SimpleNamespace(source=source, entry=entry, name=name, aliases=aliases, version=version)
+            )
         return installed
 
     module.scan = scan

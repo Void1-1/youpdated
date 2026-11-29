@@ -88,12 +88,15 @@ class MacAppsScanner:
             return None
         bundle_id = _text(info, "CFBundleIdentifier")
         name = _text(info, "CFBundleDisplayName", "CFBundleName") or app.stem
-        version = _text(info, "CFBundleShortVersionString", "CFBundleVersion")
+        short = _text(info, "CFBundleShortVersionString")
         where = app.resolve()
 
         if bundle_id and (app / "Contents" / "_MASReceipt" / "receipt").is_file():
             number = self.app_store_number(app)
-            return Installed("appstore", bundle_id, name, version, where, (number,) if number else ())
+            # The store lists the short version. A build number compares to nothing there
+            return Installed("appstore", bundle_id, name, short, where, (number,) if number else ())
+        # A feed without `sparkle:shortVersionString` shows `sparkle:version`, the bundle version, the same way
+        version = short or _text(info, "CFBundleVersion")
         feed = _text(info, "SUFeedURL")
         if feed is None and bundle_id and "/" not in bundle_id:
             defaults = read_plist(preferences / f"{bundle_id}.plist")

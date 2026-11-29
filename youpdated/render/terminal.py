@@ -106,6 +106,7 @@ def render(result: RunResult, console: Console | None = None, verbose: bool = Fa
         return
 
     labels = _labels(result.targets)
+    installed = {(t.source, t.key): t.versions.installed for t in result.targets if t.versions.installed}
     grouped: dict[str, dict[str, list[Update]]] = defaultdict(lambda: defaultdict(list))
     for update in result.updates:
         grouped[update.source][update.target].append(update)
@@ -118,6 +119,8 @@ def render(result: RunResult, console: Console | None = None, verbose: bool = Fa
             heading = Text(label, style="bold")
             if label != target:
                 heading.append(f"  ({target})", style="dim")
+            if (source, target) in installed:
+                heading.append(f"  installed {installed[(source, target)]}", style="dim")
             blocks.append(heading)
 
             for update in grouped[source][target]:

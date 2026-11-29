@@ -10,6 +10,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..sources.base import parse_iso
+from ..versions import release
 from .terminal import SOURCE_STYLE, relative_age
 
 # A clean fetch within this window disqualifies 'stale' marking
@@ -76,8 +77,17 @@ def _cells(row: dict[str, Any]) -> tuple[Text, Text, Text]:
     item = shown(row)
     if not item:
         return Text("nothing found yet", style="dim"), Text(), note
-    if item.get("version"):
+    installed = row.get("installed")
+    if item.get("version") and installed and row.get("update_available"):
+        cell = Text(installed, style="dim")
+        cell.append(" → ", style="dim")
+        cell.append(item["version"], style="bold yellow")
+    elif item.get("version"):
         cell = Text(item["version"], style="bold green")
+        if installed and release(installed) != release(item["version"]):
+            cell.append(f" (have {installed})", style="dim")
+        elif installed:
+            cell.append(" installed", style="dim")
     else:
         cell = Text(item.get("title") or "untitled", style="dim")
     return cell, Text(relative_age(published(row)), style="dim"), note

@@ -33,6 +33,7 @@ public class ContractTests
         ["notify.set"] = ContractJson.Default.NotifyReply,
         ["notify.test"] = ContractJson.Default.EmptyReply,
         ["priority.set"] = ContractJson.Default.PriorityReply,
+        ["installed.set"] = ContractJson.Default.InstalledReply,
         ["problems.list"] = ContractJson.Default.ProblemsListReply,
         ["digest.send"] = ContractJson.Default.DigestReply,
         ["snapshot.write"] = ContractJson.Default.SnapshotReply,
@@ -141,6 +142,22 @@ public class ContractTests
     }
 
     [Fact]
+    public void TargetsCarryTheirInstalledVersion()
+    {
+        var targets = Fixtures.Get("targets.list/ok").Reply.ToElement().Deserialize(ContractJson.Default.TargetsListReply)!.Targets;
+        var cpython = Assert.Single(targets, t => t.Key == "github.com/python/cpython");
+        Assert.Equal("3.14.5", cpython.Installed);
+        Assert.True(cpython.UpdateAvailable);
+        // from an engine before installed versions
+        var target = Fixtures.Get("targets.list/ok").Reply["targets"]![0]!.DeepClone().AsObject();
+        target.Remove("installed");
+        target.Remove("update_available");
+        var old = target.ToElement().Deserialize(ContractJson.Default.Target)!;
+        Assert.Null(old.Installed);
+        Assert.False(old.UpdateAvailable);
+    }
+
+    [Fact]
     public void UnknownFieldsAreIgnored()
     {
         var reply = Fixtures.Get("inbox.mark/ids").Reply.DeepClone().AsObject();
@@ -193,6 +210,8 @@ public class ContractTests
         ["notify.test/command_failed"] = client => Assert.ThrowsAsync<EngineException>(() => client.NotifyTestAsync(
             new NotifyCommand("notify-send \"{label}\" \"{title}\"", Priority.Normal, true))),
         ["priority.set/ok"] = client => client.PrioritySetAsync(new TargetKey("steam", "440"), Priority.High),
+        ["installed.set/ok"] = client => client.InstalledSetAsync(new TargetKey("git", "github.com/python/cpython"), "3.14.5"),
+        ["installed.set/clear"] = client => client.InstalledSetAsync(new TargetKey("git", "github.com/python/cpython"), null),
         ["problems.list/ok"] = client => client.ProblemsListAsync(),
         ["digest.send/ok"] = client => client.DigestSendAsync(),
         ["config.init/created"] = client => client.ConfigInitAsync(),

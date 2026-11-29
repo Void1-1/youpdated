@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Any
-
-from packaging.version import InvalidVersion, Version
 
 from . import config as _config
 from .config import Config, ConfigError
@@ -16,15 +13,10 @@ from .models import Update
 from .registry import all_sources, canonical_name
 from .runner import _split_entry_rules, build_targets
 from .sources.base import ConfigEntryError
-from .versions import Highest, Release, release
+from .versions import Highest, Release, _is_newer, _looks_prerelease, _pep440, release
 
 # `user_agent:` when a host config doesnt set
 LIBRARY_USER_AGENT = "youpdated"
-
-_PRERELEASE_RE = re.compile(
-    r"(?i)(?<![a-z])(?:alpha|beta|preview|pre|rc|dev|nightly|snapshot)(?![a-z])"
-)
-
 
 class NoVersionsError(YoupdatedError):
     """:func:`newer` found no versions to compare"""
@@ -160,36 +152,6 @@ def newer(
         if _is_newer(numbers, pep, pre, current_release, current_pep, current_pre):
             found.setdefault(update.dedupe_key, update)
     return sorted(found.values(), key=_version_key, reverse=True)
-
-
-def _pep440(version: str | None) -> Version | None:
-    if not version:
-        return None
-    try:
-        return Version(version)
-    except InvalidVersion:
-        return None
-
-
-def _looks_prerelease(version: str | None, pep: Version | None) -> bool:
-    if pep is not None:
-        return pep.is_prerelease
-    return bool(version and _PRERELEASE_RE.search(version))
-
-
-def _is_newer(
-    numbers: Release,
-    pep: Version | None,
-    pre: bool,
-    current: Release,
-    current_pep: Version | None,
-    current_pre: bool,
-) -> bool:
-    if pep is not None and current_pep is not None:
-        return pep > current_pep
-    if numbers != current:
-        return numbers > current
-    return current_pre and not pre
 
 
 def _version_key(update: Update) -> tuple[Release, tuple[Any, ...]]:

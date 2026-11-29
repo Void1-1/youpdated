@@ -49,9 +49,10 @@ def root(tmp_path):
     return root
 
 
-def test_a_game_by_appid_with_its_build(root):
+def test_a_game_by_appid_without_its_build(root):
     (item,) = SteamScanner([root]).scan()
-    assert (item.source, item.entry, item.name, item.version) == ("steam", "275850", "No Man's Sky", "26924890")
+    # a build number isn't a version Steam's news can be compared with
+    assert (item.source, item.entry, item.name, item.version) == ("steam", "275850", "No Man's Sky", None)
     assert item.where == (root / "steamapps" / "common" / "No Man's Sky").resolve()
 
 
@@ -102,7 +103,7 @@ def test_broken_and_missing_libraries_are_passed_over(tmp_path):
     (root / "steamapps" / "libraryfolders.vdf").write_text(folders(root, tmp_path / "unplugged"), encoding="utf-8")
     (item,) = SteamScanner([root]).scan()
     # buildid 0 is a game that hasn't finished its first download
-    assert (item.entry, item.version) == ("4", None)
+    assert item.entry == "4"
 
 
 def test_the_same_game_in_two_places_is_one_find(tmp_path):

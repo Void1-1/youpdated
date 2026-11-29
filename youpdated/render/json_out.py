@@ -22,7 +22,8 @@ def render(result: RunResult) -> str:
         },
         # Resolved display names live on targets, expose them
         "targets": [
-            {"source": t.source, "key": t.key, "label": t.display} for t in result.targets
+            {"source": t.source, "key": t.key, "label": t.display, "installed": t.versions.installed}
+            for t in result.targets
         ],
         "updates": [u.to_dict() for u in result.updates],
         "errors": [
