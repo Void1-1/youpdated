@@ -55,6 +55,21 @@ import Testing
         }
     }
 
+    @Test func lastRunClientNamesTheClientThatChecked() throws {
+        let other: StatusReply = try Fixtures.reply("status/other_client")
+        #expect(other.lastRunBy == .app && other.lastRunClient == "Update Checker")
+        let cli: StatusReply = try Fixtures.reply("status/cli_ran")
+        #expect(cli.lastRunBy == .cli && cli.lastRunClient == nil)
+    }
+
+    @Test func anUnknownLastRunByStillDecodes() throws {
+        var reply = Fixtures.named("status/ok").reply
+        reply["last_run_by"] = "something_new"
+        let data = try JSONSerialization.data(withJSONObject: reply)
+        let status = try ContractCoding.decoder().decode(StatusReply.self, from: data)
+        #expect(status.lastRunBy == .other)
+    }
+
     @Test func timestampsAreUTCSeconds() throws {
         let page: InboxPage = try Fixtures.reply("inbox.list/ok")
         let item = try #require(page.items.first { $0.id == "i_8f3a1c2e9b7d4a10" })

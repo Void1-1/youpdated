@@ -370,6 +370,10 @@
         "history_path": { "type": "string" },
         "last_run": { "oneOf": [{ "$ref": "#/$defs/Timestamp" }, { "type": "null" }] },
         "last_run_by": { "enum": ["app", "cli", null] },
+        "last_run_client": {
+          "type": ["string", "null"],
+          "description": "The `hello.client.name` of the client whose check ran last; null when it sent none or `last_run_by` isn't `app`. Missing from older engines"
+        },
         "self_watch": {
           "description": "If the config has Youpdated; null while locked or without config",
           "enum": ["watching", "declined", "absent", null]

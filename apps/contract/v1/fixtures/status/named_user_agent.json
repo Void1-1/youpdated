@@ -19,6 +19,7 @@
     "history_path": "/Users/me/Library/Application Support/youpdated/state.sqlite3",
     "last_run": "2026-10-29T08:00:06Z",
     "last_run_by": "app",
+    "last_run_client": "Youpdated",
     "self_watch": "watching",
     "counts": {
       "targets": 5,
