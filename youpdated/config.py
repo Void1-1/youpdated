@@ -547,7 +547,7 @@ def parse_installed(value: Any, where: str, what: str = "installed") -> str | No
     text = str(value).strip() if readable else ""
     if release(text) is None:
         raise ConfigError(
-            f"{where}`{what}` must be the version you have, like "
+            f"{where}`{what}` must be the version you have, with numbers to compare, like "
             f'"1.4.2" or "v3.13.0"; got {value!r}'
         )
     return text
