@@ -249,7 +249,7 @@
     <value>Installed version of {0}</value>
   </data>
   <data name="InstalledAbout" xml:space="preserve">
-    <value>Only later releases are reported, and Following will show when new updates are out.</value>
+    <value>Only later releases are reported, and Following will show when a new version is out.</value>
   </data>
   <data name="InstalledVersion" xml:space="preserve">
     <value>Version</value>

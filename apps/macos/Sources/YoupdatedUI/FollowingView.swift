@@ -175,7 +175,7 @@ struct FollowingRowView: View {
     }
 }
 
-/// The version you have: `installed.set`. Only later releases are reported, and Following shows when a new release is out
+/// The version you have: `installed.set`. Only later releases are reported, and Following will show when a new version is out
 struct InstalledSheet: View {
     let target: Target
     @Environment(AppModel.self) private var model
@@ -185,6 +185,7 @@ struct InstalledSheet: View {
     @State private var saving = false
 
     private var entered: String { version.trimmingCharacters(in: .whitespaces) }
+    private var canSave: Bool { !saving && !entered.isEmpty && entered != target.installed }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -200,7 +201,7 @@ struct InstalledSheet: View {
             TextField(String(localized: "Version"), text: $version,
                       prompt: Text(verbatim: target.latest?.version.map(Feed.versionText) ?? "1.4.2"))
                 .textFieldStyle(.roundedBorder)
-                .onSubmit { save(entered) }
+                .onSubmit { if canSave { save(entered) } }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.secondary)
@@ -220,7 +221,7 @@ struct InstalledSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button(String(localized: "Save")) { save(entered) }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(saving || entered.isEmpty || entered == target.installed)
+                    .disabled(!canSave)
             }
         }
         .padding(20)

@@ -31,8 +31,8 @@ internal static class Dialogs
     }
 
     /// <summary>
-    /// The version you have: <c>installed.set</c>. Only later releases are reported, and Following shows when one is
-    /// out. <paramref name="save"/> gives why a version was refused, which keeps the dialog open
+    /// The version you have: <c>installed.set</c>. Only later releases are reported, and Following will show when a new
+    /// version is out. <paramref name="save"/> gives why a version was refused, which keeps the dialog open
     /// </summary>
     public static async Task InstalledAsync(XamlRoot root, Target target, Func<string?, Task<string?>> save)
     {
