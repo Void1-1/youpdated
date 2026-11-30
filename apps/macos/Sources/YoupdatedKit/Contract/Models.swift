@@ -52,6 +52,10 @@ public struct Target: Codable, Sendable, Hashable, Identifiable {
     public var unread: Int
     /// The newest item the engine has seen, for Following
     public var latest: Latest?
+    /// The entry's `installed:` version, as written
+    public var installed: String?
+    /// A release later than `installed` has been seen
+    public var updateAvailable: Bool
 
     public struct Latest: Codable, Sendable, Hashable {
         public var version: String?
@@ -61,6 +65,28 @@ public struct Target: Codable, Sendable, Hashable, Identifiable {
 
     public var id: TargetKey { TargetKey(source: source, key: key) }
     public var ref: TargetRef { TargetRef(source: source, key: key, display: display) }
+}
+
+extension Target {
+    enum CodingKeys: String, CodingKey {
+        case source, key, display, priority, starred, lastChecked, lastError, unread, latest, installed, updateAvailable
+    }
+
+    // An engine before installed versions sends neither
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        source = try container.decode(String.self, forKey: .source)
+        key = try container.decode(String.self, forKey: .key)
+        display = try container.decode(String.self, forKey: .display)
+        priority = try container.decode(Priority.self, forKey: .priority)
+        starred = try container.decode(Bool.self, forKey: .starred)
+        lastChecked = try container.decodeIfPresent(Date.self, forKey: .lastChecked)
+        lastError = try container.decodeIfPresent(String.self, forKey: .lastError)
+        unread = try container.decode(Int.self, forKey: .unread)
+        latest = try container.decodeIfPresent(Latest.self, forKey: .latest)
+        installed = try container.decodeIfPresent(String.self, forKey: .installed)
+        updateAvailable = try container.decodeIfPresent(Bool.self, forKey: .updateAvailable) ?? false
+    }
 }
 
 public struct InboxItem: Codable, Sendable, Hashable, Identifiable {
@@ -490,6 +516,11 @@ public struct NotifyReply: Codable, Sendable {
 
 public struct PriorityReply: Codable, Sendable {
     public var priority: Priority
+}
+
+public struct InstalledReply: Codable, Sendable, Equatable {
+    public var installed: String?
+    public var updateAvailable: Bool
 }
 
 /// `versions: {bump:}`: `any` reports every version

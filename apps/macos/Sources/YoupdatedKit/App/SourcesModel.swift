@@ -168,6 +168,26 @@ public final class SourcesModel {
         importing = .idle
     }
 
+    /// The engine has `installed.set`
+    public var canSetInstalled: Bool { app?.hello?.ops.contains("installed.set") == true }
+
+    /// Sets the entry's `installed:` version, or removes it for nil or blank
+    public func setInstalled(_ version: String?, for target: Target) async -> String? {
+        guard let engine = app?.engine else { return String(localized: "Youpdated isn't running.") }
+        let version = version?.trimmingCharacters(in: .whitespaces)
+        do {
+            let reply = try await engine.setInstalled(
+                version?.isEmpty == false ? version : nil, source: target.source, key: target.key)
+            if let index = targets.firstIndex(where: { $0.id == target.id }) {
+                targets[index].installed = reply.installed
+                targets[index].updateAvailable = reply.updateAvailable
+            }
+            return nil
+        } catch {
+            return Self.message(for: error)
+        }
+    }
+
     func priorityChanged(_ priority: Priority, for key: TargetKey) {
         if let index = targets.firstIndex(where: { $0.id == key }) {
             targets[index].priority = priority

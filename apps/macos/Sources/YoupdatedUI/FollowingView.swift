@@ -69,6 +69,9 @@ struct FollowingView: View {
                 if model.sources.canFilter {
                     Button(String(localized: "Filters…")) { window.filtering = row.target }
                 }
+                if model.sources.canSetInstalled && Following.takesInstalled(row.target) {
+                    Button(String(localized: "Installed Version…")) { window.settingInstalled = row.target }
+                }
                 Divider()
                 Button(String(localized: "Stop Following…"), role: .destructive) { window.removing = row.target }
             }
@@ -110,12 +113,13 @@ struct FollowingRowView: View {
             Text(row.target.starred ? String(localized: "Youpdated") : row.target.display)
                 .lineLimit(1)
             Spacer(minLength: 8)
-            // Youpdated's own row shows the version running
-            Text(row.target.starred ? model.appVersion : row.latest)
+            version
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .frame(minWidth: 60, alignment: .trailing)
+                .help(row.target.starred ? "" : row.target.installed.map {
+                    String(localized: "You have \(Feed.versionText($0))")
+                } ?? "")
             PriorityMenu(priority: row.target.priority, target: row.id)
                 .frame(width: 28)
             status
@@ -130,6 +134,23 @@ struct FollowingRowView: View {
         }
         .onHover { inside in withAnimation(Motion.hover) { hovering = inside } }
         .accessibilityElement(children: .combine)
+    }
+
+    // Youpdated's own row shows the version running
+    @ViewBuilder private var version: some View {
+        if row.target.starred {
+            Text(model.appVersion).foregroundStyle(.secondary)
+        } else if let from = row.from {
+            HStack(spacing: 4) {
+                Text(from).foregroundStyle(.secondary)
+                Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary)
+                Text(row.latest).fontWeight(.semibold).foregroundStyle(.tint)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "You have \(from), \(row.latest) is out"))
+        } else {
+            Text(row.latest).foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder private var status: some View {
@@ -150,6 +171,72 @@ struct FollowingRowView: View {
                 .foregroundStyle(.tertiary)
                 .help(String(localized: "Not checked yet"))
                 .accessibilityLabel(String(localized: "Not checked yet"))
+        }
+    }
+}
+
+/// The version you have: `installed.set`. Only later releases are reported, and Following will show when a new version is out
+struct InstalledSheet: View {
+    let target: Target
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var version = ""
+    @State private var problem: String?
+    @State private var saving = false
+
+    private var entered: String { version.trimmingCharacters(in: .whitespaces) }
+    private var canSave: Bool { !saving && !entered.isEmpty && entered != target.installed }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                IconView(source: target.source, key: target.key, name: target.display, starred: target.starred)
+                Text(String(localized: "Installed version of \(target.display)"))
+                    .font(.headline)
+                    .lineLimit(1)
+            }
+            Text(String(localized: "Only later releases are reported, and Following will show when a new version is out."))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            TextField(String(localized: "Version"), text: $version,
+                      prompt: Text(verbatim: target.latest?.version.map(Feed.versionText) ?? "1.4.2"))
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { if canSave { save(entered) } }
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.secondary)
+                    .symbolRenderingMode(.multicolor)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                if target.installed != nil {
+                    Button(String(localized: "Clear")) { save(nil) }
+                        .help(String(localized: "Report every new release again"))
+                }
+                if saving {
+                    ProgressView().controlSize(.small)
+                }
+                Spacer()
+                Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(String(localized: "Save")) { save(entered) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canSave)
+            }
+        }
+        .padding(20)
+        .frame(width: 400)
+        .onAppear { version = target.installed ?? "" }
+        .onChange(of: version) { problem = nil }
+    }
+
+    private func save(_ value: String?) {
+        guard !saving, value != "" else { return }
+        saving = true
+        Task {
+            problem = await model.sources.setInstalled(value, for: target)
+            saving = false
+            if problem == nil { dismiss() }
         }
     }
 }

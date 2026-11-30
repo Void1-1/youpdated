@@ -1,0 +1,19 @@
+{
+  "description": "A version with no numbers to compare",
+  "request": {
+    "id": 75,
+    "op": "installed.set",
+    "source": "pypi",
+    "key": "django",
+    "version": "latest"
+  },
+  "events": [],
+  "reply": {
+    "id": 75,
+    "ok": false,
+    "error": {
+      "code": "bad_request",
+      "message": "pypi django: `installed` must be the version you have, with numbers to compare, like \"1.4.2\" or \"v3.13.0\"; got 'latest'"
+    }
+  }
+}

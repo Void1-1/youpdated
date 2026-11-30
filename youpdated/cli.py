@@ -15,7 +15,7 @@ from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Mapping
 
 from rich.console import Console, ConsoleOptions, RenderableType, RenderResult
 from rich.control import Control
@@ -56,21 +56,26 @@ from .config import (
     load_config,
     names_itself_privately,
     parse_config_text,
+    parse_installed,
     read_config_text,
     require_config,
     split_command,
     tool_dir,
 )
 from .edit import (
+    Change,
     add_to_config,
     ambiguous,
     candidates,
     guess_source,
     is_bare,
+    keys_of,
     move_to_settings,
     remove_from_config,
     requested_urls,
+    set_installed,
     tidy_config,
+    watching,
     write_config,
 )
 from .http import Client, ProxyUnavailable, probe_proxy
@@ -82,6 +87,7 @@ from .render import targets as targets_out
 from .runner import build_targets, parse_since, record, rule_warnings, run
 from .sources.base import ConfigEntryError
 from .state import LAST_RUN_CLIENT, State, StateError, lock_path, stamp, state_lock
+from .versions import newer_than, release
 
 
 CONFIG_HELP = (
@@ -167,7 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
     listing.add_argument("--state", help="path to the state database")
 
     for name, aliases, help_text, verb, extra in (
-        ("add", [], "start watching something", "watch", " [-y] [--no-check]"),
+        ("add", [], "start watching something", "watch", " [-y] [--no-check] [--installed VERSION]"),
         ("remove", ["rm"], "stop watching something", "stop watching",
          " [--wipe] [--state STATE]"),
     ):
@@ -191,12 +197,30 @@ def build_parser() -> argparse.ArgumentParser:
                 "--no-check", action="store_true",
                 help="add a web page link as given, without fetching it's source or asking",
             )
+            edit.add_argument(
+                "--installed", metavar="VERSION",
+                help="the version you have: only later releases are reported, starting with the first check",
+            )
         if name == "remove":
             edit.add_argument(
                 "--wipe", action="store_true",
                 help="also delete full history",
             )
             edit.add_argument("--state", help="path to the state database")
+
+    have = sub.add_parser(
+        "installed", help="set the version you have of something watched",
+        usage="%(prog)s [-h] [-c CONFIG] [--test] [SOURCE] ENTRY (VERSION | --clear)",
+    )
+    have.add_argument(
+        "words", nargs="+", metavar="ENTRY",
+        help="what's watched, as `add` takes it, then the version you have. "
+        "Only releases after it are reported",
+    )
+    have.add_argument("--clear", action="store_true", help="forget the version you have")
+    have.add_argument("-c", "--config", metavar="CONFIG", help=CONFIG_HELP)
+    have.add_argument("--state", help="path to the state database")
+    have.add_argument("--test", action="store_true", help="show changes without writing")
 
     imports = sub.add_parser(
         "import",
@@ -212,6 +236,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     imports.add_argument("-c", "--config", metavar="CONFIG", help=CONFIG_HELP)
     imports.add_argument("--test", action="store_true", help="show changes without writing")
+
+    scans = sub.add_parser(
+        "scan",
+        help="watch sources installed on this machine (needs youpdated[scanning])",
+    )
+    scans.add_argument(
+        "--only", action="append", metavar="SCANNER",
+        help="run only this scanner (repeatable), such as steam, homebrew, or apps",
+    )
+    scans.add_argument("-c", "--config", metavar="CONFIG", help=CONFIG_HELP)
+    scans.add_argument("--test", action="store_true", help="show changes without writing")
 
     editor = sub.add_parser("edit", help="open the config in your editor")
     editor.add_argument("-c", "--config", metavar="CONFIG", help=CONFIG_HELP)
@@ -413,6 +448,10 @@ class _Canceled(Exception):
 
 def cmd_add(args: argparse.Namespace, console: Console) -> int:
     """`add`. A value only findable with a fetch is completed once confirmed. The rest is added as is, nothing sent"""
+    if args.installed is not None:
+        args.installed = parse_installed(args.installed, "--installed: ", "--installed")
+        if sum(len(entries) for _, entries in _edit_plan("add", args.words)) != 1:
+            raise ConfigError("--installed is the version of one entry; add the others separately")
     if args.no_check:
         return cmd_edit(args, console, _edit_plan("add", args.words))
     items = _add_items(args.words)
@@ -698,9 +737,14 @@ def cmd_edit(
     plan: Plan | None = None,
     *,
     pick: Picker | None = None,
+    labels: Mapping[tuple[str, str], str] | None = None,
+    installed: Mapping[tuple[str, str], str] | None = None,
 ) -> int:
-    """`add`/`remove`, or `import` with the ``plan`` it read. ``pick`` makes the plan once the config is read"""
-    adding = args.command in ("add", "import")
+    """`add`/`remove`, or `import`/`scan` with the ``plan`` it read. ``pick`` makes the plan once the config is read.
+    ``labels`` names (source, entry) pairs whose entry doesn't say what they are.
+    ``installed`` is the version of (source, entry) pairs: set on those added, and changed on those
+    already watched with one. `add --installed` sets it either way"""
+    adding = args.command in ("add", "import", "scan")
     wipe = getattr(args, "wipe", False)
     if plan is None and pick is None:
         plan = _edit_plan(args.command, args.words)
@@ -723,6 +767,7 @@ def cmd_edit(
         change = (add_to_config if adding else remove_from_config)(edited, source, entries)
         edited = change.text
         changes.append(change)
+    edited, have = _set_installed_found(edited, changes, installed, getattr(args, "installed", None))
 
     for change in changes:
         if adding and change.skipped:
@@ -737,9 +782,14 @@ def cmd_edit(
                 console.print(
                     f"[yellow]Not watching {escape(entry)}[/] under {escape(change.section)}"
                 )
+    for change in changes if adding and labels else ():
+        for entry in change.applied:
+            name = labels.get((change.section, entry))
+            if name:
+                console.print(f"[dim]{escape(change.section)} {escape(entry)} is[/] {escape(name)}")
     applied = [c for c in changes if c.applied]
     wiped = [c for c in changes if c.dropped] if wipe else []
-    if not applied and not wiped:
+    if not applied and not wiped and not have:
         return 0
 
     if args.test:
@@ -776,7 +826,7 @@ def cmd_edit(
     elif wiped:
         console.print("[dim]No history to forget.[/]")
 
-    if applied:
+    if applied or have:
         write_config(path, edited, passphrase if config_locked else None)
     verb, where = ("Added", "under") if adding else ("Removed", "from")
     for change in applied:
@@ -784,11 +834,121 @@ def cmd_edit(
             f"{verb} {escape(', '.join(change.applied))} {where} "
             f"[cyan]{escape(change.section)}[/] in [bold]{escape(str(path))}[/]"
         )
+    for source, entry, version in have:
+        console.print(f"[dim]{escape(source)} {escape(entry)} is installed at[/] {escape(version)}")
     if adding and applied:
+        added = {(canonical_name(c.section), e) for c in applied for e in c.applied}
+        behind = any((source, entry) in added for source, entry, _ in have)
         console.print(
-            "[dim]The next check records what exists, then what changes.[/]"
+            "[dim]The next check records what exists, then what changes"
+            + ("; releases after an installed version are reported right away" if behind else "")
+            + ".[/]"
         )
     return 0
+
+
+def _set_installed_found(
+    text: str,
+    changes: list[Change],
+    installed: Mapping[tuple[str, str], str] | None,
+    given: str | None,
+) -> tuple[str, list[tuple[str, str, str]]]:
+    """``text`` with the installed versions of what ``changes`` added or found watched, and (source, entry, version) of each set.
+    ``given`` is `add --installed`'s, for the one entry"""
+    have: list[tuple[str, str, str]] = []
+    for change in changes:
+        source = canonical_name(change.section)
+        for entry, added in [(e, True) for e in change.applied] + [(e, False) for e in change.skipped]:
+            version = given or (installed or {}).get((source, entry))
+            if not version:
+                continue
+            keys = sorted(keys_of(source, entry))
+            if not keys:
+                continue
+            try:
+                done = set_installed(text, source, keys[0], version, only_listed=not (added or given))
+            except ConfigError:
+                continue
+            if done.applied:
+                text = done.text
+                have.append((source, entry, version))
+    return text, have
+
+
+def cmd_installed(args: argparse.Namespace, console: Console) -> int:
+    """`installed [SOURCE] ENTRY VERSION`: the entry's `installed:` set, or taken out with --clear"""
+    words = list(args.words)
+    version = None
+    if not args.clear:
+        if len(words) < 2:
+            raise ConfigError(
+                "name what's watched and the version you have: youpdated installed [SOURCE] ENTRY VERSION"
+            )
+        version = parse_installed(words.pop(), "", "VERSION")
+    plan = _edit_plan("installed", words)
+    if len(plan) != 1 or len(plan[0][1]) != 1:
+        raise ConfigError("name one entry: youpdated installed [SOURCE] ENTRY VERSION")
+    source, (entry,) = plan[0]
+    source = canonical_name(source)
+    keys = sorted(keys_of(source, entry))
+
+    path = require_config(args.config)
+    locked = crypto.is_encrypted_file(path)
+    passphrase = crypto.prompt_passphrase(name=args.config_name) if locked else None
+    text = read_config_text(path, passphrase)
+    found = [hit for key in keys for hit in watching(text, source, key)]
+    if not found:
+        console.print(
+            f"[yellow]Not watching {escape(entry)}[/] under {escape(source)}. Add it with "
+            f"`youpdated add {escape(source)} {escape(entry)} --installed {escape(version or 'VERSION')}`."
+        )
+        return 1
+    change = set_installed(text, source, keys[0], version)
+    if not change.applied:
+        what = f"already installed at {version}" if version else "has no installed version"
+        console.print(f"[dim]{escape(source)} {escape(entry)} {escape(what)}.[/]")
+        return 0
+    if args.test:
+        diff = difflib.unified_diff(
+            text.splitlines(), change.text.splitlines(), str(path), str(path), n=1, lineterm=""
+        )
+        for line in diff:
+            console.print(escape(line))
+        console.print("\n[dim]--test: nothing was written.[/]")
+        return 0
+    write_config(path, change.text, passphrase)
+    if version is None:
+        console.print(f"Cleared the installed version of {escape(entry)} under [cyan]{escape(source)}[/]")
+        return 0
+    console.print(f"{escape(entry)} under [cyan]{escape(source)}[/] is installed at [bold]{escape(version)}[/]")
+    newest = _recorded_newest(args.state, source, keys, passphrase)
+    if newest is not None and newer_than(newest, version):
+        console.print(f"[yellow]{escape(newest)} is out[/], seen by an earlier check.")
+    elif newest is not None:
+        console.print(f"[dim]Up to date with {escape(newest)}, the latest an earlier check saw.[/]")
+    return 0
+
+
+def _recorded_newest(
+    state_path: Path, source: str, keys: list[str], passphrase: str | None
+) -> str | None:
+    """The highest version earlier checks recorded for ``keys``, if the history can be read without asking"""
+    if not state_path.is_file() or (crypto.is_encrypted_file(state_path) and passphrase is None):
+        return None
+    try:
+        with State(state_path, passphrase=passphrase, read_only=True) as state:
+            recorded = [state.latest(kind) for kind in ("latest", "top")]
+    except Exception:
+        return None
+    versions = [
+        item.get("version") for found in recorded for key in keys
+        if (item := found.get((source, key))) and release(item.get("version")) is not None
+    ]
+    best = None
+    for version in versions:
+        if best is None or newer_than(version, best):
+            best = version
+    return best
 
 
 def cmd_import(args: argparse.Namespace, console: Console) -> int:
@@ -796,15 +956,105 @@ def cmd_import(args: argparse.Namespace, console: Console) -> int:
     # files first
     for name in args.files:
         read_file(Path(name).expanduser(), found, args.format)
+    return _add_found(args, console, found, "Nothing to watch in these files.")
 
+
+SCANNING_HINT = (
+    "Scanning this machine needs youpdated-scanning, which isn't part of the default install. "
+    "Add it with `pipx install 'youpdated[scanning]'` or `pipx inject youpdated youpdated-scanning`."
+)
+
+
+def cmd_scan(args: argparse.Namespace, console: Console) -> int:
+    # The scanners live in their own package. This hands their findings to the config editor, like `import`.
+    try:
+        import youpdated_scanning
+    except ImportError:
+        console.print(f"[red]Error:[/] {escape(SCANNING_HINT)}")
+        return 1
+    known = list(youpdated_scanning.SCANNERS)
+    unknown = [name for name in args.only or () if name not in known]
+    if unknown:
+        console.print(
+            f"[red]Error:[/] no scanner named {escape(', '.join(unknown))}; "
+            f"expected one of {escape(', '.join(known))}"
+        )
+        return 1
+    found = Found()
+    installed = youpdated_scanning.scan(found, args.only)
+    # A Steam app id doesn't say which game it is, and the config only gets the id
+    labels = {
+        (item.source, item.entry): item.name
+        for item in installed if item.name and not _names(item.entry, item.name)
+    }
+    # An App Store app is found by its bundle id, and the config may list it by number
+    aliases = {(item.source, item.entry): item.aliases for item in installed if item.aliases}
+    # A scanner gives a version only when it compares with its source's releases
+    versions = {
+        (item.source, item.entry): item.version for item in installed if getattr(item, "version", None)
+    }
+    return _add_found(
+        args, console, found, "Found nothing to watch on this machine.", labels, aliases, versions
+    )
+
+
+def _names(entry: str, name: str) -> bool:
+    """``entry`` spells ``name`` out, ignoring case and punctuation: ``com.apple.dt.Xcode`` names Xcode"""
+    letters = "".join(char for char in name.casefold() if char.isalnum())
+    return bool(letters) and letters in "".join(char for char in entry.casefold() if char.isalnum())
+
+
+def _add_found(
+    args: argparse.Namespace, console: Console, found: Found, nothing: str,
+    labels: Mapping[tuple[str, str], str] | None = None,
+    aliases: Mapping[tuple[str, str], tuple[str, ...]] | None = None,
+    installed: Mapping[tuple[str, str], str] | None = None,
+) -> int:
+    """report what ``found`` skipped, then add the rest to the config.
+    ``aliases`` are other entries for a (source, entry) pair, which keep it out if the config has one"""
     for what, why in found.skipped:
         console.print(f"[yellow]Skipped[/] {escape(what)} [dim]: {escape(why)}[/]")
     for warning in found.warnings:
         console.print(f"[yellow]Warning:[/] {escape(warning)}")
     if not found.entries:
-        console.print("[dim]Nothing to watch in these files.[/]")
+        console.print(f"[dim]{nothing}[/]")
         return 0
-    return cmd_edit(args, console, list(found.entries.items()))
+    plan = list(found.entries.items())
+    if not aliases:
+        return cmd_edit(args, console, plan, labels=labels, installed=installed)
+    return cmd_edit(
+        args, console, pick=lambda text, *_: _unaliased(console, text, plan, aliases),
+        labels=labels, installed=installed,
+    )
+
+
+def _unaliased(
+    console: Console, text: str, plan: Plan, aliases: Mapping[tuple[str, str], tuple[str, ...]]
+) -> Plan:
+    """``plan`` less the entries the config in ``text`` already lists as one of their ``aliases``"""
+    kept: Plan = []
+    for source, entries in plan:
+        handler = get_source(source)
+        left = []
+        for entry in entries:
+            listed = None
+            for alias in aliases.get((source, entry), ()) if handler else ():
+                try:
+                    keys = [target.key for target in handler.targets([alias])]
+                except ConfigEntryError:
+                    continue
+                if any(watching(text, source, key) for key in keys):
+                    listed = alias
+                    break
+            if listed is None:
+                left.append(entry)
+            else:
+                console.print(
+                    f"[dim]Already watching {escape(entry)} under {escape(source)}, as {escape(listed)}[/]"
+                )
+        if left:
+            kept.append((source, left))
+    return kept
 
 
 # An editor returning before this with nothing changed didn't wait for the file
@@ -1893,7 +2143,7 @@ def cmd_check(args: argparse.Namespace, console: Console) -> int:
 
 # Commands that take -c NAME / $YOUPDATED_CONFIG, with that config's own history
 _SELECTING = frozenset({
-    "check", "list", "add", "remove", "rm", "import", "edit",
+    "check", "list", "add", "remove", "rm", "installed", "import", "scan", "edit",
     "encrypt", "set-encrypted", "decrypt", "set-decrypted",
 })
 
@@ -1931,6 +2181,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_edit(args, console)
         if args.command == "import":
             return cmd_import(args, console)
+        if args.command == "installed":
+            return cmd_installed(args, console)
+        if args.command == "scan":
+            return cmd_scan(args, console)
         if args.command == "edit":
             return cmd_editor(args, console)
         if args.command == "init":

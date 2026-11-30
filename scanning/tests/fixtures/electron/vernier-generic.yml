@@ -1,0 +1,4 @@
+provider: generic
+url: https://software-releases.graphicalanalysis.com/ga/mac/release
+channel: release
+updaterCacheDirName: vernier-graphical-analysis-electron-updater

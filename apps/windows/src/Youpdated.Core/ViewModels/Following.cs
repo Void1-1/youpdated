@@ -17,6 +17,19 @@ public sealed record FollowingRow(Target Target, string? AppVersion = null)
     /// <summary>When the latest post came out</summary>
     public DateTimeOffset? LatestDate => LatestVersion is null ? Target.Latest?.Published : null;
 
+    /// <summary>The entry's <c>installed:</c> version, for display</summary>
+    public string? Installed =>
+        AppVersion is null && Target.Installed is { Length: > 0 } installed ? FeedText.DisplayVersion(installed) : null;
+
+    /// <summary>The installed version, when a later release than it is out: shown before <see cref="LatestVersion"/> with an arrow</summary>
+    public string? From => Target.UpdateAvailable && LatestVersion is not null ? Installed : null;
+
+    /// <summary>"3.14.5 → 3.14.7", or <see cref="LatestVersion"/></summary>
+    public string? VersionText => From is { } from ? $"{from} → {LatestVersion}" : LatestVersion;
+
+    /// <summary>Offer Installed version… for it</summary>
+    public bool TakesInstalled => FollowingBuilder.TakesInstalled(Target);
+
     public bool NotCheckedYet => Target.LastChecked is null && Target.LastError is null;
 
     public bool HasError => Target.LastError is not null;
@@ -55,6 +68,9 @@ public static class FollowingBuilder
             : null;
         return new FollowingLayout(starredRow, starred is null, groups);
     }
+
+    public static bool TakesInstalled(Target target) =>
+        !target.Starred && (target.Installed is not null || target.Latest is null || target.Latest.Version is { Length: > 0 });
 
     /// <summary>The filter field: name, key, label</summary>
     public static bool Matches(Target target, string? filter, string browsers = "Browsers")
@@ -107,6 +123,12 @@ public sealed partial class FollowingViewModel : ObservableObject
     public Task<bool> RemoveAsync(Target target, bool wipe) => _sources.RemoveAsync(target, wipe);
 
     public Task SetPriorityAsync(Target target, Priority priority) => _sources.SetPriorityAsync(target, priority);
+
+    /// <summary>The engine has <c>installed.set</c></summary>
+    public bool CanSetInstalled => _sources.CanSetInstalled;
+
+    /// <inheritdoc cref="SourcesViewModel.SetInstalledAsync"/>
+    public Task<string?> SetInstalledAsync(Target target, string? version) => _sources.SetInstalledAsync(target, version);
 
     public void Select(Target target) => ShowInUpdates?.Invoke(target);
 

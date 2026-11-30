@@ -4,11 +4,18 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Protocol, runtime_checkable
 
-from .config import IGNORE_ALL, Config, parse_duration, parse_ignore_list, parse_version_rules
+from .config import (
+    IGNORE_ALL,
+    Config,
+    parse_duration,
+    parse_ignore_list,
+    parse_installed,
+    parse_version_rules,
+)
 from .http import Client, Validator
 from .models import RunError, Target, Update
 from .registry import all_sources, canonical_name
@@ -114,8 +121,10 @@ def build_targets(config: Config) -> tuple[list[Target], list[RunError]]:
         for entry in entries:
             # One bad entry is reported on its own; the rest of the source still runs
             try:
-                entry_ignore, entry_versions, cleaned = _split_entry_rules(entry, name)
+                entry_ignore, entry_versions, installed, cleaned = _split_entry_rules(entry, name)
                 versions = VersionRules.from_parts({**base_versions, **entry_versions})
+                if installed is not None:
+                    versions = replace(versions, installed=installed)
                 for target in source.targets([cleaned]):
                     target.ignore = base | entry_ignore
                     target.versions = versions
@@ -145,15 +154,22 @@ def rule_warnings(config: Config) -> list[str]:
     return warnings
 
 
-def _split_entry_rules(entry: Any, source: str) -> tuple[frozenset[str], dict[str, Any], Any]:
-    """Take `ignore:` and `versions:` off a config entry before the source sees it"""
-    if not isinstance(entry, dict) or not {"ignore", "versions"} & entry.keys():
-        return frozenset(), {}, entry
+# An entry's keys the source never sees
+ENTRY_RULE_KEYS = ("ignore", "versions", "installed")
+
+
+def _split_entry_rules(
+    entry: Any, source: str
+) -> tuple[frozenset[str], dict[str, Any], str | None, Any]:
+    """Take `ignore:`, `versions:`, and `installed:` off a config entry before the source sees it"""
+    if not isinstance(entry, dict) or not set(ENTRY_RULE_KEYS) & entry.keys():
+        return frozenset(), {}, None, entry
     cleaned = dict(entry)
     where = f"sources.{source}: "
     tags = parse_ignore_list(cleaned.pop("ignore", None), where, "ignore")
     versions = parse_version_rules(cleaned.pop("versions", None), where, "versions")
-    return tags, versions, cleaned
+    installed = parse_installed(cleaned.pop("installed", None), where)
+    return tags, versions, installed, cleaned
 
 
 def run(
@@ -210,12 +226,16 @@ def run(
     validators: list[Validator] = []
     # (source, target, url) for `State.forget` to find target's validators with
     links: list[tuple[str, str, str]] = []
-    # Items an entry's `versions:` rules allowed
+    # Items an entry's `versions:` and `installed:` rules allowed
     admitted: set[tuple[str, str, str]] = set()
+    # Items its `versions:` rules allowed
+    showable: set[tuple[str, str, str]] = set()
 
     def work(
         target: Target,
-    ) -> tuple[Target, list[Update] | Exception, int, list[Update], list[Validator], list[str]]:
+    ) -> tuple[
+        Target, list[Update] | Exception, int, list[Update], list[Update], list[Validator], list[str]
+    ]:
         # Started once its first request goes out
         announced = False
 
@@ -228,6 +248,8 @@ def run(
         outcome: list[Update] | Exception
         dropped = 0
         passed: list[Update] = []
+        # What the rules other than `installed:` allow: a target's newest item is shown even when it's installed
+        shown: list[Update] = []
         # bound up front so a failure entering the scopes below is still collected
         pending: list[Validator] = []
         urls: list[str] = []
@@ -253,6 +275,9 @@ def run(
             if target.versions.bump and not show_all:
                 previous = Highest.parse(state.highest_version(target.source, target.key))
             passed = target.versions.admit(kept, previous)
+            shown = passed
+            if target.versions.installed is not None:
+                shown = replace(target.versions, installed=None).admit(kept, previous)
             outcome = kept
         except Exception as exc:  # collected, non fatal
             outcome = exc
@@ -262,7 +287,7 @@ def run(
             progress.target_finished(
                 target, outcome if isinstance(outcome, Exception) else None
             )
-        return target, outcome, dropped, passed, pending, urls
+        return target, outcome, dropped, passed, shown, pending, urls
 
     if progress is not None:
         progress.run_started(len(targets))
@@ -279,7 +304,7 @@ def run(
             for future in futures.values():
                 future.cancel()
             raise
-        for target, outcome, dropped, passed, pending, urls in outcomes:
+        for target, outcome, dropped, passed, shown, pending, urls in outcomes:
             result.ignored += dropped
             if isinstance(outcome, Exception) and client.test:
                 # Nothing was sent, so a source that needs an answer to go on stopped early
@@ -296,6 +321,7 @@ def run(
             else:
                 fetched.extend(outcome)
                 admitted.update(u.dedupe_key for u in passed)
+                showable.update(u.dedupe_key for u in shown)
                 validators.extend(pending)
                 links.extend((target.source, target.key, url) for url in urls)
                 succeeded.setdefault((target.source, target.key), target)
@@ -308,13 +334,20 @@ def run(
     fresh = set() if show_all else {
         entry for entry in succeeded if not state.is_baselined(*entry)
     }
-    result.baselined = [t for entry, t in succeeded.items() if entry in fresh]
-    result.baseline = bool(fresh) and len(fresh) == len(succeeded)
+    behind = {entry for entry in fresh if succeeded[entry].versions.installed is not None}
+    behind_items = [
+        u for u in fetched
+        if (u.source, u.target) in behind and u.version is not None and u.dedupe_key in admitted
+    ]
+    behind &= {(u.source, u.target) for u in behind_items}
+    silent = fresh - behind
+    result.baselined = [t for entry, t in succeeded.items() if entry in silent]
+    result.baseline = bool(silent) and len(silent) == len(succeeded)
     # what target's `versions:` rules allow
-    latest = _newest(u for u in fetched if u.dedupe_key in admitted)
-    result.baseline_items = [u for u in latest if (u.source, u.target) in fresh]
+    latest = _newest(u for u in fetched if u.dedupe_key in showable)
+    result.baseline_items = [u for u in latest if (u.source, u.target) in silent]
 
-    known = [u for u in fetched if (u.source, u.target) not in fresh]
+    known = [u for u in fetched if (u.source, u.target) not in fresh] + behind_items
     new = known if show_all else state.filter_new(known)
     # Left out by `versions:` but recorded still
     reported = [u for u in new if u.dedupe_key in admitted]

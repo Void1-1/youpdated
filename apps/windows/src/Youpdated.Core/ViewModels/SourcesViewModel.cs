@@ -31,7 +31,14 @@ public sealed partial class SourcesViewModel : ObservableObject
     /// <summary>The engine has <c>filters.*</c></summary>
     public bool CanFilter { get; private set; }
 
-    public void SetEngine(HelloReply hello) => CanFilter = hello.Ops.Contains("filters.get");
+    /// <summary>The engine has <c>installed.set</c></summary>
+    public bool CanSetInstalled { get; private set; }
+
+    public void SetEngine(HelloReply hello)
+    {
+        CanFilter = hello.Ops.Contains("filters.get");
+        CanSetInstalled = hello.Ops.Contains("installed.set");
+    }
 
     /// <summary>The Filters dialog of <paramref name="target"/></summary>
     public FiltersViewModel FiltersFor(Target target)
@@ -98,6 +105,24 @@ public sealed partial class SourcesViewModel : ObservableObject
         catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
         {
             Error = exc.Message;
+        }
+    }
+
+    /// <summary>Sets the entry's <c>installed:</c> version, or takes it out for null or blank</summary>
+    public async Task<string?> SetInstalledAsync(Target target, string? version)
+    {
+        var text = version?.Trim();
+        try
+        {
+            var reply = await _engine.InstalledSetAsync(target.AsKey(), string.IsNullOrEmpty(text) ? null : text);
+            Targets = [.. Targets.Select(t => t.AsKey() == target.AsKey()
+                ? t with { Installed = reply.Installed, UpdateAvailable = reply.UpdateAvailable }
+                : t)];
+            return null;
+        }
+        catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
+        {
+            return exc.Message;
         }
     }
 

@@ -39,7 +39,11 @@ public sealed record Target(
     string? LastError,
     int Unread,
     // Null until target's first item
-    TargetLatest? Latest)
+    TargetLatest? Latest,
+    // The entry's `installed:` version as written. An engine before installed versions sends neither
+    string? Installed = null,
+    // A release later than Installed has been seen
+    bool UpdateAvailable = false)
 {
     public TargetKey AsKey() => new(Source, Key);
 }

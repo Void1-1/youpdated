@@ -242,6 +242,27 @@
   <data name="MenuShowInUpdates" xml:space="preserve">
     <value>Show in Updates</value>
   </data>
+  <data name="MenuInstalled" xml:space="preserve">
+    <value>Installed version…</value>
+  </data>
+  <data name="InstalledTitle" xml:space="preserve">
+    <value>Installed version of {0}</value>
+  </data>
+  <data name="InstalledAbout" xml:space="preserve">
+    <value>Only later releases are reported, and Following will show when a new version is out.</value>
+  </data>
+  <data name="InstalledVersion" xml:space="preserve">
+    <value>Version</value>
+  </data>
+  <data name="InstalledClear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="FollowingInstalled" xml:space="preserve">
+    <value>You have {0}</value>
+  </data>
+  <data name="FollowingUpdateAvailable" xml:space="preserve">
+    <value>You have {0}, {1} is out</value>
+  </data>
   <data name="MenuStopFollowing" xml:space="preserve">
     <value>Stop following…</value>
   </data>

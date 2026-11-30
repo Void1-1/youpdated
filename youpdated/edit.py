@@ -16,10 +16,11 @@ from typing import Any, Callable, Generator, Sequence
 import yaml
 
 from . import crypto
-from .config import SETTINGS_KEYS, ConfigError, PrivacyConfig
+from .config import SETTINGS_KEYS, ConfigError, PrivacyConfig, parse_installed
 from .http import Client
 from .models import Target
 from .registry import all_aliases, all_sources, canonical_name
+from .runner import ENTRY_RULE_KEYS
 from .sources.base import ConfigEntryError, Source, scalar_key
 from .state import State
 
@@ -31,7 +32,9 @@ _CONTEXTS = ("- {}", "[{}]", "{}: x")
 # a value removed by key, which equals no config entry
 _NO_ENTRY = object()
 # An entry's keys the source never sees, see runner._split_entry_rules
-RULE_KEYS = ("ignore", "versions")
+RULE_KEYS = ENTRY_RULE_KEYS
+# The ones set_entry_rules replaces together
+FILTER_KEYS = ("ignore", "versions")
 
 
 class _Unsupported(Exception):
@@ -380,7 +383,7 @@ def add_to_config(text: str, source: str, values: Sequence[str | dict[str, Any]]
                 value, default_flow_style=True, sort_keys=False, width=1 << 16
             ).strip()
             # the source never sees the rules, see runner._split_entry_rules
-            fields = {k: v for k, v in entry.items() if k not in ("ignore", "versions")}
+            fields = {k: v for k, v in entry.items() if k not in RULE_KEYS}
         else:
             value = _clean(value)
             line = yaml_scalar(value)
@@ -507,8 +510,33 @@ def _watching(parsed: _Parsed, key: str) -> list[Watching]:
     ]
 
 
+def keys_of(source: str, value: str) -> set[str]:
+    """The target keys an entry ``value`` of ``source`` watches, as `add` would write it"""
+    handler = all_sources().get(canonical_name(source))
+    return _keys(handler, _read(yaml_scalar(_clean(value)))) if handler else set()
+
+
 def set_entry_rules(text: str, source: str, key: str, rules: dict[str, Any]) -> Change:
-    """``text`` with the entry watching ``key`` given ``rules``"""
+    """``text`` with the entry watching ``key`` given ``rules``: its `ignore:` and `versions:` replaced
+    by those in ``rules``, and `installed:` only when ``rules`` names it"""
+    return _set_entry_keys(text, source, key, {k: rules.get(k) for k in (*FILTER_KEYS, *rules)})
+
+
+def set_installed(
+    text: str, source: str, key: str, version: str | None, *, only_listed: bool = False
+) -> Change:
+    """``text`` with the entry watching ``key`` given ``installed: version``.
+    ``only_listed`` changes only an entry that already has one"""
+    version = parse_installed(version, f"{source} {key}: ")
+    if only_listed:
+        found = _watching(_parse(text, source), key)
+        if len(found) != 1 or not (isinstance(found[0].entry, dict) and "installed" in found[0].entry):
+            return Change(text=text, section=canonical_name(source), skipped=[key])
+    return _set_entry_keys(text, source, key, {"installed": version})
+
+
+def _set_entry_keys(text: str, source: str, key: str, rules: dict[str, Any]) -> Change:
+    """``text`` with the entry watching ``key`` given each of ``rules``, or without it when empty"""
     parsed = _parse(text, source)
     change = Change(text=text, section=parsed.source)
     found = _watching(parsed, key)
@@ -531,8 +559,10 @@ def set_entry_rules(text: str, source: str, key: str, rules: dict[str, Any]) -> 
             if name is None or _keys(parsed.handler, {name: hit.entry}) != hit.keys:
                 raise _Unsupported("its entry can't be written as a mapping")
             fields = {name: hit.entry}
-        new = {k: v for k, v in fields.items() if k not in RULE_KEYS}
+        new = {k: v for k, v in fields.items() if k not in rules}
         new.update({k: rules[k] for k in RULE_KEYS if rules.get(k)})
+        # the source's own keys first, then the rules in their order
+        new = {**{k: v for k, v in new.items() if k not in RULE_KEYS}, **{k: new[k] for k in RULE_KEYS if k in new}}
         if new == fields or (not isinstance(hit.entry, dict) and len(new) == 1):
             return change
         expected = copy.deepcopy(parsed.data)
@@ -877,7 +907,7 @@ def _reads_back(context: str, value: str) -> bool:
 def _targets(handler: Source, entry: Any) -> list[Target]:
     """targets an entry watches"""
     if isinstance(entry, dict):
-        entry = {k: v for k, v in entry.items() if k not in ("ignore", "versions")}
+        entry = {k: v for k, v in entry.items() if k not in RULE_KEYS}
     try:
         return handler.targets([entry])
     except Exception:
@@ -1069,6 +1099,9 @@ def _insert_after(lines: list[str], row: int, new: list[str]) -> str:
 # rules
 
 def _flow(value: Any) -> str:
+    if isinstance(value, str):
+        written = yaml_scalar(value)
+        return written if isinstance(yaml.safe_load(written), str) else json.dumps(value)
     return yaml.safe_dump(value, default_flow_style=True, sort_keys=False, width=1 << 16).strip()
 
 

@@ -150,6 +150,66 @@ public class FollowingTests
     }
 
     [Fact]
+    public void TheInstalledVersionShowsWhenALaterOneIsOut()
+    {
+        var targets = Fixtures.Get("targets.list/ok").Reply.ToElement().Deserialize(ContractJson.Default.TargetsListReply)!.Targets;
+        var layout = FollowingBuilder.Build(targets, null, Make.App);
+        var rows = layout.Groups.SelectMany(g => g).ToDictionary(r => r.Target.Key);
+
+        Assert.Equal("3.14.5", rows["github.com/python/cpython"].From);
+        Assert.Equal("3.14.5 → 3.14.7", rows["github.com/python/cpython"].VersionText);
+        // Installed and current
+        Assert.Null(rows["react"].From);
+        Assert.Equal("19.3.0", rows["react"].Installed);
+        Assert.Equal("19.3.0", rows["react"].VersionText);
+        // The app's own row shows the version running
+        Assert.Null(layout.Starred!.Installed);
+    }
+
+    [Fact]
+    public void InstalledVersionsAreOfferedForSourcesWithVersions()
+    {
+        var targets = Fixtures.Get("targets.list/ok").Reply.ToElement().Deserialize(ContractJson.Default.TargetsListReply)!.Targets
+            .ToDictionary(t => t.Key);
+
+        Assert.False(FollowingBuilder.TakesInstalled(targets["github.com/Void1-1/youpdated"]));
+        Assert.True(FollowingBuilder.TakesInstalled(targets["github.com/python/cpython"]));
+        // Posts without a version, unless one was set anyway
+        Assert.False(FollowingBuilder.TakesInstalled(targets["440"]));
+        Assert.True(FollowingBuilder.TakesInstalled(targets["440"] with { Installed = "1.0" }));
+        // Not checked yet
+        Assert.True(FollowingBuilder.TakesInstalled(targets["UC123"]));
+    }
+
+    [Fact]
+    public async Task SettingTheInstalledVersion()
+    {
+        var engine = new FakeEngine();
+        await using var test = new TestApp(engine);
+        await test.StartAsync();
+        var following = test.App.Following;
+        var cpython = test.App.Sources.Targets.Single(t => t.Key == "github.com/python/cpython");
+        Assert.True(following.CanSetInstalled);
+
+        Assert.Null(await following.SetInstalledAsync(cpython, " 3.14.5 "));
+        Assert.Equal("3.14.5", engine.RequestsFor("installed.set").Last()["version"]!.GetValue<string>());
+
+        // Blank clears it, and the engine is sent null
+        engine.Next("installed.set", "clear");
+        Assert.Null(await following.SetInstalledAsync(cpython, ""));
+        var request = engine.RequestsFor("installed.set").Last();
+        Assert.True(request.ContainsKey("version"));
+        Assert.Null(request["version"]);
+        Assert.Null(test.App.Sources.Targets.Single(t => t.Key == cpython.Key).Installed);
+        Assert.Null(following.Layout.Groups.SelectMany(g => g).Single(r => r.Target.Key == cpython.Key).From);
+
+        // A refusal says why, and nothing changes
+        engine.Next("installed.set", "bad_version");
+        Assert.Contains("numbers to compare", await following.SetInstalledAsync(cpython, "latest"));
+        Assert.Null(test.App.Sources.Targets.Single(t => t.Key == cpython.Key).Installed);
+    }
+
+    [Fact]
     public void StatusAndTheMissingSelfEntry()
     {
         var layout = FollowingBuilder.Build(

@@ -32,6 +32,8 @@ public class PresentationCasesTests
         return data;
     }
 
+    public static TheoryData<int> Installed() => [.. Enumerable.Range(0, Cases["installed"]!.AsArray().Count)];
+
     private static JsonNode Case(string id) =>
         Cases["targets"]!.AsArray().Single(t => $"{t!["source"]}:{t["key"]}" == id)!;
 
@@ -86,6 +88,21 @@ public class PresentationCasesTests
         var heading = FeedHeading.For(layout, null, Local(now), TimeZoneInfo.Utc);
 
         Assert.Equal(says, heading.SinceText(new FeedText()));
+    }
+
+    /// <summary>Following's version column</summary>
+    [Theory]
+    [MemberData(nameof(Installed))]
+    public void InstalledWording(int index)
+    {
+        var item = Cases["installed"]![index]!;
+        var latest = item["latest"]!.GetValue<string>();
+        var target = new Target("npm", "react", "react", Priority.Normal, false, null, null, 0,
+            new TargetLatest(latest, latest, null), item["installed"]?.GetValue<string>(), item["update_available"]!.GetValue<bool>());
+
+        var row = FollowingBuilder.Build([target], null, Make.App).Groups.Single().Single();
+
+        Assert.Equal(item["says"]!.GetValue<string>(), row.VersionText);
     }
 }
 

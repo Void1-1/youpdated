@@ -18,6 +18,8 @@ public final class WindowState {
     public var removing: Target?
     /// The item with an open Filters sheet
     public var filtering: Target?
+    /// The item with an open Installed Version sheet
+    public var settingInstalled: Target?
     /// Following scrolls to and highlights this row
     public var highlighted: TargetKey?
 

@@ -264,6 +264,16 @@ public sealed class EngineClient(IEngineChannel channel)
             ["priority"] = JsonSerializer.SerializeToNode(priority, ContractJson.Default.Priority),
         }, ContractJson.Default.PriorityReply, cancellationToken);
 
+    /// <summary>The entry's <c>installed:</c> version, or none for null. Only when <c>hello.ops</c> has <c>installed.set</c></summary>
+    public Task<InstalledReply> InstalledSetAsync(
+        TargetKey target, string? version, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("installed.set", new JsonObject
+        {
+            ["source"] = target.Source,
+            ["key"] = target.Key,
+            ["version"] = version,
+        }, ContractJson.Default.InstalledReply, cancellationToken);
+
     /// <summary>Only when <c>hello.ops</c> has <c>filters.get</c></summary>
     public Task<Filters> FiltersGetAsync(TargetKey target, CancellationToken cancellationToken = default) =>
         channel.SendAsync("filters.get", new JsonObject { ["source"] = target.Source, ["key"] = target.Key },

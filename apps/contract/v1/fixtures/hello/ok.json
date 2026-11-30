@@ -38,6 +38,7 @@
       "notify.set",
       "notify.test",
       "priority.set",
+      "installed.set",
       "filters.get",
       "filters.set",
       "filters.preview",
