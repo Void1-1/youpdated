@@ -437,6 +437,31 @@ import Testing
         #expect((check["targets"] as? [[String: String]])?.count == 2)
     }
 
+    @Test func settingTheInstalledVersion() async throws {
+        let harness = Harness()
+        await harness.model.launch()
+        let sources = harness.model.sources
+        #expect(sources.canSetInstalled)
+        let cpython = try #require(sources.targets.first { $0.key == "github.com/python/cpython" })
+
+        #expect(await sources.setInstalled(" 3.14.5 ", for: cpython) == nil)
+        #expect(harness.engine.requests("installed.set").last?["version"] as? String == "3.14.5")
+        #expect(sources.targets.first { $0.id == cpython.id }?.updateAvailable == true)
+
+        // blank clears it, and the engine is sent null
+        harness.engine.script("installed.set", "installed.set/clear")
+        #expect(await sources.setInstalled("", for: cpython) == nil)
+        let request = try #require(harness.engine.requests("installed.set").last)
+        #expect(request.keys.contains("version") && request["version"] is NSNull)
+        #expect(sources.targets.first { $0.id == cpython.id }?.installed == nil)
+
+        // a refusal is shown, and nothing changes
+        harness.engine.script("installed.set", "installed.set/bad_version")
+        let problem = await sources.setInstalled("latest", for: cpython)
+        #expect(problem?.contains("numbers to compare") == true)
+        #expect(sources.targets.first { $0.id == cpython.id }?.installed == nil)
+    }
+
     @Test func importFormatsFromFileNames() {
         #expect(ImportInput.format(forFileName: "package.json") == "package.json")
         #expect(ImportInput.format(forFileName: "requirements-dev.txt") == "requirements.txt")

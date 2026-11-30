@@ -21,9 +21,17 @@ import Testing
             let says: String
         }
 
+        struct InstalledCase: Decodable {
+            let installed: String?
+            let latest: String
+            let updateAvailable: Bool
+            let says: String
+        }
+
         let palette: [String]
         let targets: [TargetCase]
         let since: [SinceCase]
+        let installed: [InstalledCase]
     }
 
     static let cases: Cases = {
@@ -59,5 +67,17 @@ import Testing
         calendar.locale = Locale(identifier: "en_US")
         let parse = { (text: String) in try #require(ContractCoding.parseTimestamp(text + "Z")) }
         #expect(Feed.since(try parse(item.found), now: try parse(item.now), calendar: calendar) == item.says)
+    }
+
+    /// Following's version column
+    @Test(arguments: cases.installed.indices)
+    func installed(_ index: Int) throws {
+        let item = Self.cases.installed[index]
+        var target = try #require(try Fixtures.reply("targets.list/ok", as: TargetsReply.self).targets.first { !$0.starred })
+        target.latest = Target.Latest(version: item.latest, title: item.latest, published: nil)
+        target.installed = item.installed
+        target.updateAvailable = item.updateAvailable
+        let row = try #require(Following.build(targets: [target], items: []).groups.first?.rows.first)
+        #expect(row.text == item.says)
     }
 }

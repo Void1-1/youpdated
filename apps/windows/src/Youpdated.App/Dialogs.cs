@@ -30,6 +30,64 @@ internal static class Dialogs
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? wipe.IsChecked == true : null;
     }
 
+    /// <summary>
+    /// The version you have: <c>installed.set</c>. Only later releases are reported, and Following shows when one is
+    /// out. <paramref name="save"/> gives why a version was refused, which keeps the dialog open
+    /// </summary>
+    public static async Task InstalledAsync(XamlRoot root, Target target, Func<string?, Task<string?>> save)
+    {
+        var about = new TextBlock { Text = Text.Get("InstalledAbout"), TextWrapping = TextWrapping.Wrap };
+        Themed.Brush(about, "TextFillColorSecondaryBrush", (text, brush) => text.Foreground = brush);
+        var version = new TextBox
+        {
+            Header = Text.Get("InstalledVersion"),
+            Text = target.Installed ?? "",
+            PlaceholderText = target.Latest?.Version is { Length: > 0 } latest ? FeedText.DisplayVersion(latest) : "1.4.2",
+            IsSpellCheckEnabled = false,
+        };
+        var problem = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = Text.Format("InstalledTitle", target.Display),
+            Content = new StackPanel { Spacing = 12, Width = 360, Children = { about, version, problem } },
+            PrimaryButtonText = Text.Get("FiltersSave"),
+            SecondaryButtonText = target.Installed is null ? "" : Text.Get("InstalledClear"),
+            CloseButtonText = Text.Get("Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        void Sync() => dialog.IsPrimaryButtonEnabled = version.Text.Trim() is { Length: > 0 } text && text != target.Installed;
+
+        async Task SaveAsync(ContentDialogButtonClickEventArgs args, string? value)
+        {
+            var deferral = args.GetDeferral();
+            try
+            {
+                if (await save(value) is { } why)
+                {
+                    problem.Message = why;
+                    problem.IsOpen = true;
+                    args.Cancel = true;
+                }
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        }
+
+        version.TextChanged += (_, _) =>
+        {
+            problem.IsOpen = false;
+            Sync();
+        };
+        dialog.PrimaryButtonClick += async (_, args) => await SaveAsync(args, version.Text);
+        dialog.SecondaryButtonClick += async (_, args) => await SaveAsync(args, null);
+        Sync();
+        await dialog.ShowAsync();
+    }
+
     /// <summary>What an import adds and skips, and why</summary>
     public static async Task<bool> ImportAsync(XamlRoot root, ImportViewModel import)
     {

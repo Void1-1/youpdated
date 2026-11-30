@@ -1,4 +1,6 @@
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -9,7 +11,7 @@ using Youpdated.Core.ViewModels;
 
 namespace Youpdated.App.Views;
 
-/// <summary>A Following row: name, latest version (or latest post date), priorities, status dot</summary>
+/// <summary>A Following row: name, latest version (or latest post date, or installed → latest), priorities, status dot</summary>
 public sealed class FollowingRowView : UserControl
 {
     public static readonly DependencyProperty RowProperty = DependencyProperty.Register(
@@ -19,6 +21,12 @@ public sealed class FollowingRowView : UserControl
     private readonly FontIcon _star = new() { Glyph = "\uE735", FontSize = 12, Visibility = Visibility.Collapsed };
     private readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _latest = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 72 };
+    // installed → latest, when a later release than the installed one is out
+    private readonly TextBlock _from = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly FontIcon _arrow = new() { Glyph = "\uE72A", FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _newer = new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold };
+    private readonly StackPanel _upgrade;
+    private readonly Grid _version;
     private readonly PriorityMenu _priority = new();
     private readonly Ellipse _ok = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
     private readonly FontIcon _warning = new() { Glyph = "\uE7BA", FontSize = 14, Visibility = Visibility.Collapsed };
@@ -31,6 +39,17 @@ public sealed class FollowingRowView : UserControl
         UseSystemFocusVisuals = true;
         Themed.Brush(_star, "AccentTextFillColorPrimaryBrush", (icon, brush) => icon.Foreground = brush);
         Themed.Brush(_latest, "TextFillColorSecondaryBrush", (text, brush) => text.Foreground = brush);
+        Themed.Brush(_from, "TextFillColorSecondaryBrush", (text, brush) => text.Foreground = brush);
+        Themed.Brush(_arrow, "TextFillColorTertiaryBrush", (icon, brush) => icon.Foreground = brush);
+        Themed.Brush(_newer, "AccentTextFillColorPrimaryBrush", (text, brush) => text.Foreground = brush);
+        _upgrade = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            Visibility = Visibility.Collapsed,
+            Children = { _from, _arrow, _newer },
+        };
+        _version = new Grid { Children = { _latest, _upgrade } };
         Themed.Brush(_ok, "SystemFillColorSuccessBrush", (dot, brush) => dot.Fill = brush);
         Themed.Brush(_warning, "SystemFillColorCautionBrush", (icon, brush) => icon.Foreground = brush);
         Themed.Brush(_notYet, "TextFillColorTertiaryBrush", (text, brush) => text.Foreground = brush);
@@ -64,7 +83,7 @@ public sealed class FollowingRowView : UserControl
         };
         Place(_icon, 0);
         Place(name, 1);
-        Place(_latest, 2);
+        Place(_version, 2);
         Place(_priority, 3);
         Place(status, 4);
         Content = _surface;
@@ -104,12 +123,18 @@ public sealed class FollowingRowView : UserControl
         _star.Visibility = Bind.Show(target.Starred);
         // The latest version, or the date of the latest post for sources without versions
         _latest.Text = row.LatestVersion ?? (row.LatestDate is { } posted ? Text.ShortDate(posted) : "");
+        _latest.Visibility = Bind.Show(row.From is null);
+        _upgrade.Visibility = Bind.Show(row.From is not null);
+        _from.Text = row.From ?? "";
+        _newer.Text = row.From is null ? "" : row.LatestVersion ?? "";
+        AutomationProperties.SetName(_upgrade, row.From is { } from ? Text.Format("FollowingUpdateAvailable", from, row.LatestVersion) : "");
+        ToolTipService.SetToolTip(_version, row.Installed is { } installed ? Text.Format("FollowingInstalled", installed) : null);
         _priority.Priority = target.Priority;
         _warning.Visibility = Bind.Show(row.HasError);
         _notYet.Visibility = Bind.Show(row.NotCheckedYet);
         _ok.Visibility = Bind.Show(!row.HasError && !row.NotCheckedYet);
         ToolTipService.SetToolTip(_warning, target.LastError);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, target.Display);
+        AutomationProperties.SetName(this, target.Display);
     }
 
     /// <summary>Selecting a row filters Updates to that target</summary>
@@ -174,6 +199,18 @@ public sealed class FollowingRowView : UserControl
                 }
             };
             menu.Items.Add(filters);
+        }
+        if (app.Following.CanSetInstalled && row.TakesInstalled)
+        {
+            var installed = new MenuFlyoutItem { Text = Text.Get("MenuInstalled"), Icon = new FontIcon { Glyph = "\uE896" } };
+            installed.Click += async (_, _) =>
+            {
+                if (XamlRoot is { } root)
+                {
+                    await Dialogs.InstalledAsync(root, row.Target, version => app.Following.SetInstalledAsync(row.Target, version));
+                }
+            };
+            menu.Items.Add(installed);
         }
         var stop = new MenuFlyoutItem { Text = Text.Get("MenuStopFollowing"), Icon = new FontIcon { Glyph = "\uE74D" } };
         stop.Click += async (_, _) => await StopFollowingAsync(row.Target);

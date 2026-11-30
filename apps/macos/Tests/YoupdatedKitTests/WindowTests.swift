@@ -255,6 +255,31 @@ private var utc: Calendar {
         #expect(rows.first { $0.target.source == "youtube" }?.latest == "")
     }
 
+    @Test func followingShowsTheInstalledVersionWhenALaterOneIsOut() throws {
+        let targets = (try Fixtures.reply("targets.list/ok", as: TargetsReply.self)).targets
+        let rows = Dictionary(uniqueKeysWithValues: Following.build(targets: targets, items: []).groups.flatMap(\.rows)
+            .map { ($0.target.display, $0) })
+        #expect(rows["python/cpython"]?.from == "3.14.5")
+        #expect(rows["python/cpython"]?.text == "3.14.5 → 3.14.7")
+        // installed and current
+        #expect(rows["react"]?.from == nil)
+        #expect(rows["react"]?.text == "19.3.0")
+    }
+
+    @Test func installedVersionsAreOfferedForSourcesWithVersions() throws {
+        let targets = (try Fixtures.reply("targets.list/ok", as: TargetsReply.self)).targets
+        let offered = Dictionary(uniqueKeysWithValues: targets.map { ($0.display, Following.takesInstalled($0)) })
+        #expect(offered["Void1-1/youpdated"] == false)  // the app's own version
+        #expect(offered["python/cpython"] == true)
+        // posts without a version, unless one was set anyway
+        #expect(offered["Team Fortress 2"] == false)
+        var steam = try #require(targets.first { $0.source == "steam" })
+        steam.installed = "1.0"
+        #expect(Following.takesInstalled(steam))
+        // not checked yet
+        #expect(offered["@SomeChannel"] == true)
+    }
+
     @Test func targetLatestAndProblemKeyDecode() throws {
         let target = try ContractCoding.decoder().decode(Target.self, from: Data(#"""
         {"source":"npm","key":"react","display":"react","priority":"low","starred":false,"last_checked":null,

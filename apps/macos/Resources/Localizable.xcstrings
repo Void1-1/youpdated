@@ -442,6 +442,12 @@
     "Inbox only" : {
 
     },
+    "Installed Version…" : {
+
+    },
+    "Installed version of %@" : {
+
+    },
     "It left no message." : {
 
     },
@@ -601,6 +607,9 @@
     "OK" : {
 
     },
+    "Only later releases are reported, and Following shows when one is out." : {
+
+    },
     "Only versions like…" : {
 
     },
@@ -701,6 +710,9 @@
 
     },
     "Report" : {
+
+    },
+    "Report every new release again" : {
 
     },
     "Requests at once" : {
@@ -977,6 +989,9 @@
     "Value" : {
 
     },
+    "Version" : {
+
+    },
     "View" : {
 
     },
@@ -1016,6 +1031,19 @@
     "Yesterday" : {
 
     },
+    "You have %@" : {
+
+    },
+    "You have %@, %@ is out" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You have %1$@, %2$@ is out"
+          }
+        }
+      }
+    },
     "You're up to date" : {
 
     },
@@ -1050,6 +1078,9 @@
 
     },
     "Youpdated isn't running its checks yet. Open and try again." : {
+
+    },
+    "Youpdated isn't running." : {
 
     },
     "Youpdated on GitHub" : {

@@ -130,8 +130,12 @@ public struct FollowingRow: Identifiable, Hashable, Sendable {
     public var target: Target
     /// The latest version, the date of the latest post for sources without versions, or empty
     public var latest: String
+    /// The installed version, when a later release is out: shown before `latest` with an arrow
+    public var from: String? = nil
 
     public var id: TargetKey { target.id }
+    /// "3.14.5 --> 3.14.7", or `latest`
+    public var text: String { from.map { "\($0) → \(latest)" } ?? latest }
     public var label: String { SourceLabel.label(source: target.source, key: target.key) }
     public var status: Status {
         if let error = target.lastError { return .failed(error) }
@@ -163,14 +167,18 @@ public enum Following {
                 Target.Latest(version: $0.version, title: $0.title, published: $0.published ?? $0.foundAt)
             }
             var text = ""
+            var from: String?
             if let latest {
                 if let version = latest.version, !version.isEmpty {
                     text = Feed.versionText(version)
+                    if target.updateAvailable, let installed = target.installed {
+                        from = Feed.versionText(installed)
+                    }
                 } else if let published = latest.published {
                     text = Feed.day(published, now: now, calendar: calendar)
                 }
             }
-            return FollowingRow(target: target, latest: text)
+            return FollowingRow(target: target, latest: text, from: from)
         }
         func matches(_ target: Target) -> Bool {
             needle.isEmpty || target.display.lowercased().contains(needle) || target.key.lowercased().contains(needle)
@@ -186,6 +194,13 @@ public enum Following {
                 .map(row))
         }
         return FollowingLayout(own: own, groups: groups)
+    }
+
+    /// Offer Installed Version... for `target`
+    public static func takesInstalled(_ target: Target) -> Bool {
+        guard !target.starred else { return false }
+        guard target.installed == nil, let latest = target.latest else { return true }
+        return latest.version?.isEmpty == false
     }
 }
 
