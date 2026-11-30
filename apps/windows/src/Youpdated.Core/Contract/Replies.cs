@@ -18,7 +18,9 @@ public sealed record StatusReply(
     string? SelfWatch,
     Counts? Counts,
     // `user_agent: youpdated` on an encrypted, proxied setup
-    string? NamedUserAgent = null);
+    string? NamedUserAgent = null,
+    // `hello`'s client name for the client whose check ran last, when LastRunBy is `app`
+    string? LastRunClient = null);
 
 public sealed record CheckReply(
     DateTimeOffset CheckedAt,

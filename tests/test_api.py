@@ -373,6 +373,24 @@ def test_last_run_by_follows_whoever_checked(engine, fake, tmp_path):
     assert engine("status")["last_run_by"] == "app"
 
 
+def test_last_run_client_names_the_client_that_checked(engine, fake, tmp_path):
+    engine("hello", client={"name": "Update Checker", "version": "0.1.0", "platform": "other"})
+    engine("check")
+    status = engine("status")
+    assert status["last_run_by"] == "app" and status["last_run_client"] == "Update Checker"
+
+    # Another engine, as a second client would have, that doesn't name itself
+    other = Engine(engine.config_override, tmp_path / "state.db")
+    other("hello")
+    other("check")
+    assert engine("status")["last_run_client"] is None
+
+    engine("check")
+    assert main(["check", "-c", str(engine.config_override), "--state", str(tmp_path / "state.db")]) == 0
+    status = engine("status")
+    assert status["last_run_by"] == "cli" and status["last_run_client"] is None
+
+
 def test_check_only_some_targets(engine, fake, tmp_path):
     engine.config_override = make_config(tmp_path, entries=("alpha", "beta"))
     write_items(fake, {"alpha": [item("1.1")], "beta": [item("2.1")]})

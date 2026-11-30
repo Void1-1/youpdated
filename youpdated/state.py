@@ -43,6 +43,8 @@ else:
 
 # How long to wait for another run to release state
 LOCK_TIMEOUT = 60.0
+# The client name an engine check's `hello` sent, when `last_run_by` is `app`
+LAST_RUN_CLIENT = ("app", "last_run_client")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS seen (

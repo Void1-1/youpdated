@@ -246,7 +246,16 @@ public struct UnlockReply: Codable, Sendable {
 }
 
 public struct StatusReply: Codable, Sendable {
-    public enum RunBy: String, Codable, Sendable { case app, cli }
+    public enum RunBy: String, Codable, Sendable {
+        case app, cli
+        /// a value this app doesn't know
+        case other
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = RunBy(rawValue: raw) ?? .other
+        }
+    }
     public enum SelfWatch: String, Codable, Sendable { case watching, declined, absent }
     /// `user_agent: youpdated` on an encrypted, proxied setup
     public enum NamedUserAgent: String, Codable, Sendable { case unconfirmed, confirmed }
@@ -265,6 +274,8 @@ public struct StatusReply: Codable, Sendable {
     public var historyPath: String
     public var lastRun: Date?
     public var lastRunBy: RunBy?
+    /// `hello`'s client name for the client whose check ran last, when `lastRunBy` is `app`. Missing from older engines
+    public var lastRunClient: String?
     public var selfWatch: SelfWatch?
     public var counts: Counts?
     public var namedUserAgent: NamedUserAgent?

@@ -138,6 +138,12 @@ import Testing
         #expect(harness.engine.requests("settings.set").last?["settings"] as? [String: Bool] == ["cli_notice_shown": true])
     }
 
+    @Test func anotherClientsCheckIsNotTheCLI() async {
+        let harness = Harness { $0.answer("status", with: "status/other_client") }
+        await harness.model.launch()
+        #expect(!harness.model.showsCLINotice)
+    }
+
     @Test func pauseAndResume() async {
         let harness = Harness()
         await harness.model.launch()
