@@ -65,7 +65,7 @@ from .models import RunError, Target, Update
 from .registry import all_aliases, all_sources, canonical_name, get_source
 from .runner import RunResult, _split_entry_rules, build_targets, record, run
 from .sources.base import ConfigEntryError, parse_iso
-from .state import State, StateBusy, StateError, inbox_id, stamp
+from .state import LAST_RUN_CLIENT, State, StateBusy, StateError, inbox_id, stamp
 from .versions import (
     ANY_BUMP,
     BUMPS,
@@ -460,6 +460,8 @@ class Engine:
         self.emit = emit or (lambda event: None)
         self.lock_timeout = lock_timeout
         self._passphrase: str | None = None
+        # `hello`'s client name, recorded with the checks it runs
+        self._client: str | None = None
         # versions `filters.preview` had a source list, by target, with when
         self._listed: dict[Key, tuple[float, list[Update]]] = {}
         # running check's history, other ops share until closed
@@ -665,6 +667,7 @@ class Engine:
             isinstance(client.get(k), str) for k in ("name", "version", "platform")
         ):
             raise _bad("`client` needs `name`, `version`, and `platform`")
+        self._client = (client["name"].strip() or None) if client is not None else None
         return {
             "engine": __version__,
             "contract": CONTRACT,
@@ -704,6 +707,7 @@ class Engine:
             "history_path": str(self.state_path),
             "last_run": None,
             "last_run_by": None,
+            "last_run_client": None,
             "self_watch": None,
             "counts": None,
             "named_user_agent": None,
@@ -722,12 +726,15 @@ class Engine:
             with self._history(config) as state:
                 last_run = state.last_run()
                 by = state.cache_get("app", "last_run_by")
+                client_name = state.cache_get(*LAST_RUN_CLIENT)
                 settings = self._settings(state)
                 unread = state.inbox_unread()
                 problems = len(self._problems(state)[0])
                 confirmed = state.cache_get(*NAMED_UA_CONFIRMED) is not None
             reply["last_run"] = stamp(last_run) if last_run else None
             reply["last_run_by"] = by if by in ("app", "cli") else None
+            # Left over from an earlier engine check when the CLI or a library ran last
+            reply["last_run_client"] = client_name if by == "app" else None
         if config is not None:
             targets, _ = build_targets(config)
             keys = {(t.source, t.key.lower()) for t in targets}
@@ -826,6 +833,10 @@ class Engine:
                 progress=_Progress(self.emit),
             )
             record(state, result, by="app")
+            if self._client is not None:
+                state.cache_set(*LAST_RUN_CLIENT, self._client)
+            else:
+                state.cache_delete(LAST_RUN_CLIENT[0], [LAST_RUN_CLIENT[1]])
             reply = self._file(state, config, client, result, send, full=not (sources or only))
             if self._settings(state)["show_icons"]:
                 due = self._icons_due(state, result.targets)

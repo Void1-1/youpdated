@@ -1,0 +1,30 @@
+{
+  "description": "Another engine client checked last, so last_run_client names it",
+  "request": {
+    "id": 33,
+    "op": "status"
+  },
+  "events": [],
+  "reply": {
+    "id": 33,
+    "ok": true,
+    "locked": false,
+    "encrypted": {
+      "config": false,
+      "history": false
+    },
+    "config_path": "/Users/me/Library/Application Support/youpdated/config.yaml",
+    "config_exists": true,
+    "config_error": null,
+    "history_path": "/Users/me/Library/Application Support/youpdated/state.sqlite3",
+    "last_run": "2026-10-29T08:00:06Z",
+    "last_run_by": "app",
+    "last_run_client": "Update Checker",
+    "self_watch": "watching",
+    "counts": {
+      "targets": 5,
+      "unread": 3,
+      "problems": 1
+    }
+  }
+}

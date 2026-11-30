@@ -166,6 +166,16 @@ public class ContractTests
     }
 
     [Fact]
+    public void LastRunClientNamesTheClientThatChecked()
+    {
+        var reply = Fixtures.Get("status/other_client").Reply.ToElement().Deserialize(ContractJson.Default.StatusReply)!;
+        Assert.Equal(RunBy.App, reply.LastRunBy);
+        Assert.Equal("Update Checker", reply.LastRunClient);
+        var cli = Fixtures.Get("status/cli_ran").Reply.ToElement().Deserialize(ContractJson.Default.StatusReply)!;
+        Assert.Null(cli.LastRunClient);
+    }
+
+    [Fact]
     public void TimestampsWriteInTheContractFormat()
     {
         var local = new DateTimeOffset(2026, 10, 29, 10, 0, 6, 500, TimeSpan.FromHours(2));

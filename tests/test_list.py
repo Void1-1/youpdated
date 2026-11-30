@@ -74,6 +74,18 @@ def test_before_any_check_targets_are_listed_unchecked(setup):
     assert not setup[1].exists()
 
 
+def test_an_engine_clients_name_shows_when_the_app_ran_last(setup, fake):
+    from youpdated.api import Engine
+
+    engine = Engine(*setup)
+    client = {"name": "Update Checker", "version": "0.1.0", "platform": "other"}
+    assert engine.call({"op": "hello", "client": client})["ok"]
+    assert engine.call({"op": "check"})["ok"]
+
+    reply = listed(setup)
+    assert reply["last_run_by"] == "app" and reply["last_run_client"] == "Update Checker"
+
+
 def test_rows_carry_the_latest_item(setup, fake):
     write_items(fake, {"alpha": [item("1.1"), item("1.3")], "beta": [], "_labels": {"alpha": "Alpha"}})
     assert check(setup) == 0
@@ -84,7 +96,7 @@ def test_rows_carry_the_latest_item(setup, fake):
     assert alpha["latest"]["version"] == "1.3" and alpha["display"] == "Alpha"
     assert alpha["last_checked"] is not None and alpha["highest"] is None
     assert beta["latest"] is None and beta["last_checked"] is not None
-    assert reply["last_run_by"] == "cli"
+    assert reply["last_run_by"] == "cli" and reply["last_run_client"] is None
     # the fields the app's targets.list has, and two extra
     assert set(alpha) == {
         "source", "key", "display", "priority", "starred", "last_checked",

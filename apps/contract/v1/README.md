@@ -66,7 +66,8 @@ Used for the desktop apps and `youpdated api serve` to communicate. [contract.sc
   - Low: no notification
   - `os_notifications: false` and `check {"notify": false}` leave `alerts` empty.
   - The same rules filter the config's `notify:` webhooks and commands.
-- **`last_run_by`** is `app` for a check through `api`, and `cli` for `youpdated check`. When it says `cli`, a scheduled job is probably also checking, and the app shows a one-time notice (`cli_notice_shown`).
+- **`last_run_by`** is `app` for a check through `api`, and `cli` for `youpdated check`. When it says `cli`, a scheduled job is probably also checking, and the app shows a one-time notice (`cli_notice_shown`). It stays one of those two (or null), so older apps keep decoding it.
+- **`last_run_client`** tells engine clients apart: when `last_run_by` is `app`, it's the `client.name` the checking client sent in `hello` (`Youpdated` for the apps), or null if it sent none. A client can compare it with its own name to tell its checks apart.
 - **Snapshot privacy.** When the history is encrypted, `snapshot.write` writes only the unread count and the last check time (`redacted: true`). [snapshot.schema.json](snapshot.schema.json)
 - **Privacy.** `privacy.get` reads the config's `settings.privacy` with defaults filled in. `privacy.set` changes `proxy` and `fast_mode` only. It edits the config text in place, an option set to off is commented out.
 - **Webhooks and commands.** `notify.get` reads the config's `settings.notify`. `notify.set` replaces `webhooks` and/or `command` and leaves the rest of the file as written. A webhook whose options are all defaults is written as its bare URL. `run` is the command as a string. `timeout` is read-only. `notify.test` sends a sample update to one webhook or command, ignoring its priority and digest. A webhook test always goes through the proxy and privacy settings.

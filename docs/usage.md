@@ -154,7 +154,7 @@ youpdated check --json | jq '.updates[] | select(.target | startswith("github.co
 
 Exit codes: `0` success, `1` config, encryption, history file, or proxy error, `2` with `--fail-on-error` when a source or notification failed, `130` on interrupt. `uninstall` exits `1` when it leaves a file in place. The JSON has a `warnings` list for config that does nothing, such as an `ignore:` or `versions:` key on a nonexisting source.
 
-`list --json` writes `{"targets": [...], "last_run": ..., "last_run_by": "cli" | "app" | null}`. Each target has the fields of the app's [`targets.list`](../apps/contract/v1/README.md), with `last_error` from the last check that tried it, if the app or the CLI ran it. It also has `stale` and `highest`: the item behind a `bump:` target's highest release, `{version, title, published}`, or `null`.
+`list --json` writes `{"targets": [...], "last_run": ..., "last_run_by": "cli" | "app" | null, "last_run_client": ...}`. `last_run_client` is the name the app or other engine client gave when `last_run_by` is `app`, such as `Youpdated`, and otherwise `null`. Each target has the fields of the app's [`targets.list`](../apps/contract/v1/README.md), with `last_error` from the last check that tried it, if the app or the CLI ran it. It also has `stale` and `highest`: the item behind a `bump:` target's highest release, `{version, title, published}`, or `null`.
 
 ```sh
 youpdated list --json | jq -r '.targets[] | select(.stale) | .display'

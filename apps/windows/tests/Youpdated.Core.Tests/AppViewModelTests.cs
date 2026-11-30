@@ -499,6 +499,15 @@ public class AppViewModelTests
     }
 
     [Fact]
+    public async Task AnotherClientsCheckIsNotTheCli()
+    {
+        var engine = new FakeEngine().Next("status", "other_client");
+        await using var test = new TestApp(engine);
+        await test.StartAsync();
+        Assert.Equal(0, test.CliNotices);
+    }
+
+    [Fact]
     public async Task NotificationButtonsActOnTheirItems()
     {
         var engine = new FakeEngine();

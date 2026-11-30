@@ -1,0 +1,49 @@
+{
+  "description": "A client that doesn't name itself; its checks leave last_run_client null",
+  "request": {
+    "id": 14,
+    "op": "hello"
+  },
+  "events": [],
+  "reply": {
+    "id": 14,
+    "ok": true,
+    "engine": "1.0.0",
+    "contract": 1,
+    "ops": [
+      "hello",
+      "unlock",
+      "status",
+      "check",
+      "inbox.list",
+      "inbox.mark",
+      "inbox.snooze",
+      "inbox.delete",
+      "targets.list",
+      "targets.preview",
+      "targets.add",
+      "targets.remove",
+      "import.preview",
+      "import.apply",
+      "settings.get",
+      "settings.set",
+      "privacy.get",
+      "privacy.set",
+      "notify.get",
+      "notify.set",
+      "notify.test",
+      "priority.set",
+      "filters.get",
+      "filters.set",
+      "filters.preview",
+      "problems.list",
+      "icon.get",
+      "digest.send",
+      "snapshot.write",
+      "config.init",
+      "shutdown"
+    ],
+    "commit": null,
+    "encryption": true
+  }
+}

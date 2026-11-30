@@ -19,6 +19,7 @@
     "history_path": "/Users/me/Library/Application Support/youpdated/state.sqlite3",
     "last_run": null,
     "last_run_by": null,
+    "last_run_client": null,
     "self_watch": null,
     "counts": null
   }

@@ -86,7 +86,7 @@ from .render import json_out, rss_out, terminal
 from .render import targets as targets_out
 from .runner import build_targets, parse_since, record, rule_warnings, run
 from .sources.base import ConfigEntryError
-from .state import State, StateError, lock_path, stamp, state_lock
+from .state import LAST_RUN_CLIENT, State, StateError, lock_path, stamp, state_lock
 from .versions import newer_than, release
 
 
@@ -375,6 +375,7 @@ def cmd_list(args: argparse.Namespace, console: Console) -> int:
         highest = {key: item for key, item in state.latest("top").items() if key in bumped}
         last_run = state.last_run()
         last_run_by = state.cache_get("app", "last_run_by")
+        last_run_client = state.cache_get(*LAST_RUN_CLIENT)
 
     now = datetime.now(timezone.utc)
     for row in rows:
@@ -402,6 +403,7 @@ def cmd_list(args: argparse.Namespace, console: Console) -> int:
             "targets": rows,
             "last_run": stamp(last_run) if last_run else None,
             "last_run_by": by,
+            "last_run_client": last_run_client if by == "app" else None,
         }
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
