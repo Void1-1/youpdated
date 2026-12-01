@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -70,16 +70,16 @@ def test_windows_paths_are_unescaped():
 
 
 def test_the_places_macos_asks_about(monkeypatch):
-    home = Path("/Users/me")
+    home = PurePosixPath("/Users/me")
     monkeypatch.setattr(steam.sys, "platform", "darwin")
-    assert steam.guarded(Path("/Volumes/Games/SteamLibrary"), home) == "files on Games, which is another drive"
+    assert steam.guarded(PurePosixPath("/Volumes/Games/SteamLibrary"), home) == "files on Games, which is another drive"
     assert steam.guarded(home / "Documents" / "SteamLibrary", home) == "your Documents folder"
     assert steam.guarded(home / "Library" / "Mobile Documents" / "Steam", home) == "iCloud Drive"
     assert steam.guarded(home / "Library" / "Application Support" / "Steam", home) is None
     assert steam.guarded(home / "Documents2" / "SteamLibrary", home) is None
-    assert steam.guarded(Path("/Volumes"), home) is None
+    assert steam.guarded(PurePosixPath("/Volumes"), home) is None
     monkeypatch.setattr(steam.sys, "platform", "linux")
-    assert steam.guarded(Path("/Volumes/Games/SteamLibrary"), home) is None
+    assert steam.guarded(PurePosixPath("/Volumes/Games/SteamLibrary"), home) is None
 
 
 def test_a_guarded_library_is_passed_over_and_said_why(root, tmp_path, monkeypatch):

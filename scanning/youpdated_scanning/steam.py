@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any, ClassVar, Iterable, Iterator, Sequence
 
 from .base import Installed
@@ -156,7 +156,7 @@ GUARDED_FOLDERS: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 
-def guarded(path: Path, home: Path | None = None) -> str | None:
+def guarded(path: PurePath, home: PurePath | None = None) -> str | None:
     """What macOS would ask the terminal to read for ``path``, or None. Found from the path"""
     if sys.platform != "darwin":
         return None
