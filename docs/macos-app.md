@@ -43,7 +43,7 @@ Youpdated's own entry follows only the Mac app's releases. To also see the comma
 
 The app and the `youpdated` command share a config and history, so what you follow in one should appear in the other.
 
-Use version 0.5.0 or newer of the command-line tool (`youpdated --version` to check). It sends a webhook or command only the updates at its `priority:` and above, using the priorities you set in the app. It has no digest, so it ignores `digest:` and sends updates as it finds them. Older versions stop with an error if your config has either option under `notify:`, and the app writes them when a webhook or the command is set.
+Use version 0.5.0 or newer of the command-line tool (`youpdated --version` to check). It sends a webhook or command only the updates at its `priority:` and above, using the priorities you set in the app. It has no digest, so it ignores `digest:` and sends updates as it finds them. Older versions stop with an error if your config has either option under `notify:`, and the app writes them when a webhook or the command is set. Turning off **Show installed versions** on a webhook writes `show_installed: false`, which needs version 0.7.0 or newer.
 
 ## Privacy
 

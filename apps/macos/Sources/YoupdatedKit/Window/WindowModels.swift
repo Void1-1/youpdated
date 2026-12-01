@@ -120,6 +120,8 @@ public final class AddModel {
         didSet { if text != oldValue { textChanged() } }
     }
     public var priority: Priority = .normal
+    /// The version you have, optional
+    public var installed = ""
     public private(set) var choices: [String] = []
     public private(set) var chosen: String?
 
@@ -143,6 +145,13 @@ public final class AddModel {
         return !preview.alreadyWatching
     }
 
+    /// The engine takes the version you have with the add, and the newest release has a version to compare it with
+    public var takesInstalled: Bool {
+        guard let preview, !preview.alreadyWatching, app?.sources.canSetInstalled == true else { return false }
+        guard let newest = preview.newest else { return true }
+        return newest.version?.isEmpty == false
+    }
+
     public var isLooking: Bool {
         if pending != nil { return true }
         if case .previewing = flow { return true }
@@ -155,6 +164,7 @@ public final class AddModel {
         pending = nil
         choices = []
         chosen = nil
+        installed = ""
         withoutDebounce { text = value }
         Task { await lookUp(value) }
     }
@@ -164,10 +174,10 @@ public final class AddModel {
         await app?.sources.preview(text, source: source)
     }
 
-    /// Adds it at the chosen priority
+    /// Adds it at the chosen priority, with the installed version when one was typed
     public func follow() async {
         guard canFollow else { return }
-        await app?.sources.confirmAdd(priority: priority)
+        await app?.sources.confirmAdd(priority: priority, installed: takesInstalled ? installed : nil)
     }
 
     public func reset() {
@@ -176,6 +186,7 @@ public final class AddModel {
         choices = []
         chosen = nil
         priority = .normal
+        installed = ""
         withoutDebounce { text = "" }
         app?.sources.resetAdd()
     }

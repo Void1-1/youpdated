@@ -63,6 +63,8 @@ internal static class NotifyEditors
             .FindIndex(item => item.Tag as string == current.Format));
         var priority = PriorityBox(current.Priority);
         var digest = DigestBox(current.Digest);
+        var showInstalled = new CheckBox { Content = Text.Get("WebhookShowInstalled"), IsChecked = current.ShowInstalled };
+        ToolTipService.SetToolTip(showInstalled, Text.Get("WebhookShowInstalledMeans"));
 
         var headers = new StackPanel { Spacing = 6 };
         Action? edited = null;
@@ -105,7 +107,10 @@ internal static class NotifyEditors
                 .Select(boxes => new Header(boxes[0].Text.Trim(), boxes[1].Text))
                 .Where(header => header.Name.Length > 0)],
             (Priority)((ComboBoxItem)priority.SelectedItem).Tag,
-            digest.IsChecked == true);
+            digest.IsChecked == true)
+        {
+            ShowInstalled = showInstalled.IsChecked == true,
+        };
 
         var error = Error();
         var (test, result) = TestRow(() => settings.TestWebhookAsync(Read()), error);
@@ -122,7 +127,7 @@ internal static class NotifyEditors
                     MinWidth = 420,
                     Children =
                     {
-                        url, format, priority, digest,
+                        url, format, priority, digest, showInstalled,
                         new TextBlock { Text = Text.Get("WebhookHeaders"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] },
                         headers, addHeader,
                         Caption(Text.Get("WebhookSecretNote")),
@@ -156,6 +161,7 @@ internal static class NotifyEditors
         format.SelectionChanged += (_, _) => Edited();
         priority.SelectionChanged += (_, _) => Edited();
         digest.Click += (_, _) => Edited();
+        showInstalled.Click += (_, _) => Edited();
         edited = Edited;
         Validate();
 

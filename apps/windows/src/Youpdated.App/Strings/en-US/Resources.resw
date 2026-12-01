@@ -284,6 +284,12 @@
   <data name="AddImport.Content" xml:space="preserve">
     <value>Import a file…</value>
   </data>
+  <data name="AddInstalled.PlaceholderText" xml:space="preserve">
+    <value>Installed version (optional)</value>
+  </data>
+  <data name="AddInstalled.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>The version you have. Only later releases are reported.</value>
+  </data>
   <data name="AddFollow" xml:space="preserve">
     <value>Follow</value>
   </data>
@@ -940,6 +946,12 @@
   </data>
   <data name="WebhookSecretNote" xml:space="preserve">
     <value>A URL or a header token is saved in the config.</value>
+  </data>
+  <data name="WebhookShowInstalled" xml:space="preserve">
+    <value>Show installed versions</value>
+  </data>
+  <data name="WebhookShowInstalledMeans" xml:space="preserve">
+    <value>Display alongside updates with an installed version set: “5.2.0 (installed 5.1.4)”.</value>
   </data>
   <data name="WebhookUrlHint" xml:space="preserve">
     <value>Enter the full address, with https://</value>

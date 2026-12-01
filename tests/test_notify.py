@@ -291,6 +291,61 @@ def test_command_runs_once_per_update_with_no_shell(tmp_path):
     assert not (tmp_path / "pwned").exists()
 
 
+def test_the_installed_version_is_beside_the_version(tmp_path):
+    argv, out = _recorder(tmp_path)
+    installed = {("npm", "express"): "5.0.0"}
+    other = make_update(3, target="koa", title="koa 3.0.0")
+    error = notify.run_command(
+        argv + ["{installed} -> {version}"], [make_update(1), other], LABELS, 10, installed
+    )
+
+    assert error is None
+    express, koa = [json.loads(line) for line in out.read_text().splitlines()]
+    assert express["argv"] == ["5.0.0 -> 5.0.1"] and express["stdin"]["installed"] == "5.0.0"
+    # a target without `installed:` gets an empty placeholder and null
+    assert koa["argv"] == [" -> 5.0.3"] and koa["stdin"]["installed"] is None
+
+    body = notify.json_payload([make_update(1), other], LABELS, installed)
+    assert [u["installed"] for u in body["updates"]] == ["5.0.0", None]
+
+
+def test_webhooks_show_the_installed_version_unless_turned_off():
+    installed = {("npm", "express"): "5.0.0"}
+    updates = [make_update(1)]
+    on = {fmt: notify.webhook_payloads(Webhook("https://ntfy.sh/t", fmt), updates, LABELS, installed)
+          for fmt in ("json", "discord", "slack", "ntfy")}
+    assert on["json"][0]["updates"][0]["installed"] == "5.0.0"
+    assert on["discord"][0]["embeds"][0]["title"] == "Express: express 5.0.1 (installed 5.0.0)"
+    assert on["slack"][0]["text"].endswith("|Express: express 5.0.1 (installed 5.0.0)>")
+    assert on["ntfy"][0]["message"] == "express 5.0.1 (installed 5.0.0)"
+    # on, with no installed version: null, and nothing added to the text
+    assert notify.webhook_payloads(Webhook("https://e.com/h"), updates, LABELS)[0]["updates"][0]["installed"] is None
+    assert notify.webhook_payloads(Webhook("https://ntfy.sh/t", "ntfy"), updates, LABELS)[0]["message"] == "express 5.0.1"
+
+    for fmt in ("json", "discord", "slack", "ntfy"):
+        hook = Webhook("https://ntfy.sh/t", fmt, show_installed=False)
+        assert "installed" not in json.dumps(notify.webhook_payloads(hook, updates, LABELS, installed))
+
+
+def test_show_installed_is_on_by_default_and_must_be_a_bool():
+    hooks = parse_notify({"webhooks": [DISCORD, {"url": DISCORD, "show_installed": False}]}).webhooks
+    assert [h.show_installed for h in hooks] == [True, False]
+    with pytest.raises(ConfigError, match="show_installed"):
+        parse_notify({"webhooks": [{"url": DISCORD, "show_installed": "no"}]})
+
+
+def test_commands_get_the_installed_version_in_the_environment(tmp_path):
+    out = tmp_path / "env.json"
+    script = "import json, os, sys; json.dump(dict(os.environ), open(sys.argv[1], 'w'))"
+    installed = {("npm", "express"): "5.0.0"}
+
+    assert notify.run_command(
+        [sys.executable, "-c", script, str(out)], [make_update()], LABELS, 10, installed
+    ) is None
+
+    assert json.loads(out.read_text())["YOUPDATED_INSTALLED"] == "5.0.0"
+
+
 def test_failing_commands_are_summed_up_in_one_error():
     argv = [sys.executable, "-c", "import sys; sys.stderr.write('boom\\n'); sys.exit(3)"]
     error = notify.run_command(argv, [make_update(1), make_update(2)], LABELS, 10)
@@ -413,7 +468,7 @@ def test_encrypted_state_is_saved_before_notifying(tmp_path, monkeypatch):
         state.set_last_run()  # creates the file encrypted
     recorded = []
 
-    def send(updates, labels, config, client, priorities=None):
+    def send(updates, labels, config, client, priorities=None, **_):
         # What a run killed at this moment leaves on disk. Read as a file: the run holds
         # the lock a State would wait for
         on_disk = sqlite3.connect(":memory:")

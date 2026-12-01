@@ -415,6 +415,22 @@ private var utc: Calendar {
         #expect(add.flow == .idle)
     }
 
+    @Test func followSendsTheInstalledVersionTyped() async throws {
+        let harness = await launched()
+        let add = harness.model.add
+        add.fill("https://github.com/python/cpython")
+        for _ in 0..<100 where add.preview == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(add.takesInstalled)
+        add.installed = " 3.14.5 "
+        await add.follow()
+        let request = try #require(harness.engine.requests("targets.add").last)
+        #expect(request["installed"] as? String == "3.14.5")
+        add.reset()
+        #expect(add.installed.isEmpty)
+    }
+
     @Test func ambiguousThenPickThenFollowAtAPriority() async throws {
         let harness = await launched {
             $0.script("targets.preview", "targets.preview/ambiguous", "targets.preview/ok")

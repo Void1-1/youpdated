@@ -271,6 +271,8 @@ struct WebhookEditor: View {
                     ForEach(WebhookFormat.allCases, id: \.self) { Text(NotifyText.format($0.rawValue)).tag(Optional($0.rawValue)) }
                 }
                 EndpointRules(priority: $hook.priority, digest: $hook.digest)
+                Toggle(String(localized: "Show installed versions"), isOn: $hook.showInstalled)
+                    .help(String(localized: "Display alongside updates with an installed version set: “5.2.0 (installed 5.1.4)”."))
                 Section(String(localized: "Headers")) {
                     ForEach($headers) { $row in
                         HStack {

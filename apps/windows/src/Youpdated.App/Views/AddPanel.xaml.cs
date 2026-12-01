@@ -77,8 +77,13 @@ public sealed partial class AddPanel : UserControl
             Box.Text = add.Value;
         }
         PriorityPicker.Priority = add.Priority;
+        if (InstalledBox.Text != add.Installed)
+        {
+            InstalledBox.Text = add.Installed;
+        }
         FillChoices(add);
         _syncing = false;
+        InstalledBox.Visibility = Bind.Show(add.TakesInstalled);
 
         Spinner.IsActive = add.Stage is AddStage.Previewing or AddStage.Adding;
         var preview = add.Preview;
@@ -133,6 +138,14 @@ public sealed partial class AddPanel : UserControl
         if (!_syncing && Add is { } add)
         {
             add.Value = Box.Text;
+        }
+    }
+
+    private void OnInstalledChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_syncing && Add is { } add)
+        {
+            add.Installed = InstalledBox.Text;
         }
     }
 

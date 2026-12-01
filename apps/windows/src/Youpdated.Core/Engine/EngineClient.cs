@@ -187,13 +187,21 @@ public sealed class EngineClient(IEngineChannel channel)
         return channel.SendAsync("targets.preview", parameters, ContractJson.Default.PreviewReply, cancellationToken);
     }
 
+    /// <summary><paramref name="installed"/> is the version you have of the one entry</summary>
     public Task<TargetsAddReply> TargetsAddAsync(
-        string source, IReadOnlyList<string> entries, CancellationToken cancellationToken = default) =>
-        channel.SendAsync("targets.add", new JsonObject
+        string source, IReadOnlyList<string> entries, string? installed = null, CancellationToken cancellationToken = default)
+    {
+        var parameters = new JsonObject
         {
             ["source"] = source,
             ["entries"] = new JsonArray([.. entries.Select(entry => (JsonNode?)entry)]),
-        }, ContractJson.Default.TargetsAddReply, cancellationToken);
+        };
+        if (installed is not null)
+        {
+            parameters["installed"] = installed;
+        }
+        return channel.SendAsync("targets.add", parameters, ContractJson.Default.TargetsAddReply, cancellationToken);
+    }
 
     public Task<TargetsRemoveReply> TargetsRemoveAsync(
         TargetKey target, bool wipe, CancellationToken cancellationToken = default)

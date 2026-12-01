@@ -13,6 +13,7 @@ settings:
         format: json                                       # json | discord | slack | ntfy
         headers:
           Authorization: Bearer abc123
+        show_installed: false                              # leave out installed versions
     command: notify-send "{label}" "{title}"               # once per update
     timeout: 30                                            # seconds per command
 ```
@@ -30,11 +31,15 @@ Webhooks get one request per run listing updates. Discord and Slack get a few re
 | `discord` | `discord.com/api/webhooks/…` | an embed per update, 10 per message |
 | `slack` | `hooks.slack.com` | a linked line per update |
 | `ntfy` | `ntfy.sh/<topic>`; set `format: ntfy` for a self-hosted server | one push; a single update opens its link when tapped |
-| `json` | anything else | `{"generated", "count", "updates": [...]}`, each update as in `--json` plus its `label` |
+| `json` | anything else | `{"generated", "count", "updates": [...]}`, each update as in `--json` plus its `label` and `installed` |
+
+An update for an entry with an [`installed:`](configuration.md#installed-versions) version says so: `express 5.2.0 (installed 5.1.4)` in Discord, Slack, and ntfy, and `"installed": "5.1.4"` in `json` (`null` for an entry without one). `show_installed: false` on a webhook leaves it out, and the `installed` field with it.
 
 ## Commands
 
-Commands run once per new update. Placeholders `{source}`, `{target}`, `{label}`, `{title}`, `{url}`, `{version}`, `{published}`, `{tags}`, and `{body}` are filled in. The same values are in the environment as `YOUPDATED_TITLE`, `YOUPDATED_URL`, etc., and the update arrives as JSON on stdin. `--notify-cmd` adds a command from the command line, and can be repeated.
+Commands run once per new update. Placeholders `{source}`, `{target}`, `{label}`, `{title}`, `{url}`, `{version}`, `{installed}`, `{published}`, `{tags}`, and `{body}` are filled in. The same values are in the environment as `YOUPDATED_TITLE`, `YOUPDATED_URL`, etc., and the update arrives as JSON on stdin, as a `json` webhook gets it. `--notify-cmd` adds a command from the command line, and can be repeated.
+
+`installed` is the version you have, from the entry's [`installed:`](configuration.md#installed-versions), so `notify-send "{label}" "{installed} → {version}"` says what you'd update from. It's empty (`null` in JSON) for an entry without one.
 
 A command is never run through a shell. Titles come from the sites you watch, so a release named `$(rm -rf ~)` is plain text. If you need a shell, call one and read the environment, which is safe inside double quotes:
 

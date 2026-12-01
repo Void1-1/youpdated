@@ -104,11 +104,14 @@ public final class SourcesModel {
         await preview(value, source: source)
     }
 
-    public func confirmAdd(priority: Priority = .normal) async {
+    /// `installed` is the version you have, written with the entry; nil or blank for none
+    public func confirmAdd(priority: Priority = .normal, installed: String? = nil) async {
         guard case .ready(let value, let preview) = add, let engine = app?.engine else { return }
         add = .adding(value, preview)
+        let installed = installed?.trimmingCharacters(in: .whitespaces)
         do {
-            let reply = try await engine.add(source: preview.source, entries: [preview.entry])
+            let reply = try await engine.add(
+                source: preview.source, entries: [preview.entry], installed: installed?.isEmpty == false ? installed : nil)
             add = .added(reply.targets)
             if priority != .normal {
                 for target in reply.targets {

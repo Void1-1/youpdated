@@ -50,6 +50,8 @@ class Change:
     # Entries already watched (add) or not watched (remove), left alone
     skipped: list[str] = field(default_factory=list)
     watched_as: dict[str, str] = field(default_factory=dict)
+    # An add's applied and skipped values to the entries they were read as
+    entries: dict[str, Any] = field(default_factory=dict)
     # Targets in a remove that nothing in the config watches, for `--wipe`
     # a key can appear more than once, from entries with different options
     dropped: list[Target] = field(default_factory=list)
@@ -371,7 +373,7 @@ def add_to_config(text: str, source: str, values: Sequence[str | dict[str, Any]]
     for name in parsed.sections():
         for entry in parsed.listed[name]:
             for key in _keys(parsed.handler, entry):
-                watched.setdefault(key, _spelled(entry))
+                watched.setdefault(key, entry_text(entry))
 
     change = Change(text=text, section=section)
     lines: list[str] = []
@@ -388,6 +390,7 @@ def add_to_config(text: str, source: str, values: Sequence[str | dict[str, Any]]
             value = _clean(value)
             line = yaml_scalar(value)
             entry = fields = _read(line)
+        change.entries[value] = entry
         try:
             keys = {t.key for t in parsed.handler.targets([fields])}
         except Exception as exc:
@@ -510,10 +513,12 @@ def _watching(parsed: _Parsed, key: str) -> list[Watching]:
     ]
 
 
-def keys_of(source: str, value: str) -> set[str]:
+def keys_of(source: str, value: str | dict[str, Any]) -> set[str]:
     """The target keys an entry ``value`` of ``source`` watches, as `add` would write it"""
     handler = all_sources().get(canonical_name(source))
-    return _keys(handler, _read(yaml_scalar(_clean(value)))) if handler else set()
+    if handler is None:
+        return set()
+    return _keys(handler, value if isinstance(value, dict) else _read(yaml_scalar(_clean(value))))
 
 
 def set_entry_rules(text: str, source: str, key: str, rules: dict[str, Any]) -> Change:
@@ -918,8 +923,8 @@ def _keys(handler: Source, entry: Any) -> set[str]:
     return {t.key for t in _targets(handler, entry)}
 
 
-def _spelled(entry: Any) -> str:
-    """a config entry as written: scalar as is, mapping as a YAML line"""
+def entry_text(entry: Any) -> str:
+    """a config entry as written: scalar as is, mapping as a YAML line, as `add_to_config` reports it"""
     if isinstance(entry, dict):
         return yaml.safe_dump(entry, default_flow_style=True, sort_keys=False, width=1 << 16).strip()
     return str(entry)

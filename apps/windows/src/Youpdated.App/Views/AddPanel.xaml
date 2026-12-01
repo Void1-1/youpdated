@@ -31,6 +31,10 @@
             </Grid>
         </Grid>
 
+        <!-- The version you have, written with the entry -->
+        <TextBox x:Name="InstalledBox" x:Uid="AddInstalled" Visibility="Collapsed" IsSpellCheckEnabled="False"
+                 TextChanged="OnInstalledChanged" KeyDown="OnBoxKeyDown" />
+
         <!-- A failed fetch shows under the card; it can still be followed -->
         <TextBlock x:Name="ErrorText" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                    Foreground="{ThemeResource SystemFillColorCautionBrush}" />

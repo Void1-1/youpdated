@@ -1,5 +1,5 @@
 {
-  "description": "Every webhook is sent. The first is Automatic; the second names JSON, which stays chosen though it matches the guess. The command is left alone",
+  "description": "Every webhook is sent. The first is Automatic; the second names JSON, which stays chosen though it matches the guess. The second leaves out installed versions. The command is left alone",
   "request": {
     "id": 67,
     "op": "notify.set",
@@ -10,7 +10,8 @@
         "format": "json",
         "headers": [{ "name": "Authorization", "value": "Bearer abc123" }],
         "priority": "high",
-        "digest": false
+        "digest": false,
+        "show_installed": false
       }
     ]
   },
@@ -26,7 +27,8 @@
           "sends_as": "ntfy",
           "headers": [],
           "priority": "normal",
-          "digest": true
+          "digest": true,
+          "show_installed": true
         },
         {
           "url": "https://example.com/hook",
@@ -34,7 +36,8 @@
           "sends_as": "json",
           "headers": [{ "name": "Authorization", "value": "Bearer abc123" }],
           "priority": "high",
-          "digest": false
+          "digest": false,
+          "show_installed": false
         }
       ],
       "command": {

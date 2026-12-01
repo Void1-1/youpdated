@@ -97,6 +97,19 @@ public class ContractTests
     }
 
     [Fact]
+    public void WebhooksSayWhetherTheyShowInstalledVersions()
+    {
+        var reply = Fixtures.Get("notify.set/webhooks").Reply.ToElement().Deserialize(ContractJson.Default.NotifyReply)!;
+        Assert.Equal([true, false], reply.Notify.Webhooks.Select(hook => hook.ShowInstalled));
+
+        var older = JsonSerializer.Deserialize(
+            """{"notify": {"webhooks": [{"url": "https://ntfy.sh/t", "format": null, "sends_as": "ntfy", "headers": [], "priority": "normal", "digest": true}], "command": null, "timeout": 30}}""",
+            ContractJson.Default.NotifyReply)!;
+        Assert.True(older.Notify.Webhooks[0].ShowInstalled);
+        Assert.False(NotifyJson.ToJson(older.Notify.Webhooks[0]).ContainsKey("show_installed"));
+    }
+
+    [Fact]
     public void CheckReplyReadsAsTheFixtureSays()
     {
         var reply = Fixtures.Get("check/ok").Reply.ToElement().Deserialize(ContractJson.Default.CheckReply)!;
@@ -200,6 +213,7 @@ public class ContractTests
         ["targets.preview/ok"] = client => client.TargetsPreviewAsync("https://github.com/python/cpython"),
         ["targets.preview/picked"] = client => client.TargetsPreviewAsync("express", "npm"),
         ["targets.add/ok"] = client => client.TargetsAddAsync("git", ["python/cpython"]),
+        ["targets.add/installed"] = client => client.TargetsAddAsync("pypi", ["django"], "5.1.4"),
         ["targets.remove/ok"] = client => client.TargetsRemoveAsync(new TargetKey("npm", "react"), wipe: false),
         ["targets.remove/wipe"] = client => client.TargetsRemoveAsync(new TargetKey("steam", "440"), wipe: true),
         ["import.preview/path"] = client => client.ImportPreviewAsync(new ImportSource.File("/Users/me/project/package.json")),
@@ -213,7 +227,10 @@ public class ContractTests
         ["notify.get/ok"] = client => client.NotifyGetAsync(),
         ["notify.set/webhooks"] = client => client.NotifySetWebhooksAsync([
             Webhook.New() with { Url = "https://ntfy.sh/my-private-topic" },
-            new Webhook("https://example.com/hook", "json", [new Header("Authorization", "Bearer abc123")], Priority.High, false),
+            new Webhook("https://example.com/hook", "json", [new Header("Authorization", "Bearer abc123")], Priority.High, false)
+            {
+                ShowInstalled = false,
+            },
         ]),
         ["notify.test/webhook"] = client => client.NotifyTestAsync(
             Webhook.New() with { Url = "https://ntfy.sh/my-private-topic", Format = "ntfy", Priority = Priority.High }),

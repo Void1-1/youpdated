@@ -5,6 +5,9 @@ Both are Valve KeyValues text, parsed here rather than with a dependency.
 
 Manifests are read rather than ``steamapps/common``.
 Not every manifest is a game: redistributables, Proton, and the Steam Linux Runtime are ignored.
+
+On macOS a library on an external drive, or in Desktop, Documents, Downloads, or iCloud Drive, makes macOS confirm before letting the terminal read it.
+A whole-machine scan skips it. ``youpdated scan --only steam`` reads them.
 """
 
 from __future__ import annotations
@@ -12,7 +15,7 @@ from __future__ import annotations
 import os
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any, ClassVar, Iterable, Iterator, Sequence
 
 from .base import Installed
@@ -144,6 +147,30 @@ def _steamapps(library: Path) -> Path | None:
     return None
 
 
+# macOS permissioned folders
+GUARDED_FOLDERS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("Desktop",), "your Desktop folder"),
+    (("Documents",), "your Documents folder"),
+    (("Downloads",), "your Downloads folder"),
+    (("Library", "Mobile Documents"), "iCloud Drive"),
+)
+
+
+def guarded(path: PurePath, home: PurePath | None = None) -> str | None:
+    """What macOS would ask the terminal to read for ``path``, or None. Found from the path"""
+    if sys.platform != "darwin":
+        return None
+    parts = path.parts
+    # Steam keeps the path as it was picked. A library on the startup disk is under /Users
+    if len(parts) > 2 and parts[:2] == ("/", "Volumes"):
+        return f"files on {parts[2]}, which is another drive"
+    home_parts = (home or Path.home()).parts
+    for folder, name in GUARDED_FOLDERS:
+        if parts[: len(home_parts) + len(folder)] == (*home_parts, *folder):
+            return name
+    return None
+
+
 def libraries(root: Path) -> list[Path]:
     """``root`` and the libraries its ``libraryfolders.vdf`` lists"""
     found = [root]
@@ -157,8 +184,10 @@ def libraries(root: Path) -> list[Path]:
         path = _get(value, "path") if isinstance(value, dict) else value
         if isinstance(path, str) and path:
             library = Path(path)
-            if library.resolve() not in found:
-                found.append(library.resolve())
+            # resolve() would read the guarded place, and macOS would ask
+            library = Path(os.path.normpath(library)) if guarded(library) else library.resolve()
+            if library not in found:
+                found.append(library)
     return found
 
 
@@ -166,14 +195,19 @@ class SteamScanner:
     name: ClassVar[str] = "steam"
     summary: ClassVar[str] = "Steam games in every library"
     sources: ClassVar[tuple[str, ...]] = ("steam",)
+    asks_first: ClassVar[bool] = True
 
     def __init__(self, roots: Sequence[Path] | None = None) -> None:
         self.roots = roots
+        # Why the last scan skipped a library, for `scan()` to warn with
+        self.notes: list[str] = []
 
     def available(self) -> bool:
         return bool(steam_roots() if self.roots is None else self.roots)
 
-    def scan(self) -> Iterable[Installed]:
+    def scan(self, *, guarded_too: bool = False) -> Iterable[Installed]:
+        """``guarded_too`` reads the libraries macOS asks about, see the module's docstring"""
+        self.notes = []
         seen: set[str] = set()
         libraries_seen: list[Path] = []
         for root in steam_roots() if self.roots is None else self.roots:
@@ -181,6 +215,13 @@ class SteamScanner:
                 if library in libraries_seen:
                     continue
                 libraries_seen.append(library)
+                asks = guarded(library)
+                if asks and not guarded_too:
+                    self.notes.append(
+                        f"skipped the library at {library}: macOS asks before a terminal reads {asks}. "
+                        "`youpdated scan --only steam` reads it, once allowed"
+                    )
+                    continue
                 steamapps = _steamapps(library)
                 if steamapps is None:
                     continue

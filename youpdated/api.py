@@ -919,10 +919,15 @@ class Engine:
                     priorities,
                     labels,
                 )
+            installed = notify.installed_versions(build_targets(config)[0] if late else result.targets)
             # save first
             state.flush()
-            failures = notify.send(added, labels, config.notify, client, priorities, digest=digest)
-            failures += notify.send(late, labels, config.notify, client, priorities, digest="send")
+            failures = notify.send(
+                added, labels, config.notify, client, priorities, digest=digest, installed=installed
+            )
+            failures += notify.send(
+                late, labels, config.notify, client, priorities, digest="send", installed=installed
+            )
 
         checked_at = stamp()
         problems = [_problem(e) for e in [*result.errors, *failures]]
@@ -1118,12 +1123,16 @@ class Engine:
     def op_targets_add(self, p: _Params) -> dict[str, Any]:
         source = p.get("source", "str", required=True)
         entries = p.get("entries", "strings", required=True)
+        installed = p.get("installed", "str?")
         p.done()
         if not entries:
             raise _bad("`entries` must not be empty")
         handler = get_source(source)
         if handler is None:
             raise _bad(f"unknown source `{source}`")
+        installed = installed.strip() if installed is not None else None
+        if installed and len(entries) != 1:
+            raise _bad("`installed` is the version of one entry; add the others separately")
         refs = []
         for entry in entries:
             try:
@@ -1132,8 +1141,15 @@ class Engine:
                 raise ApiError("bad_entry", str(exc)) from exc
         path, text = self._config_text()
         change = add_to_config(text, source, entries)
-        if change.applied:
-            self._write_config(path, change.text)
+        edited = change.text
+        if installed and refs[0]:
+            # also when it's already watched, like `add --installed`, and in the same write
+            try:
+                edited = set_installed(edited, source, refs[0][0]["key"], installed).text
+            except ConfigError as exc:
+                raise _bad(str(exc)) from exc
+        if edited != text:
+            self._write_config(path, edited)
         applied = {e.strip() for e in change.applied}
         return {
             "section": change.section,
@@ -1389,6 +1405,7 @@ class Engine:
                     "headers": [{"name": k, "value": v} for k, v in hook.headers.items()],
                     "priority": hook.priority,
                     "digest": hook.digest,
+                    "show_installed": hook.show_installed,
                 }
                 for hook in config.notify.webhooks
             ],
@@ -1653,9 +1670,11 @@ class Engine:
                     alerts = [{"priority": "normal", "target": None, "item_ids": _ids(wanted)}]
             # save first
             state.flush()
+            installed = notify.installed_versions(build_targets(config)[0])
             with Client(config.privacy, state) as client:
                 failures = notify.send(
-                    updates, labels, config.notify, client, priorities, digest="send"
+                    updates, labels, config.notify, client, priorities, digest="send",
+                    installed=installed,
                 )
             if failures:
                 problems, checked_at = self._problems(state)
@@ -1771,6 +1790,8 @@ def _webhook_yaml(hook: Webhook) -> str | dict[str, Any]:
         written["priority"] = hook.priority
     if not hook.digest:
         written["digest"] = False
+    if not hook.show_installed:
+        written["show_installed"] = False
     return hook.url if len(written) == 1 else written
 
 

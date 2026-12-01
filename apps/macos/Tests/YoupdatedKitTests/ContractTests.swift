@@ -140,6 +140,7 @@ import Testing
         ("inbox.delete/ok", Params.Delete(ids: ["i_8f3a1c2e9b7d4a10"])),
         ("targets.preview/picked", Params.Preview(value: "express", source: "npm")),
         ("targets.add/ok", Params.Add(source: "git", entries: ["python/cpython"])),
+        ("targets.add/installed", Params.Add(source: "pypi", entries: ["django"], installed: "5.1.4")),
         ("targets.remove/wipe", Params.Remove(source: "steam", key: "440", wipe: true)),
         ("targets.remove/ok", Params.Remove(source: "npm", key: "react", wipe: nil)),
         ("import.preview/content", Params.Import(.content("httpx>=0.27\nrich\n", format: "requirements.txt"))),
@@ -151,7 +152,8 @@ import Testing
         ("notify.set/webhooks", Params.SetNotify(webhooks: [
             Webhook(url: "https://ntfy.sh/my-private-topic"),
             Webhook(url: "https://example.com/hook", format: "json",
-                    headers: [Header(name: "Authorization", value: "Bearer abc123")], priority: .high, digest: false),
+                    headers: [Header(name: "Authorization", value: "Bearer abc123")], priority: .high, digest: false,
+                    showInstalled: false),
         ], command: nil)),
         ("notify.set/remove_command", Params.SetNotify(webhooks: [], command: .some(nil))),
         ("notify.test/webhook", Params.TestNotify(
@@ -216,5 +218,21 @@ import Testing
         for url in ["", "fff", "ntfy.sh/topic", "https://", "ftp://example.com", "mailto:a@b.c"] {
             #expect(!Webhook.isValidURL(url), "\(url)")
         }
+    }
+}
+
+@Suite struct WebhookShowInstalledTests {
+    @Test func anOlderEnginesWebhookShowsInstalledVersions() throws {
+        let json = #"{"url":"https://ntfy.sh/t","format":null,"sends_as":"ntfy","headers":[],"priority":"normal","digest":true}"#
+        let hook = try ContractCoding.decoder().decode(Webhook.self, from: Data(json.utf8))
+        #expect(hook.showInstalled)
+    }
+
+    @Test func itIsSentOnlyWhenOff() throws {
+        let on = try JSONSerialization.jsonObject(with: ContractCoding.encoder().encode(Webhook(url: "https://ntfy.sh/t"))) as? [String: Any]
+        #expect(on?["show_installed"] == nil)
+        let off = try JSONSerialization.jsonObject(
+            with: ContractCoding.encoder().encode(Webhook(url: "https://ntfy.sh/t", showInstalled: false))) as? [String: Any]
+        #expect(off?["show_installed"] as? Bool == false)
     }
 }

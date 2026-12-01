@@ -38,6 +38,7 @@ public sealed partial class SourcesViewModel : ObservableObject
     {
         CanFilter = hello.Ops.Contains("filters.get");
         CanSetInstalled = hello.Ops.Contains("installed.set");
+        Add.CanSetInstalled = CanSetInstalled;
     }
 
     /// <summary>The Filters dialog of <paramref name="target"/></summary>
@@ -182,8 +183,20 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
     [ObservableProperty]
     public partial Priority Priority { get; set; } = Priority.Normal;
 
+    /// <summary>The version you have, optional</summary>
+    [ObservableProperty]
+    public partial string Installed { get; set; } = "";
+
+    /// <summary>The engine has <c>installed.set</c></summary>
+    public bool CanSetInstalled { get; set; }
+
     /// <summary>Follow: a preview that isn't already watched</summary>
     public bool CanAdd => Stage == AddStage.Ready && Preview is { AlreadyWatching: false };
+
+    /// <summary>The engine takes the version you have with the add, and the newest release has a version to compare it with</summary>
+    public bool TakesInstalled =>
+        CanSetInstalled && CanAdd && Preview is { } preview
+        && (preview.Newest is null || preview.Newest.Version is { Length: > 0 });
 
     /// <summary>Already watching: "Show in Following"</summary>
     public bool AlreadyWatching => Stage == AddStage.Ready && Preview is { AlreadyWatching: true };
@@ -250,10 +263,12 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
         {
             return;
         }
+        // before Adding
+        var installed = TakesInstalled ? Installed.Trim() : "";
         Stage = AddStage.Adding;
         try
         {
-            var reply = await engine.TargetsAddAsync(preview.Source, [preview.Entry]);
+            var reply = await engine.TargetsAddAsync(preview.Source, [preview.Entry], installed.Length > 0 ? installed : null);
             if (Priority != Priority.Normal)
             {
                 foreach (var target in reply.Targets)
@@ -295,6 +310,7 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
         Chosen = null;
         Error = null;
         Priority = Priority.Normal;
+        Installed = "";
         Changed();
     }
 
@@ -322,6 +338,7 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
     {
         OnPropertyChanged(nameof(CanAdd));
         OnPropertyChanged(nameof(AlreadyWatching));
+        OnPropertyChanged(nameof(TakesInstalled));
     }
 }
 

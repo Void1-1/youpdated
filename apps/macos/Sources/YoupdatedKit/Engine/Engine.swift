@@ -95,8 +95,9 @@ public struct Engine: Sendable {
         try await client.call("targets.preview", Params.Preview(value: value, source: source))
     }
 
-    public func add(source: String, entries: [String]) async throws -> AddReply {
-        try await client.call("targets.add", Params.Add(source: source, entries: entries))
+    /// `installed` is the version you have of the one entry, written with it
+    public func add(source: String, entries: [String], installed: String? = nil) async throws -> AddReply {
+        try await client.call("targets.add", Params.Add(source: source, entries: entries, installed: installed))
     }
 
     public func remove(source: String, key: String, wipe: Bool) async throws -> RemoveReply {
@@ -257,6 +258,8 @@ enum Params {
     struct Add: Encodable, Sendable {
         let source: String
         let entries: [String]
+        /// Left out when nil: an engine before it refuses a param it doesn't know
+        var installed: String? = nil
     }
     struct Remove: Encodable, Sendable {
         let source: String

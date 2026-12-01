@@ -132,6 +132,28 @@ def test_the_first_check_reports_what_is_after_the_installed_version(tmp_path, f
     assert versions(report) == ["1.6"] and report["counts"]["filtered"] == 1
 
 
+def test_notifications_name_the_installed_version(tmp_path, fake):
+    record = tmp_path / "record.py"
+    record.write_text(
+        "import json, sys\n"
+        "with open(sys.argv[1], 'a') as f:\n"
+        "    f.write(json.dumps([sys.argv[2], json.load(sys.stdin)['installed']]) + '\\n')\n"
+    )
+    out = tmp_path / "calls.jsonl"
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "settings:\n  privacy:\n    jitter: [0, 0]\n"
+        f"  notify:\n    command: {json.dumps([sys.executable, str(record), str(out), '{installed} -> {version}'])}\n"
+        "sources:\n  fake:\n    - {name: alpha, installed: '1.2'}\n",
+        encoding="utf-8",
+    )
+    write_items(fake, {"alpha": [item("1.2"), item("1.3")]})
+
+    assert main(["check", "-c", str(config), "--state", str(tmp_path / "state.db")]) == 0
+
+    assert [json.loads(line) for line in out.read_text().splitlines()] == [["1.2 -> 1.3", "1.2"]]
+
+
 def test_an_installed_target_up_to_date_is_a_silent_baseline(tmp_path, fake, capsys):
     config = write_config(tmp_path, "{name: alpha, installed: '1.2'}")
     write_items(fake, {"alpha": [item("1.1"), item("1.2")]})
@@ -363,6 +385,29 @@ def test_installed_set_refuses_what_it_cannot_do(engine):
     assert bad["code"] == "bad_request" and "with numbers to compare" in bad["message"]
     assert engine("installed.set", source="fake", key="nope", version="1.0")["error"]["code"] == "not_found"
     assert engine("installed.set", source="fake", key="alpha")["error"]["code"] == "bad_request"
+
+
+def test_targets_add_writes_the_installed_version_with_the_entry(engine, tmp_path):
+    reply = engine("targets.add", source="fake", entries=["gamma"], installed=" 1.0 ")
+    assert reply["added"] == ["gamma"]
+    assert load_config(tmp_path / "config.yaml").sources["fake"][2] == {"name": "gamma", "installed": "1.0"}
+
+    # already watched: set anyway, like `add --installed`
+    reply = engine("targets.add", source="fake", entries=["alpha"], installed="1.2")
+    assert reply["added"] == [] and reply["skipped"] == ["alpha"]
+    assert load_config(tmp_path / "config.yaml").sources["fake"][0] == {"name": "alpha", "installed": "1.2"}
+
+    assert engine("targets.add", source="fake", entries=["delta"], installed="")["added"] == ["delta"]
+    assert load_config(tmp_path / "config.yaml").sources["fake"][3] == "delta"
+
+
+def test_targets_add_writes_nothing_for_a_bad_installed_version(engine, tmp_path):
+    before = (tmp_path / "config.yaml").read_text()
+    bad = engine("targets.add", source="fake", entries=["gamma"], installed="latest")["error"]
+    assert bad["code"] == "bad_request" and "with numbers to compare" in bad["message"]
+    many = engine("targets.add", source="fake", entries=["gamma", "delta"], installed="1.0")["error"]
+    assert many["code"] == "bad_request" and "one entry" in many["message"]
+    assert (tmp_path / "config.yaml").read_text() == before
 
 
 def test_filters_set_keeps_the_installed_version(engine, tmp_path):

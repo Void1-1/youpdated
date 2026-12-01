@@ -108,6 +108,9 @@
     "Allow in Login Items…" : {
 
     },
+    "Allow in Notification Settings…" : {
+
+    },
     "Alphas, betas, release candidates, and nightlies" : {
 
     },
@@ -295,6 +298,9 @@
     "Discord" : {
 
     },
+    "Display alongside updates with an installed version set: “5.2.0 (installed 5.1.4)”." : {
+
+    },
     "Done" : {
 
     },
@@ -445,6 +451,12 @@
     "Installed Version…" : {
 
     },
+    "Installed version" : {
+
+    },
+    "Installed version (optional)" : {
+
+    },
     "Installed version of %@" : {
 
     },
@@ -593,6 +605,9 @@
 
     },
     "Notifications" : {
+
+    },
+    "Notifications for Youpdated are turned off in System Settings." : {
 
     },
     "Notify" : {
@@ -805,6 +820,9 @@
     "Show in the Feed" : {
 
     },
+    "Show installed versions" : {
+
+    },
     "Show notifications" : {
 
     },
@@ -890,6 +908,9 @@
 
     },
     "The config's user agent setting is \"youpdated\" which names Youpdated and its version. This setup is encrypted and uses a proxy, but that setting identifies its traffic. \"rotate\" blends in more." : {
+
+    },
+    "The version you have. Only later releases are reported." : {
 
     },
     "There's no link or name to watch in the selection." : {

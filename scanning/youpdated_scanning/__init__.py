@@ -55,7 +55,12 @@ def scan(found: Found, only: Iterable[str] | None = None) -> list[Installed]:
         if not scanner.available():
             continue
         try:
-            finds = list(scanner.scan())
+            if only is not None and getattr(scanner, "asks_first", False):
+                finds = list(scanner.scan(guarded_too=True))
+            else:
+                finds = list(scanner.scan())
+            for note in getattr(scanner, "notes", ()):
+                found.warn(f"{name}: {note}")
         except ScanError as exc:
             found.warn(f"{name}: {exc}")
             continue
