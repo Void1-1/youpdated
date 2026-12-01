@@ -1,0 +1,29 @@
+{
+  "description": "Adding with the version the user has, in one write",
+  "request": {
+    "id": 76,
+    "op": "targets.add",
+    "source": "pypi",
+    "entries": [
+      "django"
+    ],
+    "installed": "5.1.4"
+  },
+  "events": [],
+  "reply": {
+    "id": 76,
+    "ok": true,
+    "section": "pypi",
+    "added": [
+      "django"
+    ],
+    "skipped": [],
+    "targets": [
+      {
+        "source": "pypi",
+        "key": "django",
+        "display": "django"
+      }
+    ]
+  }
+}

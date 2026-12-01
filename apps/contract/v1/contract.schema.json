@@ -549,7 +549,8 @@
       "required": ["source", "entries"],
       "properties": {
         "source": { "type": "string" },
-        "entries": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+        "entries": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "installed": { "type": ["string", "null"], "description": "The version you have of the one entry, written with it" }
       }
     },
     "targets.add.reply": {
@@ -701,7 +702,8 @@
           "items": { "$ref": "#/$defs/Header" }
         },
         "priority": { "$ref": "#/$defs/Priority", "description": "Lowest target priority it gets" },
-        "digest": { "type": "boolean", "description": "Holds normal items while the app's digest time is set" }
+        "digest": { "type": "boolean", "description": "Holds normal items while the app's digest time is set" },
+        "show_installed": { "type": "boolean", "description": "Each update says the target's installed version. An earlier engine leaves it out: read that as true" }
       }
     },
     "Header": {
@@ -722,7 +724,8 @@
         "format": { "oneOf": [{ "$ref": "#/$defs/WebhookFormat" }, { "type": "null" }] },
         "headers": { "type": "array", "items": { "$ref": "#/$defs/Header" } },
         "priority": { "$ref": "#/$defs/Priority" },
-        "digest": { "type": "boolean" }
+        "digest": { "type": "boolean" },
+        "show_installed": { "type": "boolean", "description": "Missing is true" }
       }
     },
     "NotifyCommand": {

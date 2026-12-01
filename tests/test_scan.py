@@ -120,3 +120,38 @@ def test_only_aliased_finds_already_listed_write_nothing(config, scanning, capsy
     assert main(["scan", "-c", str(config)]) == 0
     assert "Already watching com.apple.dt.Xcode" in capsys.readouterr().out
     assert config.read_text(encoding="utf-8") == before
+
+
+def test_a_find_can_be_a_mapping(config, scanning, capsys):
+    beta = {"browser": "chrome", "channel": "beta"}
+    scanning.finds = [
+        ("browser", beta, None, (), "131.0.6778.33"),
+        # the example config watches chrome already
+        ("browser", {"browser": "chrome"}),
+    ]
+    assert main(["scan", "-c", str(config)]) == 0
+    listed = load_config(config).sources["browser"]
+    assert {**beta, "installed": "131.0.6778.33"} in listed
+    assert {"browser": "chrome"} not in listed
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Added {browser: chrome, channel: beta} under browser" in out
+    assert "is installed at 131.0.6778.33" in out
+    assert "Already watching chrome under browser" in out
+
+
+def test_a_mapping_find_cannot_bring_its_own_rules(config, scanning, capsys):
+    scanning.finds = [("browser", {"browser": "chrome", "channel": "dev", "installed": "1.0"})]
+    assert main(["scan", "-c", str(config)]) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Skipped {browser: chrome, channel: dev, installed: '1.0'} : a found entry can't set installed" in out
+    assert config.read_text(encoding="utf-8") == EXAMPLE_CONFIG
+
+
+def test_a_mapping_find_listed_by_an_alias_is_not_added(config, scanning, capsys):
+    config.write_text(EXAMPLE_CONFIG + "\n  gog:\n    - 1207658924\n", encoding="utf-8")
+    before = config.read_text(encoding="utf-8")
+    scanning.finds = [("gog", {"product": "1207658930", "os": "mac"}, "Game", ("1207658924",))]
+    assert main(["scan", "-c", str(config)]) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Already watching {product: '1207658930', os: mac} under gog, as 1207658924" in out
+    assert config.read_text(encoding="utf-8") == before

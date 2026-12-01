@@ -456,6 +456,8 @@ Set it with `youpdated installed pypi django 5.1.4`, or when adding with `youpda
 - **Versions are compared as PEP 440 when both fit**, so `5.2.0rc1` is after `5.1.4` and before `5.2.0`. Otherwise their numbers are compared with the same system as `bump:` (`v3.15.0`, `1.25.0_2`, `curl-8_11_1`), and at the same numbers a final release is after a beta. A version without numbers, like `stable`, is never later.
 - **It works alongside `versions:` and `ignore:`.** A release has to pass all of them: with `versions: {bump: minor}` and `installed: "5.1.4"`, 5.1.5 is left out and 5.2.0 is reported. A prerelease after the installed version is reported unless `ignore: [prerelease]` drops it.
 
+Notification commands and `json` webhooks get it as [`{installed}`](notifications.md#commands), beside `{version}`.
+
 It's per entry, not per source. `installed:` is the version a source lists, so it has to be numbered the same way. A Mac app's App Store version and its Sparkle feed's are its "short version" (`6.5.2`), and a Steam game has no version to set.
 
 ## Tracking the latest release

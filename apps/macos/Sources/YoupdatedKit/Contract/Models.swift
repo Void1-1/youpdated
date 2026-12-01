@@ -449,10 +449,12 @@ public struct Webhook: Codable, Sendable, Hashable {
     public var priority: Priority
     /// Holds normal items while a digest time is set
     public var digest: Bool
+    /// Each update says the target's installed version
+    public var showInstalled: Bool
 
     public init(
         url: String, format: String? = nil, sendsAs: String? = nil, headers: [Header] = [],
-        priority: Priority = .normal, digest: Bool = true
+        priority: Priority = .normal, digest: Bool = true, showInstalled: Bool = true
     ) {
         self.url = url
         self.format = format
@@ -460,9 +462,21 @@ public struct Webhook: Codable, Sendable, Hashable {
         self.headers = headers
         self.priority = priority
         self.digest = digest
+        self.showInstalled = showInstalled
     }
 
-    private enum CodingKeys: String, CodingKey { case url, format, sendsAs, headers, priority, digest }
+    private enum CodingKeys: String, CodingKey { case url, format, sendsAs, headers, priority, digest, showInstalled }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        url = try container.decode(String.self, forKey: .url)
+        format = try container.decodeIfPresent(String.self, forKey: .format)
+        sendsAs = try container.decodeIfPresent(String.self, forKey: .sendsAs)
+        headers = try container.decode([Header].self, forKey: .headers)
+        priority = try container.decode(Priority.self, forKey: .priority)
+        digest = try container.decode(Bool.self, forKey: .digest)
+        showInstalled = try container.decodeIfPresent(Bool.self, forKey: .showInstalled) ?? true
+    }
 
     /// A `WebhookInput`
     public func encode(to encoder: Encoder) throws {
@@ -472,6 +486,9 @@ public struct Webhook: Codable, Sendable, Hashable {
         try container.encode(headers, forKey: .headers)
         try container.encode(priority, forKey: .priority)
         try container.encode(digest, forKey: .digest)
+        if !showInstalled {
+            try container.encode(false, forKey: .showInstalled)
+        }
     }
 
     public static func isValidURL(_ url: String) -> Bool {

@@ -127,7 +127,7 @@ If a dependency is found that no source can watch, it is listed as skipped: a de
 
 `scan` finds existing installed sources and adds them, the way `import` adds a file's dependencies. It needs the optional youpdated-scanning package: `pipx install 'youpdated[scanning]'`, or `pipx inject youpdated youpdated-scanning` for an existing install. While the release with `scan` is a beta, pipx installs it only when asked: `pipx install 'youpdated[scanning]' --pip-args=--pre`. Each scanner runs only where it applies, and `--only` (repeatable) picks some:
 
-- **steam**: games in every Steam library, from their app manifests.
+- **steam**: games in every Steam library, from their app manifests. On macOS, a library on another drive (`/Volumes/...`) or in Desktop, Documents, Downloads, or iCloud Drive is passed over with a warning, because macOS asks before the terminal can read those. `scan --only steam` reads it, after macOS asks you.
 - **homebrew**: formulae and casks you installed. A cask's app isn't also added as its Sparkle feed.
 - **winget** (Windows): programs and Store apps winget can identify, under their winget id. Runtimes apps install on their own (VC++ Redistributable, the Windows App SDK) are left out.
 - **flatpak** (Linux): apps installed from Flathub, under `flathub`.

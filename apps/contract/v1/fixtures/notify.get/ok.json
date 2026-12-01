@@ -13,7 +13,8 @@
           "sends_as": "ntfy",
           "headers": [],
           "priority": "normal",
-          "digest": true
+          "digest": true,
+          "show_installed": true
         },
         {
           "url": "https://discord.com/api/webhooks/1234/abcd",
@@ -21,7 +22,8 @@
           "sends_as": "discord",
           "headers": [],
           "priority": "high",
-          "digest": false
+          "digest": false,
+          "show_installed": true
         }
       ],
       "command": {

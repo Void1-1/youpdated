@@ -377,6 +377,8 @@ import Testing
         let add = try #require(harness.engine.requests("targets.add").first)
         #expect(add["source"] as? String == "git")
         #expect(add["entries"] as? [String] == ["python/cpython"])
+        // not sent without one
+        #expect(add["installed"] == nil)
         // the new target is checked at once, so its newest item shows
         let check = try #require(harness.engine.requests("check").last)
         #expect(check["targets"] as? [[String: String]] == [["source": "git", "key": "github.com/python/cpython"]])

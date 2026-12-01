@@ -143,6 +143,13 @@ public sealed record Webhook(string Url, string? Format, IReadOnlyList<Header> H
     /// <summary>The format the engine sends as, from replies only</summary>
     public string? SendsAs { get; init; }
 
+    /// <summary>Each update says the target's installed version</summary>
+    [JsonIgnore]
+    public bool ShowInstalled { get => ShowInstalledSent ?? true; init => ShowInstalledSent = value; }
+
+    [JsonPropertyName("show_installed")]
+    public bool? ShowInstalledSent { get; init; }
+
     public static bool IsValidUrl(string url) =>
         Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)

@@ -9,13 +9,13 @@ import signal
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Protocol
+from typing import Any, Iterable, Mapping, Protocol
 from urllib.parse import urlsplit, urlunsplit
 
 from .config import PRIORITIES, NotifyConfig, Webhook
 from .crypto import PASSPHRASE_ENV
 from .http import Client, FetchError, redact_url
-from .models import RunError, Update
+from .models import RunError, Target, Update
 
 # Discord allows 10 embeds/message and 6000 characters
 DISCORD_EMBEDS = 10
@@ -26,7 +26,9 @@ NTFY_MESSAGE_BYTES = 3800
 BODY_LIMIT = 300
 ENV_BODY_LIMIT = 4000
 
-_PLACEHOLDER_RE = re.compile(r"\{(source|target|label|title|url|version|published|tags|body)\}")
+_PLACEHOLDER_RE = re.compile(
+    r"\{(source|target|label|title|url|version|installed|published|tags|body)\}"
+)
 # Secrets youpdated reads from environment
 SECRET_ENV = (PASSPHRASE_ENV, "GITHUB_TOKEN", "GITLAB_TOKEN", "YOUTUBE_API_KEY")
 
@@ -49,6 +51,17 @@ class Rules:
 
 # ``(source, key)``
 Priorities = dict[tuple[str, str], str]
+# ``(source, key)`` to the entry's `installed:` version
+Installed = Mapping[tuple[str, str], str]
+
+
+def installed_versions(targets: Iterable[Target]) -> dict[tuple[str, str], str]:
+    """The `installed:` version of each of ``targets`` that has one"""
+    found: dict[tuple[str, str], str] = {}
+    for target in targets:
+        if target.versions.installed is not None:
+            found.setdefault((target.source, target.key), target.versions.installed)
+    return found
 
 
 def priority_of(update: Update, priorities: Priorities | None) -> str:
@@ -90,8 +103,9 @@ def send(
     priorities: Priorities | None = None,
     *,
     digest: str | None = None,
+    installed: Installed | None = None,
 ) -> list[RunError]:
-    """Notify every configured endpoint about ``updates``. Failures returned"""
+    """Notify every configured endpoint about ``updates``. Failures returned. ``installed`` gives the version you have when set per target"""
     if not updates or not notify.enabled:
         return []
     errors = []
@@ -99,26 +113,30 @@ def send(
         wanted = takes(hook, updates, priorities, digest)
         if not wanted:
             continue
-        error = post_webhook(hook, wanted, labels, client)
+        error = post_webhook(hook, wanted, labels, client, installed)
         if error is not None:
             errors.append(error)
     for command in notify.commands:
         wanted = takes(command, updates, priorities, digest)
         if not wanted:
             continue
-        error = run_command(command.argv, wanted, labels, notify.timeout)
+        error = run_command(command.argv, wanted, labels, notify.timeout, installed)
         if error is not None:
             errors.append(error)
     return errors
 
 
 def post_webhook(
-    hook: Webhook, updates: list[Update], labels: dict[tuple[str, str], str], client: Client
+    hook: Webhook,
+    updates: list[Update],
+    labels: dict[tuple[str, str], str],
+    client: Client,
+    installed: Installed | None = None,
 ) -> RunError | None:
     """POST ``updates`` to ``hook``, with its rules"""
     url = _post_url(hook)
     try:
-        for payload in webhook_payloads(hook, updates, labels):
+        for payload in webhook_payloads(hook, updates, labels, installed):
             client.post(url, json=payload, headers=hook.headers)
     except (FetchError, ValueError) as exc:
         # The target names the endpoint
@@ -147,6 +165,26 @@ def _label(update: Update, labels: dict[tuple[str, str], str]) -> str:
     return labels.get((update.source, update.target), update.target)
 
 
+def _installed(update: Update, installed: Installed | None) -> str | None:
+    return (installed or {}).get((update.source, update.target))
+
+
+def _item(
+    update: Update, labels: dict[tuple[str, str], str], installed: Installed | None
+) -> dict[str, Any]:
+    """``update`` as in `--json`, with its label and the version you have. ``installed`` None leaves that out"""
+    item = {**update.to_dict(), "label": _label(update, labels)}
+    if installed is not None:
+        item["installed"] = _installed(update, installed)
+    return item
+
+
+def _have(update: Update, installed: Installed | None) -> str:
+    """`` (installed 5.0.0)``, for a line of text"""
+    version = _installed(update, installed)
+    return f" (installed {version})" if version else ""
+
+
 def _trim(text: str | None, limit: int) -> str:
     text = (text or "").strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
@@ -167,35 +205,44 @@ def _post_url(hook: Webhook) -> str:
 
 
 def webhook_payloads(
-    hook: Webhook, updates: list[Update], labels: dict[tuple[str, str], str]
+    hook: Webhook,
+    updates: list[Update],
+    labels: dict[tuple[str, str], str],
+    installed: Installed | None = None,
 ) -> list[dict[str, Any]]:
     """The JSON body of each request ``hook`` needs"""
+    # None leaves the installed version out, `show_installed: false`
+    shown = (installed or {}) if hook.show_installed else None
     if hook.format == "discord":
-        return discord_payloads(updates, labels)
+        return discord_payloads(updates, labels, shown)
     if hook.format == "slack":
-        return slack_payloads(updates, labels)
+        return slack_payloads(updates, labels, shown)
     if hook.format == "ntfy":
-        return [ntfy_payload(hook.url, updates, labels)]
-    return [json_payload(updates, labels)]
+        return [ntfy_payload(hook.url, updates, labels, shown)]
+    return [json_payload(updates, labels, shown)]
 
 
-def json_payload(updates: list[Update], labels: dict[tuple[str, str], str]) -> dict[str, Any]:
+def json_payload(
+    updates: list[Update],
+    labels: dict[tuple[str, str], str],
+    installed: Installed | None = None,
+) -> dict[str, Any]:
     return {
         "generated": datetime.now(timezone.utc).isoformat(),
         "count": len(updates),
-        "updates": [{**u.to_dict(), "label": _label(u, labels)} for u in updates],
+        "updates": [_item(u, labels, installed) for u in updates],
     }
 
 
 def discord_payloads(
-    updates: list[Update], labels: dict[tuple[str, str], str]
+    updates: list[Update], labels: dict[tuple[str, str], str], installed: Installed | None = None
 ) -> list[dict[str, Any]]:
     payloads = []
     for start in range(0, len(updates), DISCORD_EMBEDS):
         embeds = []
         for update in updates[start : start + DISCORD_EMBEDS]:
             embed: dict[str, Any] = {
-                "title": _trim(f"{_label(update, labels)}: {update.title}", 256),
+                "title": _trim(f"{_label(update, labels)}: {update.title}{_have(update, installed)}", 256),
                 "footer": {"text": update.source},
             }
             if update.url.startswith(("http://", "https://")):
@@ -217,14 +264,16 @@ def _slack_escape(text: str) -> str:
 
 
 def slack_payloads(
-    updates: list[Update], labels: dict[tuple[str, str], str]
+    updates: list[Update], labels: dict[tuple[str, str], str], installed: Installed | None = None
 ) -> list[dict[str, Any]]:
     payloads = []
     for start in range(0, len(updates), SLACK_LINES):
         lines = [f"*{_headline(len(updates))}*"] if start == 0 else []
         for update in updates[start : start + SLACK_LINES]:
             # `|` ends the link text early
-            text = _slack_escape(f"{_label(update, labels)}: {update.title}").replace("|", "¦")
+            text = _slack_escape(
+                f"{_label(update, labels)}: {update.title}{_have(update, installed)}"
+            ).replace("|", "¦")
             if update.url.startswith(("http://", "https://")):
                 lines.append(f"• <{update.url}|{text}>")
             else:
@@ -234,17 +283,20 @@ def slack_payloads(
 
 
 def ntfy_payload(
-    url: str, updates: list[Update], labels: dict[tuple[str, str], str]
+    url: str,
+    updates: list[Update],
+    labels: dict[tuple[str, str], str],
+    installed: Installed | None = None,
 ) -> dict[str, Any]:
     topic = urlsplit(url).path.rstrip("/").rpartition("/")[2]
     if not topic:
-        raise ValueError("ntfy webhook URL has no topic, e.g. https://ntfy.sh/my-topic")
+        raise ValueError("ntfy webhook URL has no topic, ex: https://ntfy.sh/my-topic")
     if len(updates) == 1:
         (update,) = updates
         payload: dict[str, Any] = {
             "topic": topic,
             "title": _label(update, labels),
-            "message": update.title,
+            "message": update.title + _have(update, installed),
         }
         if update.url.startswith(("http://", "https://")):
             payload["click"] = update.url
@@ -253,7 +305,7 @@ def ntfy_payload(
     lines: list[str] = []
     size = 0
     for index, update in enumerate(updates):
-        line = f"• {_label(update, labels)}: {update.title}"
+        line = f"• {_label(update, labels)}: {update.title}{_have(update, installed)}"
         size += len(line.encode("utf-8")) + 1
         if size > NTFY_MESSAGE_BYTES:
             lines.append(f"+{len(updates) - index} more")
@@ -267,7 +319,7 @@ def ntfy_payload(
 
 # commands
 
-def _fields(update: Update, label: str) -> dict[str, str]:
+def _fields(update: Update, label: str, installed: str | None = None) -> dict[str, str]:
     return {
         "source": update.source,
         "target": update.target,
@@ -275,6 +327,7 @@ def _fields(update: Update, label: str) -> dict[str, str]:
         "title": update.title,
         "url": update.url,
         "version": update.version or "",
+        "installed": installed or "",
         "published": update.published.isoformat() if update.published else "",
         "tags": ",".join(update.tags),
         "body": _trim(update.body, ENV_BODY_LIMIT),
@@ -327,16 +380,17 @@ def run_command(
     updates: list[Update],
     labels: dict[tuple[str, str], str],
     timeout: float,
+    installed: Installed | None = None,
 ) -> RunError | None:
     """run ``argv`` once per update"""
     failures: list[str] = []
     for update in updates:
-        label = _label(update, labels)
-        fields = _fields(update, label)
+        item = _item(update, labels, installed or {})
+        fields = _fields(update, item["label"], item["installed"])
         env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV}
         # NUL can't be passed through the environment or argv
         env.update({f"YOUPDATED_{k.upper()}": v.replace("\0", "") for k, v in fields.items()})
-        stdin = json.dumps({**update.to_dict(), "label": label}, ensure_ascii=False)
+        stdin = json.dumps(item, ensure_ascii=False)
         args = [part.replace("\0", "") for part in expand(argv, fields)]
         try:
             returncode, stderr = _run(args, stdin.encode("utf-8"), env, timeout)

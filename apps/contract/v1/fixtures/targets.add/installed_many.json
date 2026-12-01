@@ -1,0 +1,22 @@
+{
+  "description": "An installed version goes with one entry",
+  "request": {
+    "id": 77,
+    "op": "targets.add",
+    "source": "npm",
+    "entries": [
+      "express",
+      "koa"
+    ],
+    "installed": "5.1.0"
+  },
+  "events": [],
+  "reply": {
+    "id": 77,
+    "ok": false,
+    "error": {
+      "code": "bad_request",
+      "message": "`installed` is the version of one entry; add the others separately"
+    }
+  }
+}

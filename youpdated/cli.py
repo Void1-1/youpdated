@@ -67,6 +67,7 @@ from .edit import (
     add_to_config,
     ambiguous,
     candidates,
+    entry_text,
     guess_source,
     is_bare,
     keys_of,
@@ -437,7 +438,8 @@ def _edit_plan(command: str, words: list[str]) -> list[tuple[str, list[str]]]:
     return list(plan.items())
 
 
-Plan = list[tuple[str, list[str]]]
+# An entry is a string, or from a scan a mapping. Mappings are named by their `entry_text`
+Plan = list[tuple[str, list[Any]]]
 # Picks what to add once the config is read: (text, path, passphrase) -> plan, or None to cancel
 Picker = Callable[[str, Path, "str | None"], "Plan | None"]
 
@@ -862,7 +864,7 @@ def _set_installed_found(
             version = given or (installed or {}).get((source, entry))
             if not version:
                 continue
-            keys = sorted(keys_of(source, entry))
+            keys = sorted(keys_of(source, change.entries.get(entry, entry)))
             if not keys:
                 continue
             try:
@@ -982,17 +984,14 @@ def cmd_scan(args: argparse.Namespace, console: Console) -> int:
         return 1
     found = Found()
     installed = youpdated_scanning.scan(found, args.only)
+    # Each is named as `add` reports it, a mapping entry as its YAML line
+    named = [(item, (item.source, entry_text(item.entry))) for item in installed]
     # A Steam app id doesn't say which game it is, and the config only gets the id
-    labels = {
-        (item.source, item.entry): item.name
-        for item in installed if item.name and not _names(item.entry, item.name)
-    }
+    labels = {pair: item.name for item, pair in named if item.name and not _names(pair[1], item.name)}
     # An App Store app is found by its bundle id, and the config may list it by number
-    aliases = {(item.source, item.entry): item.aliases for item in installed if item.aliases}
+    aliases = {pair: item.aliases for item, pair in named if item.aliases}
     # A scanner gives a version only when it compares with its source's releases
-    versions = {
-        (item.source, item.entry): item.version for item in installed if getattr(item, "version", None)
-    }
+    versions = {pair: item.version for item, pair in named if getattr(item, "version", None)}
     return _add_found(
         args, console, found, "Found nothing to watch on this machine.", labels, aliases, versions
     )
@@ -1038,7 +1037,7 @@ def _unaliased(
         left = []
         for entry in entries:
             listed = None
-            for alias in aliases.get((source, entry), ()) if handler else ():
+            for alias in aliases.get((source, entry_text(entry)), ()) if handler else ():
                 try:
                     keys = [target.key for target in handler.targets([alias])]
                 except ConfigEntryError:
@@ -1050,7 +1049,8 @@ def _unaliased(
                 left.append(entry)
             else:
                 console.print(
-                    f"[dim]Already watching {escape(entry)} under {escape(source)}, as {escape(listed)}[/]"
+                    f"[dim]Already watching {escape(entry_text(entry))} under {escape(source)}, "
+                    f"as {escape(entry_text(listed))}[/]"
                 )
         if left:
             kept.append((source, left))
@@ -2127,7 +2127,8 @@ def cmd_check(args: argparse.Namespace, console: Console) -> int:
                 labels = {(t.source, t.key): t.display for t in result.targets}
                 # app priorities apply here too, digest doesn't
                 failures = notify.send(
-                    result.updates, labels, notify_config, client, state.priorities()
+                    result.updates, labels, notify_config, client, state.priorities(),
+                    installed=notify.installed_versions(result.targets),
                 )
                 result.errors.extend(failures)
                 if not args.json:

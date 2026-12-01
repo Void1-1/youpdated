@@ -140,6 +140,11 @@ public static class NotifyJson
         {
             json["format"] = hook.Format;
         }
+        // Only when off
+        if (!hook.ShowInstalled)
+        {
+            json["show_installed"] = false;
+        }
         return json;
     }
 

@@ -2,7 +2,7 @@
 
 Finds what's installed on this machine and adds it to your [Youpdated](https://github.com/Void1-1/youpdated) config:
 
-- `steam`: Steam games, from each library's `appmanifest_*.acf`, under `steam`
+- `steam`: Steam games, from each library's `appmanifest_*.acf`, under `steam`. On macOS a library on another drive or in Desktop, Documents, Downloads, or iCloud Drive makes macOS confirm before allowing the terminal to read it, so it's read only with `--only steam`
 - `homebrew`: Homebrew formulae you installed and casks, under `homebrew`
 - `winget`: Windows programs winget can identify, matched against winget's local index the way winget matches them, under `winget`
 - `flatpak`: Flatpak apps from Flathub, under `flathub`

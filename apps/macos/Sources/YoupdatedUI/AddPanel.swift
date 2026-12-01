@@ -42,6 +42,15 @@ public struct AddPanel: View {
             preview(add)
                 .animation(Motion.fade, value: add.flow)
 
+            if add.takesInstalled {
+                TextField(String(localized: "Installed version"), text: $add.installed,
+                          prompt: Text(String(localized: "Installed version (optional)")))
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { follow() }
+                    .help(String(localized: "The version you have. Only later releases are reported."))
+                    .transition(.opacity)
+            }
+
             HStack(spacing: 12) {
                 if add.preview.map({ !$0.alreadyWatching }) == true {
                     PriorityMenu(priority: add.priority, showsName: true) { add.priority = $0 }
@@ -73,6 +82,7 @@ public struct AddPanel: View {
         .padding(large ? 20 : 16)
         .frame(width: large ? 460 : 340)
         .animation(Motion.expand(reduceMotion), value: add.choices)
+        .animation(Motion.expand(reduceMotion), value: add.takesInstalled)
         .onAppear { focused = true }
         .onChange(of: add.flow) { _, flow in
             if case .added = flow {

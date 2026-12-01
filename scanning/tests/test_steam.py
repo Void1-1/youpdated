@@ -69,6 +69,33 @@ def test_windows_paths_are_unescaped():
     assert parsed["libraryfolders"]["1"]["path"] == "D:\\SteamLibrary"
 
 
+def test_the_places_macos_asks_about(monkeypatch):
+    home = Path("/Users/me")
+    monkeypatch.setattr(steam.sys, "platform", "darwin")
+    assert steam.guarded(Path("/Volumes/Games/SteamLibrary"), home) == "files on Games, which is another drive"
+    assert steam.guarded(home / "Documents" / "SteamLibrary", home) == "your Documents folder"
+    assert steam.guarded(home / "Library" / "Mobile Documents" / "Steam", home) == "iCloud Drive"
+    assert steam.guarded(home / "Library" / "Application Support" / "Steam", home) is None
+    assert steam.guarded(home / "Documents2" / "SteamLibrary", home) is None
+    assert steam.guarded(Path("/Volumes"), home) is None
+    monkeypatch.setattr(steam.sys, "platform", "linux")
+    assert steam.guarded(Path("/Volumes/Games/SteamLibrary"), home) is None
+
+
+def test_a_guarded_library_is_passed_over_and_said_why(root, tmp_path, monkeypatch):
+    other = library(tmp_path / "Games" / "SteamLibrary", ("appmanifest_440.acf", manifest("440", "Team Fortress 2")))
+    (root / "steamapps" / "libraryfolders.vdf").write_text(folders(root, other), encoding="utf-8")
+    monkeypatch.setattr(steam, "guarded", lambda path, home=None: "files on Games" if "Games" in path.parts else None)
+    scanner = SteamScanner([root])
+
+    assert [item.entry for item in scanner.scan()] == ["275850"]
+    (note,) = scanner.notes
+    assert str(other) in note and "files on Games" in note and "--only steam" in note
+
+    assert [item.entry for item in scanner.scan(guarded_too=True)] == ["275850", "440"]
+    assert scanner.notes == []
+
+
 def test_the_old_library_format(tmp_path):
     root, other = library(tmp_path / "Steam"), library(tmp_path / "Library", ("appmanifest_70.acf", manifest("70", "Half-Life")))
     (root / "steamapps" / "libraryfolders.vdf").write_text(

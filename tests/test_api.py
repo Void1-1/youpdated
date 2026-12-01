@@ -676,6 +676,33 @@ def test_a_digest_holds_what_it_would_send(tmp_path, fake):
 
 
 @respx.mock
+def test_webhooks_get_the_installed_version_now_and_in_the_digest(tmp_path, fake):
+    config = make_config(
+        tmp_path,
+        _hooks(
+            "  webhooks:\n"
+            "    - https://example.com/digest\n"
+            "    - {url: https://example.com/now, digest: false}\n"
+        ),
+        entries=("{name: alpha, installed: '1.0'}", "beta"),
+    )
+    digest = respx.post("https://example.com/digest").mock(return_value=httpx.Response(204))
+    now = respx.post("https://example.com/now").mock(return_value=httpx.Response(204))
+    engine = Engine(config, tmp_path / "state.db")
+    write_items(fake, {"alpha": [item("1.0")], "beta": [item("2.0")]})
+    engine("check")
+    engine("settings.set", settings={"digest_time": "18:00"})
+    write_items(fake, {"alpha": [item("1.0"), item("1.1")], "beta": [item("2.0"), item("2.1")]})
+
+    engine("check")
+    engine("digest.send")
+
+    for hook in (now, digest):
+        sent = json.loads(hook.calls.last.request.content)["updates"]
+        assert {u["target"]: u["installed"] for u in sent} == {"alpha": "1.0", "beta": None}
+
+
+@respx.mock
 def test_turning_the_digest_off_sends_what_it_held_next_check(tmp_path, fake):
     config = make_config(
         tmp_path,
@@ -1280,7 +1307,8 @@ def test_notify_get_reads_the_config(tmp_path, fake):
         _hooks(
             "  webhooks:\n"
             "    - https://ntfy.sh/topic\n"
-            "    - {url: https://example.com/h, priority: high, digest: false, headers: {X-Token: t}}\n"
+            "    - {url: https://example.com/h, priority: high, digest: false, show_installed: false,"
+            " headers: {X-Token: t}}\n"
             "    - {url: https://example.com/j, format: json}\n"
             "  command: notify-send \"{label}\"  # mine\n"
             "  timeout: 5\n"
@@ -1291,22 +1319,38 @@ def test_notify_get_reads_the_config(tmp_path, fake):
         "webhooks": [
             {
                 "url": "https://ntfy.sh/topic", "format": None, "sends_as": "ntfy",
-                "headers": [], "priority": "normal", "digest": True,
+                "headers": [], "priority": "normal", "digest": True, "show_installed": True,
             },
             {
                 "url": "https://example.com/h", "format": None, "sends_as": "json",
                 "headers": [{"name": "X-Token", "value": "t"}],
-                "priority": "high", "digest": False,
+                "priority": "high", "digest": False, "show_installed": False,
             },
             # named, so not Automatic
             {
                 "url": "https://example.com/j", "format": "json", "sends_as": "json",
-                "headers": [], "priority": "normal", "digest": True,
+                "headers": [], "priority": "normal", "digest": True, "show_installed": True,
             },
         ],
         "command": {"run": 'notify-send "{label}"', "priority": "normal", "digest": True},
         "timeout": 5.0,
     }
+
+
+def test_notify_set_writes_show_installed_only_when_off(tmp_path, fake):
+    config = make_config(tmp_path)
+    engine = Engine(config, tmp_path / "state.db")
+    reply = engine(
+        "notify.set",
+        webhooks=[
+            {"url": "https://ntfy.sh/topic", "show_installed": True},
+            {"url": "https://example.com/h", "show_installed": False},
+        ],
+    )
+    assert [h["show_installed"] for h in reply["notify"]["webhooks"]] == [True, False]
+    text = config.read_text(encoding="utf-8")
+    assert "      - https://ntfy.sh/topic\n" in text
+    assert "      - url: https://example.com/h\n        show_installed: false\n" in text
 
 
 def test_notify_get_joins_a_list_command(tmp_path, fake):

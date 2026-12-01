@@ -6,11 +6,12 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable, Mapping
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 from .config import ConfigError
+from .edit import RULE_KEYS, entry_text
 from .registry import all_sources
 from .sources.base import ConfigEntryError, Source, url_parts
 
@@ -43,18 +44,26 @@ _BUNDLE_KINDS = ("mas", "vscode", "go", "cargo", "uv", "flatpak", "whalebrew")
 class Found:
     """entries read for sources"""
 
-    entries: dict[str, list[str]] = field(default_factory=dict)
+    # a string, or a mapping with the source's fields: `{browser: chrome, channel: beta}`
+    entries: dict[str, list[str | dict[str, Any]]] = field(default_factory=dict)
     skipped: list[tuple[str, str]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     _seen: set[tuple[str, str]] = field(default_factory=set, init=False, repr=False)
     _sources: dict[str, Source] = field(default_factory=all_sources, init=False, repr=False)
 
-    def add(self, source: str, entry: str) -> None:
+    def add(self, source: str, entry: str | Mapping[str, Any]) -> None:
         """``entry`` under ``source`` if the source reads it"""
+        if isinstance(entry, Mapping):
+            entry = dict(entry)
+            # The version you have goes in the scanner's `Installed.version`
+            rules = sorted(entry.keys() & set(RULE_KEYS))
+            if rules:
+                self.skip(entry_text(entry), f"a found entry can't set {', '.join(rules)}")
+                return
         try:
             targets = self._sources[source].targets([entry])
         except ConfigEntryError as exc:
-            self.skip(entry, str(exc).removeprefix(f"sources.{source}: "))
+            self.skip(entry_text(entry), str(exc).removeprefix(f"sources.{source}: "))
             return
         keys = {(source, t.key) for t in targets}
         if keys <= self._seen:

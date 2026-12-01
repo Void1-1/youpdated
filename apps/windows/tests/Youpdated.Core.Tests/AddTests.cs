@@ -116,6 +116,26 @@ public class AddPreviewTests
         await test.App.Sources.Add.AddAsync();
 
         Assert.Empty(engine.RequestsFor("priority.set"));
+        // not sent without one: an engine before it would refuse the param
+        Assert.False(Assert.Single(engine.RequestsFor("targets.add")).ContainsKey("installed"));
+    }
+
+    [Fact]
+    public async Task FollowSendsTheInstalledVersionTyped()
+    {
+        var engine = new FakeEngine();
+        await using var test = await StartAsync(engine);
+        var add = test.App.Sources.Add;
+        await add.StartAsync("https://github.com/python/cpython");
+        Assert.True(add.TakesInstalled);
+        add.Installed = " 3.14.5 ";
+
+        await add.AddAsync();
+
+        var request = Assert.Single(engine.RequestsFor("targets.add"));
+        Assert.Equal("3.14.5", request["installed"]!.GetValue<string>());
+        add.Reset();
+        Assert.Equal("", add.Installed);
     }
 
     [Fact]

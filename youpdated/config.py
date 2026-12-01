@@ -65,6 +65,8 @@ class Webhook:
     digest: bool = True
     # the config names `format:`
     format_given: bool = False
+    # an update's `installed:` version, beside its own
+    show_installed: bool = True
 
 
 @dataclass
@@ -620,7 +622,7 @@ def guess_webhook_format(url: str) -> str:
 # RFC 9110 token characters. httpx accepted in a header name
 _HEADER_NAME_RE = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
 _ENDPOINT_KEYS = {"priority", "digest"}
-_WEBHOOK_KEYS = {"url", "format", "headers"} | _ENDPOINT_KEYS
+_WEBHOOK_KEYS = {"url", "format", "headers", "show_installed"} | _ENDPOINT_KEYS
 _COMMAND_KEYS = {"run"} | _ENDPOINT_KEYS
 
 
@@ -698,6 +700,9 @@ def parse_webhook(raw: Any, where: str) -> Webhook:
                 f"{where}`settings.notify.webhooks` header {name} has a line break in its value"
             )
     priority, digest = _parse_endpoint_rules(fields, where, "`notify.webhooks`")
+    show_installed = fields.get("show_installed", True)
+    if not isinstance(show_installed, bool):
+        raise ConfigError(f"{where}`notify.webhooks` `show_installed` must be true or false")
     return Webhook(
         url=url,
         format=fmt,
@@ -705,6 +710,7 @@ def parse_webhook(raw: Any, where: str) -> Webhook:
         priority=priority,
         digest=digest,
         format_given=format_given,
+        show_installed=show_installed,
     )
 
 

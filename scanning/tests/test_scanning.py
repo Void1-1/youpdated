@@ -146,3 +146,32 @@ def test_programs_run_from_a_folder_no_project_can_be_in(monkeypatch, tmp_path):
     (kwargs,) = calls
     assert kwargs["cwd"] == base.neutral_directory()
     assert kwargs["cwd"].parent == kwargs["cwd"]
+
+
+class Asking(Fake):
+    """A scanner reading somewhere the OS asks about"""
+
+    asks_first: ClassVar[bool] = True
+
+    def __init__(self):
+        super().__init__([Installed("steam", "440")])
+        self.notes: list[str] = []
+        self.calls: list[bool] = []
+
+    def scan(self, *, guarded_too=False):
+        self.calls.append(guarded_too)
+        self.notes = [] if guarded_too else ["passed over /Volumes/Games"]
+        return self.finds
+
+
+def test_a_scanner_reads_where_the_os_asks_only_when_picked(scanners):
+    scanners["fake"] = asking = Asking()
+    found = Found()
+    scan(found)
+    assert asking.calls == [False]
+    assert found.warnings == ["fake: passed over /Volumes/Games"]
+
+    found = Found()
+    scan(found, ["fake"])
+    assert asking.calls == [False, True]
+    assert found.warnings == []
