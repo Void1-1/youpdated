@@ -6,6 +6,9 @@ proxy or VPN too. So every fetch goes through a list:
     1. the official feed
     2. an Invidious instance (privacy-friendly, but flaky sometimes)
     3. the Data API, if YOUTUBE_API_KEY is set
+
+A channel's `include:` picks what kinds of upload to watch through YouTube's filtered playlists:
+long-form videos, shorts, live streams.
 """
 
 from __future__ import annotations
@@ -14,13 +17,14 @@ import ipaddress
 import os
 import random
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, ClassVar, Iterable
 from urllib.parse import quote, urlsplit
 
 from ..icons import page_image
 from ..http import Client, FetchError
-from ..models import Target, Update
+from ..models import UPCOMING, Target, Update
 from ..registry import register
 from .base import ConfigEntryError, accepted, entry_fields, parse_iso, require, url_parts
 from .feed import feed_title, parse_document, parse_entries
@@ -63,12 +67,18 @@ MAX_DATA_API_PAGES = 100
 MAX_INSTANCES = 4
 KEPT_INSTANCES = 8
 INSTANCE_LIST_AGE = timedelta(days=1)
+# `include:` -> the filtered uploads playlist's prefix, and Invidious's channel tab for it
+INCLUDE = {"videos": "UULF", "shorts": "UUSH", "live": "UULV"}
+_TABS = {"UULF": "videos", "UUSH": "shorts", "UULV": "streams"}
 
 
 @register
 class YouTubeSource:
     name: ClassVar[str] = "youtube"
     summary: ClassVar[str] = "New videos on a channel or playlist"
+    versioned: ClassVar[bool] = False
+    noun: ClassVar[str] = "video"
+    skip_tags: ClassVar[tuple[str, ...]] = ("short", "upcoming")
     caches: ClassVar[tuple[str, ...]] = (CHANNEL_CACHE, PATH_CACHE, PAGE_CACHE)
     # Not keyed by a target
     shared_caches: ClassVar[tuple[str, ...]] = (INSTANCE_CACHE,)
@@ -116,6 +126,10 @@ class YouTubeSource:
             fields = entry_fields(entry, "playlist" if is_playlist_url else "channel", self.name)
 
             if fields.get("playlist"):
+                if fields.get("include") is not None:
+                    raise ConfigEntryError(
+                        f"sources.{self.name}: `include:` picks a channel's kinds of upload, not a playlist's"
+                    )
                 playlist = str(fields["playlist"]).strip()
                 playlist = _extract_playlist_id(playlist)
                 if not PLAYLIST_ID_RE.match(playlist):
@@ -139,26 +153,36 @@ class YouTubeSource:
                 raise ConfigEntryError(
                     f"sources.{self.name}: `{raw}` is not a channel id, @handle, or channel URL"
                 )
+            params: dict[str, Any] = {"kind": "channel", "ref": ref}
+            include = _parse_include(fields.get("include"), self.name)
+            if include:
+                params["include"] = include
             targets.append(
                 Target(
                     source=self.name,
                     key=ref,
                     label=fields.get("name"),
-                    params={"kind": "channel", "ref": ref},
+                    params=params,
                 )
             )
         return targets
 
     def fetch(self, target: Target, client: Client) -> Iterable[Update]:
+        # ``(feed_id, api_id)`` of each list a target reads
+        lists: list[tuple[str, str]]
         if target.params["kind"] == "playlist":
-            feed_id, api_id = ("playlist_id", target.params["id"])
+            lists = [("playlist_id", target.params["id"])]
         else:
             channel_id = self._channel_id(target.params["ref"], client)
             if channel_id is None:
                 raise FetchError(
                     f"could not resolve YouTube channel `{target.params['ref']}` to a channel id"
                 )
-            feed_id, api_id = ("channel_id", channel_id)
+            include = target.params.get("include")
+            if include:
+                lists = [("playlist_id", INCLUDE[kind] + channel_id[2:]) for kind in include]
+            else:
+                lists = [("channel_id", channel_id)]
 
         failures: list[str] = []
 
@@ -168,7 +192,24 @@ class YouTubeSource:
             ("api", self._data_api),
         ):
             try:
-                updates = attempt(target, client, feed_id, api_id)
+                # Every list from one path, so a path that fails on one doesn't mix with another
+                updates: list[Update] | None = []
+                for feed_id, api_id in lists:
+                    found = attempt(target, client, feed_id, api_id)
+                    if found is None:
+                        updates = None
+                        break
+                    assert updates is not None
+                    if api_id.startswith(INCLUDE["shorts"]):
+                        # Only the feed links a Short as one, but this list holds nothing else
+                        found = [
+                            u if "short" in u.tags else replace(u, tags=u.tags + ("short",))
+                            for u in found
+                        ]
+                    updates += found
+                if updates is not None and len(lists) > 1:
+                    # A video can be in two lists, bc a live stream can be a Short
+                    updates = list({u.uid: u for u in reversed(updates)}.values())[::-1]
             except FetchError as exc:
                 failures.append(str(exc))
                 continue
@@ -213,7 +254,8 @@ class YouTubeSource:
     def _official_feed(
         self, target: Target, client: Client, feed_id: str, api_id: str
     ) -> list[Update] | None:
-        playlist = feed_id == "playlist_id"
+        # Both ends of a playlist matter; uploads are newest first, so only the start does
+        playlist = feed_id == "playlist_id" and not _newest_first(api_id)
         url = f"https://www.youtube.com/feeds/videos.xml?{feed_id}={api_id}"
         # A playlist's feed is read in full every time
         fetched = client.get(url, conditional=not playlist, soft_statuses=(404, 403))
@@ -233,14 +275,18 @@ class YouTubeSource:
         self, target: Target, client: Client, feed_id: str, api_id: str
     ) -> list[Update] | None:
         errors = []
+        tab = _TABS.get(api_id[:4]) if target.params["kind"] == "channel" else None
         for base in self._instances(client):
             if feed_id == "channel_id":
                 url = f"{base}/api/v1/channels/{api_id}/latest"
+            elif tab is not None:
+                # The playlist lists its videos without dates; the channel's tab has them
+                url = f"{base}/api/v1/channels/UC{api_id[4:]}/{tab}"
             else:
                 url = f"{base}/api/v1/playlists/{api_id}"
             try:
                 payload, videos = self._invidious_videos(client, url)
-                if feed_id == "channel_id":
+                if feed_id == "channel_id" or tab is not None or _newest_first(api_id):
                     videos = videos[:MAX_ITEMS]
                 else:
                     videos = self._invidious_playlist_ends(client, url, payload, videos)
@@ -346,9 +392,9 @@ class YouTubeSource:
                     uid=f"yt:video:{vid}",
                     title=video.get("title") or "(untitled)",
                     url=f"https://www.youtube.com/watch?v={vid}",
-                    published=_from_timestamp(video.get("published")),
+                    published=_invidious_date(video),
                     body=(video.get("description") or None),
-                    tags=("video",),
+                    tags=_invidious_tags(video),
                 )
             )
             # A playlist's videos can be by anyone; its title is in the reply around them
@@ -365,9 +411,10 @@ class YouTubeSource:
         if not key:
             raise FetchError("YOUTUBE_API_KEY not set")
 
-        playlist = feed_id == "playlist_id"
         # channel's uploads playlist is id with UC swapped for UU, newest first
-        playlist_id = api_id if playlist else "UU" + api_id[2:]
+        playlist_id = api_id if feed_id == "playlist_id" else "UU" + api_id[2:]
+        # Both ends of a playlist matter, see _official_feed
+        playlist = not _newest_first(playlist_id)
         url = (
             "https://www.googleapis.com/youtube/v3/playlistItems"
             f"?part=snippet&maxResults={DATA_API_PAGE if playlist else MAX_ITEMS}"
@@ -409,7 +456,7 @@ class YouTubeSource:
                     tags=("video",),
                 )
             )
-        if not target.label and playlist:
+        if not target.label and target.params["kind"] == "playlist":
             target.label = self._playlist_title(client, api_id, key)
         return updates
 
@@ -482,7 +529,11 @@ class YouTubeSource:
         # The Invidious and Data API paths both name the channel or playlist; take it
         # from feed so the label does not depend on which path answered.
         if not target.label:
-            target.label = feed_title(parsed)
+            if target.params["kind"] == "channel":
+                author = (parsed.feed or {}).get("author")
+                target.label = (author.strip() if isinstance(author, str) else "") or feed_title(parsed)
+            else:
+                target.label = feed_title(parsed)
         updates = parse_entries(
             parsed,
             source=self.name,
@@ -490,11 +541,22 @@ class YouTubeSource:
             limit=MAX_ITEMS,
             tags=("video",),
         )
+        views = {
+            entry.get("yt_videoid"): (entry.get("media_statistics") or {}).get("views")
+            for entry in parsed.entries
+        }
+        counted = any(isinstance(n, str) and n.isdigit() and n != "0" for n in views.values())
+        waiting = {vid for vid, n in views.items() if counted and n == "0"}
         # Rewrite uids to the video id so the three paths dedupe
         normalized = []
         for update in updates:
             # Entry ids are already ``yt:video:<id>``
             vid = _video_id(update.url) or update.uid.removeprefix("yt:video:")
+            tags = update.tags
+            if "/shorts/" in update.url:
+                tags += ("short",)
+            if vid in waiting:
+                tags += (UPCOMING,)
             normalized.append(
                 Update(
                     source=update.source,
@@ -505,7 +567,7 @@ class YouTubeSource:
                     published=update.published,
                     version=update.version,
                     body=update.body,
-                    tags=update.tags,
+                    tags=tags,
                 )
             )
         return normalized
@@ -566,6 +628,30 @@ def _extract_channel_ref(raw: str) -> str | None:
     return None
 
 
+def _parse_include(value: Any, source: str) -> tuple[str, ...]:
+    """A channel's `include:`, in INCLUDE's order; empty for every upload"""
+    if value is None:
+        return ()
+    kinds = [value] if isinstance(value, str) else value
+    if not isinstance(kinds, list) or not kinds or not all(isinstance(k, str) for k in kinds):
+        raise ConfigEntryError(
+            f"sources.{source}: `include` must be one of {', '.join(INCLUDE)}, or a list of them"
+        )
+    picked = {kind.strip().lower() for kind in kinds}
+    unknown = picked - INCLUDE.keys()
+    if unknown:
+        raise ConfigEntryError(
+            f"sources.{source}: unknown `include` kind(s) {', '.join(sorted(unknown))}; "
+            f"expected {', '.join(INCLUDE)}"
+        )
+    return () if picked == INCLUDE.keys() else tuple(k for k in INCLUDE if k in picked)
+
+
+def _newest_first(playlist_id: str) -> bool:
+    """A channel's uploads playlist (`UU...`, or a filtered `UULF...`): new videos go at the start"""
+    return playlist_id.startswith("UU")
+
+
 def _extract_playlist_id(raw: str) -> str:
     match = re.search(r"[?&]list=([A-Za-z0-9_-]+)", raw)
     return match.group(1) if match else raw
@@ -601,6 +687,25 @@ def _video_url_id(value: str) -> str | None:
     else:
         return None
     return match.group(1) if match else None
+
+
+def _invidious_tags(video: dict[str, Any]) -> tuple[str, ...]:
+    """``video``, plus ``live`` while it streams and ``upcoming`` before a premiere or stream starts"""
+    tags = ["video"]
+    if video.get("liveNow") is True:
+        tags.append("live")
+    if video.get("isUpcoming") is True:
+        tags.append(UPCOMING)
+    return tuple(tags)
+
+
+def _invidious_date(video: dict[str, Any]) -> datetime | None:
+    """When ``video`` released, or when it's due to while it's upcoming"""
+    if video.get("isUpcoming") is True:
+        premiere = video.get("premiereTimestamp")
+        if isinstance(premiere, (int, float)) and premiere > 0:
+            return _from_timestamp(premiere)
+    return _from_timestamp(video.get("published"))
 
 
 def _from_timestamp(value: Any) -> datetime | None:

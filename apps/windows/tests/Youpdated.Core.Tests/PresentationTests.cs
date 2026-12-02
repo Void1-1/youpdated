@@ -34,6 +34,12 @@ public class PresentationCasesTests
 
     public static TheoryData<int> Installed() => [.. Enumerable.Range(0, Cases["installed"]!.AsArray().Count)];
 
+    public static TheoryData<int> LatestTitles() => [.. Enumerable.Range(0, Cases["latest_title"]!.AsArray().Count)];
+
+    public static TheoryData<int> SkipTags() => [.. Enumerable.Range(0, Cases["skip_tag"]!.AsArray().Count)];
+
+    public static TheoryData<int> UpcomingDue() => [.. Enumerable.Range(0, Cases["upcoming_due"]!.AsArray().Count)];
+
     private static JsonNode Case(string id) =>
         Cases["targets"]!.AsArray().Single(t => $"{t!["source"]}:{t["key"]}" == id)!;
 
@@ -103,6 +109,45 @@ public class PresentationCasesTests
         var row = FollowingBuilder.Build([target], null, Make.App).Groups.Single().Single();
 
         Assert.Equal(item["says"]!.GetValue<string>(), row.VersionText);
+    }
+
+    /// <summary>When an upcoming item is due</summary>
+    [Theory]
+    [MemberData(nameof(UpcomingDue))]
+    public void UpcomingDueWording(int index)
+    {
+        var item = Cases["upcoming_due"]![index]!;
+        static DateTimeOffset Local(string text) =>
+            new(DateTime.Parse(text, CultureInfo.InvariantCulture), TimeSpan.Zero);
+        DateTimeOffset? due = item["due"]?.GetValue<string>() is { } text ? Local(text) : null;
+
+        Assert.Equal(
+            item["says"]!.GetValue<string>(),
+            new FeedText().Due(due, Local(item["now"]!.GetValue<string>()), TimeZoneInfo.Utc));
+    }
+
+    /// <summary>The latest title under a name, for sources without versions</summary>
+    [Theory]
+    [MemberData(nameof(LatestTitles))]
+    public void LatestTitleWording(int index)
+    {
+        var item = Cases["latest_title"]![index]!;
+        var title = item["title"]!.GetValue<string>();
+        var target = new Target("youtube", "@x", "@x", Priority.Normal, false, null, null, 0,
+            new TargetLatest(item["version"]?.GetValue<string>(), title, null), Versioned: false, Noun: "video");
+
+        var row = FollowingBuilder.Build([target], null, Make.App).Groups.Single().Single();
+
+        Assert.Equal(item["says"]?.GetValue<string>(), row.LatestTitle);
+    }
+
+    /// <summary>A skip tag's toggle in Filters</summary>
+    [Theory]
+    [MemberData(nameof(SkipTags))]
+    public void SkipTagWording(int index)
+    {
+        var item = Cases["skip_tag"]![index]!;
+        Assert.Equal(item["says"]!.GetValue<string>(), new FilterText().SkipTag(item["tag"]!.GetValue<string>()));
     }
 }
 

@@ -20,6 +20,7 @@ namespace Youpdated.Core.Contract;
 [JsonSerializable(typeof(InboxMarkReply))]
 [JsonSerializable(typeof(InboxSnoozeReply))]
 [JsonSerializable(typeof(InboxDeleteReply))]
+[JsonSerializable(typeof(UpcomingListReply))]
 [JsonSerializable(typeof(TargetsListReply))]
 [JsonSerializable(typeof(PreviewReply))]
 [JsonSerializable(typeof(TargetsAddReply))]

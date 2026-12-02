@@ -83,6 +83,10 @@ public struct Engine: Sendable {
         try await client.call("inbox.delete", Params.Delete(ids: ids))
     }
 
+    public func upcoming() async throws -> UpcomingReply {
+        try await client.call("upcoming.list")
+    }
+
     public func snooze(ids: [String], minutes: Int = 60) async throws -> SnoozeReply {
         try await client.call("inbox.snooze", Params.Snooze(ids: ids, minutes: minutes))
     }
@@ -177,12 +181,14 @@ public struct Engine: Sendable {
     }
 
     public func setFilters(
-        source: String, key: String, match: [String], skipPrereleases: Bool, bump: Bump, min: String?
+        source: String, key: String, match: [String], skipPrereleases: Bool, skipTags: [String]? = nil,
+        bump: Bump, min: String?
     ) async throws -> Filters {
         try await client.call(
             "filters.set",
             Params.SetFilters(
-                source: source, key: key, match: match, skipPrereleases: skipPrereleases, bump: bump, min: min))
+                source: source, key: key, match: match, skipPrereleases: skipPrereleases, skipTags: skipTags,
+                bump: bump, min: min))
     }
 
     public func previewFilters(
@@ -336,6 +342,7 @@ enum Params {
         let key: String
         let match: [String]
         let skipPrereleases: Bool
+        let skipTags: [String]?
         let bump: Bump
         let min: String?
     }

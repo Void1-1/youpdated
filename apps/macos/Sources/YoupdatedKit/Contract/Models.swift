@@ -56,6 +56,10 @@ public struct Target: Codable, Sendable, Hashable, Identifiable {
     public var installed: String?
     /// A release later than `installed` has been seen
     public var updateAvailable: Bool
+    /// Its items can have versions
+    public var versioned: Bool = true
+    /// What one of its items is called: "video", "post", "update"
+    public var noun: String = "update"
 
     public struct Latest: Codable, Sendable, Hashable {
         public var version: String?
@@ -70,6 +74,7 @@ public struct Target: Codable, Sendable, Hashable, Identifiable {
 extension Target {
     enum CodingKeys: String, CodingKey {
         case source, key, display, priority, starred, lastChecked, lastError, unread, latest, installed, updateAvailable
+        case versioned, noun
     }
 
     // An engine before installed versions sends neither
@@ -86,6 +91,8 @@ extension Target {
         latest = try container.decodeIfPresent(Latest.self, forKey: .latest)
         installed = try container.decodeIfPresent(String.self, forKey: .installed)
         updateAvailable = try container.decodeIfPresent(Bool.self, forKey: .updateAvailable) ?? false
+        versioned = try container.decodeIfPresent(Bool.self, forKey: .versioned) ?? true
+        noun = try container.decodeIfPresent(String.self, forKey: .noun) ?? "update"
     }
 }
 
@@ -113,6 +120,35 @@ public struct InboxItem: Codable, Sendable, Hashable, Identifiable {
     /// The source's label
     public var label: String { SourceLabel.label(source: source, key: target) }
     public var date: Date { published ?? foundAt }
+}
+
+/// An unreleased item
+/// A check reports it as new once it's out
+public struct UpcomingItem: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var source: String
+    /// The target's key
+    public var target: String
+    public var display: String
+    public var title: String
+    public var url: String
+    public var version: String?
+    public var published: Date?
+    public var due: Date?
+    public var tags: [String]
+    public var body: String?
+    public var foundAt: Date
+    public var priority: Priority
+    public var starred: Bool
+
+    public var targetKey: TargetKey { TargetKey(source: source, key: target) }
+    public var targetRef: TargetRef { TargetRef(source: source, key: target, display: display) }
+    /// The source's label
+    public var label: String { SourceLabel.label(source: source, key: target) }
+}
+
+public struct UpcomingReply: Codable, Sendable {
+    public var items: [UpcomingItem]
 }
 
 public struct PreviewItem: Codable, Sendable, Hashable {
@@ -353,6 +389,8 @@ public struct PreviewReply: Codable, Sendable, Hashable {
     public var alreadyWatching: Bool
     public var newest: PreviewItem?
     public var fetchError: String?
+    /// Its items can have versions
+    public var versioned: Bool?
 }
 
 public struct AddReply: Codable, Sendable {
@@ -552,11 +590,41 @@ public struct Filters: Codable, Sendable, Hashable {
     public var skipPrereleases: Bool
     /// The config skips them for the whole source
     public var skipPrereleasesInherited: Bool
+    /// Tags of its items the source offers to skip, each a toggle
+    public var skipTags: [SkipTag] = []
     public var bump: Bump
     public var min: String?
     public var editable: Bool
     /// Why it isn't editable
     public var reason: String?
+
+    /// A tag the sheet offers to skip
+    public struct SkipTag: Codable, Sendable, Hashable, Identifiable {
+        public var tag: String
+        public var skipped: Bool
+        /// The config skips it for the whole source
+        public var inherited: Bool
+
+        public var id: String { tag }
+    }
+}
+
+extension Filters {
+    enum CodingKeys: String, CodingKey {
+        case match, skipPrereleases, skipPrereleasesInherited, skipTags, bump, min, editable, reason
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        match = try container.decode([String].self, forKey: .match)
+        skipPrereleases = try container.decode(Bool.self, forKey: .skipPrereleases)
+        skipPrereleasesInherited = try container.decode(Bool.self, forKey: .skipPrereleasesInherited)
+        skipTags = try container.decodeIfPresent([SkipTag].self, forKey: .skipTags) ?? []
+        bump = try container.decode(Bump.self, forKey: .bump)
+        min = try container.decodeIfPresent(String.self, forKey: .min)
+        editable = try container.decode(Bool.self, forKey: .editable)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason)
+    }
 }
 
 /// What rules would keep of the versions a source lists now: `filters.preview`

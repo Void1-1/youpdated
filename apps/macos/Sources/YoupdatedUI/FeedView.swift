@@ -29,6 +29,14 @@ struct FeedView: View {
                         SelfUpdateCard(update: update)
                             .transition(Motion.arrival(reduceMotion))
                     }
+                    if !layout.upcoming.isEmpty {
+                        SectionTitle(text: String(localized: "Upcoming"))
+                        VStack(spacing: 2) {
+                            ForEach(layout.upcoming) { item in
+                                UpcomingRow(item: item)
+                            }
+                        }
+                    }
                     ForEach(layout.sections) { section in
                         if !section.title.isEmpty {
                             SectionTitle(text: section.title)
@@ -292,6 +300,53 @@ struct FeedCardView: View {
 
     private func time(_ date: Date) -> String {
         Feed.time(date, times: model.viewOptions.times, now: model.currentDate, calendar: model.calendar)
+    }
+}
+
+/// Not out yet. Opens its page
+struct UpcomingRow: View {
+    let item: UpcomingItem
+    @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            IconView(source: item.source, key: item.target, name: item.display, size: 24, starred: item.starred)
+            Text(item.display)
+                .fontWeight(.medium)
+                .lineLimit(1)
+                .layoutPriority(1)
+            Text(item.title)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(Feed.due(item.due, now: model.currentDate, calendar: model.calendar))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(.primary.opacity(hovering ? 0.06 : 0))
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { model.inbox.open(item) }
+        .onHover { inside in withAnimation(Motion.hover) { hovering = inside } }
+        .help(item.due.map { Feed.dueExactly($0, calendar: model.calendar) } ?? item.title)
+        .contextMenu {
+            Button(String(localized: "Open")) { model.inbox.open(item) }
+            Button(String(localized: "Copy Link")) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(item.url, forType: .string)
+            }
+            Button(String(localized: "Show in Following")) { window.showInFollowing(item.targetKey, model: model) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 }
 

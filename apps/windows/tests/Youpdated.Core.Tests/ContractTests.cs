@@ -19,6 +19,7 @@ public class ContractTests
         ["inbox.mark"] = ContractJson.Default.InboxMarkReply,
         ["inbox.snooze"] = ContractJson.Default.InboxSnoozeReply,
         ["inbox.delete"] = ContractJson.Default.InboxDeleteReply,
+        ["upcoming.list"] = ContractJson.Default.UpcomingListReply,
         ["targets.list"] = ContractJson.Default.TargetsListReply,
         ["targets.preview"] = ContractJson.Default.PreviewReply,
         ["targets.add"] = ContractJson.Default.TargetsAddReply,
@@ -168,6 +169,18 @@ public class ContractTests
         var old = target.ToElement().Deserialize(ContractJson.Default.Target)!;
         Assert.Null(old.Installed);
         Assert.False(old.UpdateAvailable);
+        Assert.True(old.Versioned);
+        Assert.Equal("update", old.Noun);
+    }
+
+    [Fact]
+    public void TargetsSayWhetherTheirItemsHaveVersions()
+    {
+        var targets = Fixtures.Get("targets.list/ok").Reply.ToElement().Deserialize(ContractJson.Default.TargetsListReply)!.Targets;
+        var channel = Assert.Single(targets, t => t.Source == "youtube");
+        Assert.False(channel.Versioned);
+        Assert.Equal("video", channel.Noun);
+        Assert.True(Assert.Single(targets, t => t.Key == "github.com/python/cpython").Versioned);
     }
 
     [Fact]

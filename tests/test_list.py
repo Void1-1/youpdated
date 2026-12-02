@@ -100,7 +100,7 @@ def test_rows_carry_the_latest_item(setup, fake):
     # the fields the app's targets.list has, and two extra
     assert set(alpha) == {
         "source", "key", "display", "priority", "starred", "last_checked",
-        "last_error", "unread", "latest", "installed", "update_available", "stale", "highest",
+        "last_error", "unread", "latest", "installed", "update_available", "versioned", "noun", "stale", "highest",
     }
 
 

@@ -125,6 +125,13 @@ sources:
   youtube:
     - "@NASA"                        # handle, channel id (UC...), or channel URL
     - playlist: PLxxxxxxxxxxxxxxxx
+    - channel: "@ESA"
+      include: [videos, live]        # videos, shorts, live
+      titles:                        # videos have no versions; filter by title
+        match: ["*launch*"]
+        ignore: ["*#shorts*"]
+    - channel: "@SpaceX"
+      versions: {from: 'Flight (\d+)'} # or read one from each title
 
   browser:                           # chrome | brave | firefox | edge
     - chrome

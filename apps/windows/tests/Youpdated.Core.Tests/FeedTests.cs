@@ -30,6 +30,23 @@ internal static class Make
 
 public class FeedBuilderTests
 {
+    private static UpcomingItem Upcoming(string target, Priority priority = Priority.Normal, string source = "youtube") =>
+        new($"u_{target}", source, target, target, "Premiere", $"https://example.com/{target}", null, null, null,
+            ["video", "upcoming"], null, Make.Now, priority, false);
+
+    [Fact]
+    public void UpcomingItemsFollowTheFeedsFilters()
+    {
+        var items = new[] { Upcoming("a"), Upcoming("quiet", Priority.Low), Upcoming("pkg", source: "npm") };
+        static IEnumerable<string> Shown(IEnumerable<UpcomingItem> items, FeedOptions options) =>
+            FeedBuilder.Upcoming(items, options).Select(item => item.Target);
+
+        Assert.Equal(["a", "quiet", "pkg"], Shown(items, new FeedOptions()));
+        Assert.Equal(["a", "pkg"], Shown(items, new FeedOptions(new ViewOptions(ShowLowPriority: false))));
+        Assert.Equal(["quiet"], Shown(items, new FeedOptions(new ViewOptions(ShowLowPriority: false), Target: new TargetKey("youtube", "quiet"))));
+        Assert.Equal(["pkg"], Shown(items, new FeedOptions(Source: "npm")));
+    }
+
     [Fact]
     public void UnreadByDayFoundThenReadUnderEarlier()
     {

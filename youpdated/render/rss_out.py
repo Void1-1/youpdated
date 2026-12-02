@@ -26,15 +26,16 @@ def render(result: RunResult, title: str = "Youpdated") -> str:
     ET.SubElement(feed, f"{{{ATOM}}}generator").text = "youpdated"
     ET.SubElement(feed, f"{{{ATOM}}}link", {"rel": "self", "href": FEED_ID})
 
-    for update in result.updates:
+    for update, upcoming in [(u, False) for u in result.updates] + [(u, True) for u in result.announced]:
         entry = ET.SubElement(feed, f"{{{ATOM}}}entry")
         digest = hashlib.sha256(
-            "|".join(update.dedupe_key).encode("utf-8")
+            "|".join(("upcoming",) * upcoming + update.dedupe_key).encode("utf-8")
         ).hexdigest()[:24]
         ET.SubElement(entry, f"{{{ATOM}}}id").text = f"urn:youpdated:{digest}"
 
         label = f"[{update.source}] {update.target}"
-        ET.SubElement(entry, f"{{{ATOM}}}title").text = f"{label}: {update.title}"
+        title = f"Upcoming: {update.title}" if upcoming else update.title
+        ET.SubElement(entry, f"{{{ATOM}}}title").text = f"{label}: {title}"
         ET.SubElement(entry, f"{{{ATOM}}}updated").text = _stamp(update.published)
         if update.published:
             ET.SubElement(entry, f"{{{ATOM}}}published").text = _stamp(update.published)

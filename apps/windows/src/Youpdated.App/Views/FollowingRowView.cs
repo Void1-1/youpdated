@@ -20,6 +20,8 @@ public sealed class FollowingRowView : UserControl
     private readonly IconView _icon = new() { Size = 24 };
     private readonly FontIcon _star = new() { Glyph = "\uE735", FontSize = 12, Visibility = Visibility.Collapsed };
     private readonly TextBlock _name = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+    // What the latest video or post was, for sources without versions
+    private readonly TextBlock _title = new() { TextTrimming = TextTrimming.CharacterEllipsis, Visibility = Visibility.Collapsed };
     private readonly TextBlock _latest = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 72 };
     // installed → latest, when a later release than the installed one is out
     private readonly TextBlock _from = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -39,6 +41,8 @@ public sealed class FollowingRowView : UserControl
         UseSystemFocusVisuals = true;
         Themed.Brush(_star, "AccentTextFillColorPrimaryBrush", (icon, brush) => icon.Foreground = brush);
         Themed.Brush(_latest, "TextFillColorSecondaryBrush", (text, brush) => text.Foreground = brush);
+        Themed.Brush(_title, "TextFillColorSecondaryBrush", (text, brush) => text.Foreground = brush);
+        _title.Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"];
         Themed.Brush(_from, "TextFillColorSecondaryBrush", (text, brush) => text.Foreground = brush);
         Themed.Brush(_arrow, "TextFillColorTertiaryBrush", (icon, brush) => icon.Foreground = brush);
         Themed.Brush(_newer, "AccentTextFillColorPrimaryBrush", (text, brush) => text.Foreground = brush);
@@ -63,7 +67,8 @@ public sealed class FollowingRowView : UserControl
             }
         };
 
-        var name = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _star, _name } };
+        var named = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _star, _name } };
+        var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { named, _title } };
         var status = new Grid { Width = 96, Children = { _ok, _warning, _notYet } };
         _ok.HorizontalAlignment = _warning.HorizontalAlignment = _notYet.HorizontalAlignment = HorizontalAlignment.Right;
         _surface = new Grid
@@ -121,6 +126,9 @@ public sealed class FollowingRowView : UserControl
         _icon.Display = target.Display;
         _name.Text = target.Display;
         _star.Visibility = Bind.Show(target.Starred);
+        _title.Text = row.LatestTitle ?? "";
+        _title.Visibility = Bind.Show(row.LatestTitle is not null);
+        ToolTipService.SetToolTip(_title, row.LatestTitle);
         // The latest version, or the date of the latest post for sources without versions
         _latest.Text = row.LatestVersion ?? (row.LatestDate is { } posted ? Text.ShortDate(posted) : "");
         _latest.Visibility = Bind.Show(row.From is null);
@@ -188,6 +196,7 @@ public sealed class FollowingRowView : UserControl
         var show = new MenuFlyoutItem { Text = Text.Get("MenuShowInUpdates"), Icon = new FontIcon { Glyph = "\uE8F1" } };
         show.Click += (_, _) => app.Following.Select(row.Target);
         menu.Items.Add(show);
+        // Videos and news posts get only their source's skip tags
         if (app.Sources.CanFilter)
         {
             var filters = new MenuFlyoutItem { Text = Text.Get("MenuFilters"), Icon = new FontIcon { Glyph = "\uE71C" } };

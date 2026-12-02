@@ -35,6 +35,23 @@ private var utc: Calendar {
         #expect(layout.sections[1].cards.allSatisfy { $0.isHistory && !$0.isUnread })
     }
 
+    @Test func upcomingItemsSitAboveTheSectionsAndFollowTheFilters() throws {
+        let upcoming = try Fixtures.reply("upcoming.list/ok", as: UpcomingReply.self).items
+        let all = Feed.build(items: items, upcoming: upcoming, now: now, calendar: utc)
+        #expect(all.upcoming.map(\.display) == ["Some Channel", "NASA"])
+        #expect(all.heading.title == build().heading.title)
+
+        let nasa = TargetKey(source: "youtube", key: "UCLA_DiR1FfKNvjuUpBHmylQ")
+        #expect(Feed.build(items: items, upcoming: upcoming, target: nasa, now: now, calendar: utc).upcoming.map(\.display) == ["NASA"])
+        #expect(Feed.build(items: items, upcoming: upcoming, text: "nasa", now: now, calendar: utc).upcoming.count == 1)
+        var quiet = upcoming
+        quiet[0].priority = .low
+        var options = ViewOptions.standard
+        options.showsLowPriority = false
+        #expect(Feed.build(items: [], upcoming: quiet, options: options, now: now, calendar: utc).upcoming.map(\.display) == ["NASA"])
+        #expect(!Feed.build(items: [], upcoming: upcoming, now: now, calendar: utc).isEmpty)
+    }
+
     @Test func theCountLeadsTheHeading() {
         let heading = build().heading
         #expect(heading.title == "4 new updates")
@@ -276,8 +293,11 @@ private var utc: Calendar {
         var steam = try #require(targets.first { $0.source == "steam" })
         steam.installed = "1.0"
         #expect(Following.takesInstalled(steam))
-        // not checked yet
-        #expect(offered["@SomeChannel"] == true)
+        // videos have no versions
+        #expect(offered["@SomeChannel"] == false)
+        var unchecked = try #require(targets.first { $0.key == "github.com/python/cpython" })
+        unchecked.latest = nil
+        #expect(Following.takesInstalled(unchecked))
     }
 
     @Test func targetLatestAndProblemKeyDecode() throws {
@@ -429,6 +449,17 @@ private var utc: Calendar {
         #expect(request["installed"] as? String == "3.14.5")
         add.reset()
         #expect(add.installed.isEmpty)
+    }
+
+    @Test func noInstalledVersionForPostsEvenWhenTheFetchFailed() async throws {
+        let harness = await launched { $0.script("targets.preview", "targets.preview/fetch_failed") }
+        let add = harness.model.add
+        add.fill("https://store.steampowered.com/app/440/")
+        for _ in 0..<100 where add.preview == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(add.preview?.newest == nil)
+        #expect(!add.takesInstalled)
     }
 
     @Test func ambiguousThenPickThenFollowAtAPriority() async throws {

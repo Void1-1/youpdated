@@ -159,6 +159,9 @@ public sealed class EngineClient(IEngineChannel channel)
         return channel.SendAsync("inbox.mark", parameters, ContractJson.Default.InboxMarkReply, cancellationToken);
     }
 
+    public Task<UpcomingListReply> UpcomingListAsync(CancellationToken cancellationToken = default) =>
+        channel.SendAsync("upcoming.list", new JsonObject(), ContractJson.Default.UpcomingListReply, cancellationToken);
+
     public Task<InboxDeleteReply> InboxDeleteAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken = default) =>
         channel.SendAsync("inbox.delete", new JsonObject
         {
@@ -289,7 +292,7 @@ public sealed class EngineClient(IEngineChannel channel)
 
     public Task<Filters> FiltersSetAsync(
         TargetKey target, IReadOnlyList<string> match, bool skipPrereleases, Bump bump, string? min,
-        CancellationToken cancellationToken = default)
+        IReadOnlyList<string>? skipTags = null, CancellationToken cancellationToken = default)
     {
         var parameters = new JsonObject
         {
@@ -302,6 +305,10 @@ public sealed class EngineClient(IEngineChannel channel)
         if (min is not null)
         {
             parameters["min"] = min;
+        }
+        if (skipTags is not null)
+        {
+            parameters["skip_tags"] = new JsonArray([.. skipTags.Select(tag => (JsonNode?)tag)]);
         }
         return channel.SendAsync("filters.set", parameters, ContractJson.Default.Filters, cancellationToken);
     }

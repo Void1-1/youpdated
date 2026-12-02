@@ -15,6 +15,7 @@
     "display": "440",
     "already_watching": false,
     "newest": null,
-    "fetch_error": "FetchError: https://store.steampowered.com/feeds/news/app/440: timed out"
+    "fetch_error": "FetchError: https://store.steampowered.com/feeds/news/app/440: timed out",
+    "versioned": false
   }
 }

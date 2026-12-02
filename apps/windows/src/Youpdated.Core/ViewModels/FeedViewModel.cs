@@ -137,6 +137,10 @@ public sealed partial class FeedViewModel : ObservableObject
     [ObservableProperty]
     public partial AppUpdate? SelfUpdate { get; private set; }
 
+    /// <summary>Not out yet, above the sections</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<UpcomingItem> Upcoming { get; private set; } = [];
+
     [ObservableProperty]
     public partial FeedHeading? Heading { get; private set; }
 
@@ -174,7 +178,7 @@ public sealed partial class FeedViewModel : ObservableObject
     /// <summary>Cards a check just added</summary>
     public IReadOnlySet<string> NewCards { get; private set; } = new HashSet<string>();
 
-    public bool IsEmpty => Sections.Count == 0 && SelfUpdate is null;
+    public bool IsEmpty => Sections.Count == 0 && SelfUpdate is null && Upcoming.Count == 0;
 
     public string HeadingTitle => Heading?.Title(Text) ?? "";
 
@@ -357,6 +361,11 @@ public sealed partial class FeedViewModel : ObservableObject
 
     partial void OnSelfUpdateChanged(AppUpdate? value) => OnPropertyChanged(nameof(IsEmpty));
 
+    partial void OnUpcomingChanged(IReadOnlyList<UpcomingItem> value) => OnPropertyChanged(nameof(IsEmpty));
+
+    /// <summary>When an upcoming item is due, in <see cref="Text"/>'s words</summary>
+    public string DueText(UpcomingItem item) => Text.Due(item.Due, _time.GetUtcNow(), _time.LocalTimeZone);
+
     private void OnItemsChanged(bool refreshed)
     {
         if (refreshed)
@@ -460,6 +469,7 @@ public sealed partial class FeedViewModel : ObservableObject
         }
         NewCards = markNew ? seen.Where(key => !before.Contains(key)).ToHashSet() : new HashSet<string>();
         SelfUpdate = layout.SelfUpdate;
+        Upcoming = FeedBuilder.Upcoming(_inbox.Upcoming, new FeedOptions(View, SourceFilter, TargetFilter?.AsKey()));
         Sections = sections;
         UpdateHeading(layout);
     }

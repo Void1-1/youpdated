@@ -31,6 +31,8 @@ public struct InboxSection: Identifiable, Hashable, Sendable {
 @Observable
 public final class InboxModel {
     public private(set) var items: [InboxItem] = []
+    /// Not out yet, as of each target's last check
+    public private(set) var upcoming: [UpcomingItem] = []
     public private(set) var loaded = false
     /// Only this source, or every source for nil
     public var sourceFilter: String?
@@ -104,6 +106,26 @@ public final class InboxModel {
         } catch {
             app?.report(error, doing: String(localized: "Couldn't load the inbox."))
         }
+        await reloadUpcoming()
+    }
+
+    public var canListUpcoming: Bool { app?.hello?.ops.contains("upcoming.list") == true }
+
+    func reloadUpcoming() async {
+        guard canListUpcoming, let engine = app?.engine else { return }
+        do {
+            upcoming = try await engine.upcoming().items
+        } catch {
+            app?.report(error, doing: String(localized: "Couldn't load what's upcoming."))
+        }
+    }
+
+    /// Opens an upcoming item's page
+    @discardableResult
+    public func open(_ item: UpcomingItem) -> URL? {
+        guard let url = URL(string: item.url) else { return nil }
+        app?.platform.open(url)
+        return url
     }
 
     /// Marks the row read

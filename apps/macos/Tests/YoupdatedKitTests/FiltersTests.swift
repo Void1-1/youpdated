@@ -54,6 +54,55 @@ import Testing
         return (harness, filters)
     }
 
+    private func channelSheet(
+        _ configure: @escaping (FakeEngine) -> Void = { _ in }
+    ) async throws -> (Harness, FiltersModel) {
+        let harness = Harness { engine in
+            engine.answer("filters.get", with: "filters.get/channel")
+            configure(engine)
+        }
+        await harness.model.launch()
+        let target = try #require(harness.model.sources.targets.first { $0.source == "youtube" })
+        let filters = try #require(harness.model.sources.filters(for: target))
+        filters.settle = .zero
+        return (harness, filters)
+    }
+
+    @Test func aChannelHasOnlyItsSkipTags() async throws {
+        let (harness, filters) = try await channelSheet()
+        await filters.load()
+
+        #expect(filters.phase == .ready && !filters.editsVersions && !filters.hasNothing)
+        #expect(filters.skipTags.map(\.tag) == ["short", "upcoming"])
+        #expect(filters.draft.skipped == ["short"])
+        #expect(!filters.hasChanges)
+        // Skipping changes no versions, so nothing is listed
+        #expect(harness.engine.requests("filters.preview").isEmpty)
+    }
+
+    @Test func togglingASkipTagSavesEveryOneThatsOn() async throws {
+        let (harness, filters) = try await channelSheet { $0.answer("filters.set", with: "filters.set/skip_tags") }
+        await filters.load()
+
+        filters.draft.skipped.insert("upcoming")
+        #expect(filters.canSave)
+        #expect(await filters.save())
+
+        let sent = try #require(harness.engine.requests("filters.set").last)
+        #expect(sent["skip_tags"] as? [String] == ["short", "upcoming"])
+        #expect(filters.saved?.skipTags.allSatisfy(\.skipped) == true)
+    }
+
+    @Test func aSourceWithoutSkipTagsSendsNone() async throws {
+        let (harness, filters) = try await sheet()
+        await filters.load()
+        #expect(filters.skipTags.isEmpty)
+        filters.draft.bump = .major
+
+        #expect(await filters.save())
+        #expect(harness.engine.requests("filters.set").last?["skip_tags"] == nil)
+    }
+
     @Test func theEngineSaysWhetherItFilters() async throws {
         let (harness, _) = try await sheet()
         #expect(harness.model.sources.canFilter)

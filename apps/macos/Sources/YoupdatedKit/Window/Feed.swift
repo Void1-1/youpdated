@@ -101,10 +101,12 @@ public struct FeedLayout: Hashable, Sendable {
     public var update: AppUpdate?
     public var updateItem: InboxItem?
     public var sections: [FeedSection]
+    /// Not released yet, soonest first, above sections
+    public var upcoming: [UpcomingItem] = []
 
     /// Every card in reading order
     public var cards: [FeedCard] { sections.flatMap(\.cards) }
-    public var isEmpty: Bool { sections.isEmpty && update == nil }
+    public var isEmpty: Bool { sections.isEmpty && update == nil && upcoming.isEmpty }
 }
 
 public struct FeedStatus: Hashable, Sendable {
@@ -125,11 +127,18 @@ public enum Feed {
     /// Where cards go, and the headings for them.
     /// `pinned`: items read while the window was open keep their place until `settle`
     public static func build(
-        items: [InboxItem], options: ViewOptions = .standard, source: String? = nil, target: TargetKey? = nil,
-        text: String = "", pinned: Set<String> = [], update: AppUpdate? = nil, status: FeedStatus = FeedStatus(),
-        now: Date, calendar: Calendar = .current
+        items: [InboxItem], upcoming: [UpcomingItem] = [], options: ViewOptions = .standard, source: String? = nil,
+        target: TargetKey? = nil, text: String = "", pinned: Set<String> = [], update: AppUpdate? = nil,
+        status: FeedStatus = FeedStatus(), now: Date, calendar: Calendar = .current
     ) -> FeedLayout {
         var shown = items
+        var soon = upcoming
+        if let source { soon = soon.filter { $0.label == source } }
+        if let target {
+            soon = soon.filter { $0.targetKey == target }
+        } else if !options.showsLowPriority {
+            soon = soon.filter { $0.priority != .low }
+        }
         // `source` is a label, as Filter by Source lists them
         if let source { shown = shown.filter { $0.label == source } }
         if let target {
@@ -143,6 +152,7 @@ public enum Feed {
         let needle = text.trimmingCharacters(in: .whitespaces).lowercased()
         if !needle.isEmpty {
             shown = shown.filter { item in [item.display, item.target, item.label].contains { $0.lowercased().contains(needle) } }
+            soon = soon.filter { item in [item.display, item.target, item.label].contains { $0.lowercased().contains(needle) } }
         }
 
         var updateItem: InboxItem?
@@ -193,7 +203,29 @@ public enum Feed {
         let unread = unfiltered.filter { !$0.read }
         return FeedLayout(
             heading: heading(unread: unread, status: status, now: now, calendar: calendar),
-            update: pinnedUpdate, updateItem: updateItem, sections: sections)
+            update: pinnedUpdate, updateItem: updateItem, sections: sections, upcoming: soon)
+    }
+
+    /// When an upcoming item is due
+    public static func due(_ date: Date?, now: Date, calendar: Calendar = .current) -> String {
+        guard let date else { return String(localized: "Date not known") }
+        if date <= now { return String(localized: "Due any time now") }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+        switch days {
+        case ...0:
+            return String(localized: "Due later today")
+        case 1:
+            return String(localized: "Due tomorrow")
+        case 2...6:
+            return String(localized: "Due \(format(date, calendar: calendar, style: Date.FormatStyle(date: .omitted, time: .omitted).weekday(.wide)))")
+        default:
+            return String(localized: "Due \(day(date, now: now, calendar: calendar))")
+        }
+    }
+
+    /// The day and time it's due, for its tooltip
+    public static func dueExactly(_ date: Date, calendar: Calendar = .current) -> String {
+        format(date, calendar: calendar, style: Date.FormatStyle(date: .complete, time: .shortened))
     }
 
     public static func heading(unread: [InboxItem], status: FeedStatus, now: Date, calendar: Calendar = .current) -> FeedHeading {

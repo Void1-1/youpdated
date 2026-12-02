@@ -325,6 +325,21 @@ A source that can read anything of a shape, like `webpage` reading any URL, sets
 fallback: ClassVar[bool] = True
 ```
 
+A source whose items never have a version, like videos or news posts, sets `versioned` false so `check` warns when an entry gives it `versions:` or `installed:` rules, which would do nothing, and the apps hide those settings. `noun` is what one item is called, for lines like `12 new videos`; it's `update` when unset. A source whose items only sometimes have one, like `feed` reading it from a title, keeps `versioned` and leaves those items' `version` as `None`:
+
+```python
+versioned: ClassVar[bool] = False
+noun: ClassVar[str] = "video"
+```
+
+`skip_tags` lists tags of your items commonly skipped, and the apps' Filters show a toggle for each that writes the entry's `ignore:`. Only offer a tag every fetch path sets:
+
+```python
+skip_tags: ClassVar[tuple[str, ...]] = ("short", "upcoming")
+```
+
+An item that isn't released yet, like a scheduled stream or an announced release, is held back until it is, then reported once (see [Upcoming items](docs/configuration.md#upcoming-items)). Date it for when it goes out and the runner does the rest: anything dated in the future is upcoming. When the site says an item is upcoming but not when (YouTube's feed dates a stream when it was scheduled), add the `upcoming` tag, and the item is upcoming until a fetch lists it without the tag.
+
 A value that's plainly yours but names nothing to watch (a GitHub account's page for the git source) can be refused: raise `ConfigEntryError` from `claim()` with what to do instead. Unless another source claims the value, that message is the error, so a fallback doesn't take it:
 
 ```python

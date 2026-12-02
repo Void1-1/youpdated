@@ -26,7 +26,7 @@ public final class FeedModel {
     public var layout: FeedLayout {
         guard let app else { return Feed.build(items: [], now: Date()) }
         return Feed.build(
-            items: app.inbox.items, options: app.viewOptions, source: app.inbox.sourceFilter,
+            items: app.inbox.items, upcoming: app.inbox.upcoming, options: app.viewOptions, source: app.inbox.sourceFilter,
             target: targetFilter?.targetKey, text: filter, pinned: pinned, update: app.appUpdate,
             status: FeedStatus(lastCheck: app.lastCheck, checking: app.isChecking, progress: app.progress, pause: app.pause),
             now: app.currentDate, calendar: app.calendar)
@@ -148,6 +148,8 @@ public final class AddModel {
     /// The engine takes the version you have with the add, and the newest release has a version to compare it with
     public var takesInstalled: Bool {
         guard let preview, !preview.alreadyWatching, app?.sources.canSetInstalled == true else { return false }
+        // Videos and news posts have no versions
+        guard preview.versioned != false else { return false }
         guard let newest = preview.newest else { return true }
         return newest.version?.isEmpty == false
     }

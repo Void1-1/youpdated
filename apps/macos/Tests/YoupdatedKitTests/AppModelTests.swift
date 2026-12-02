@@ -9,9 +9,10 @@ import Testing
         await harness.model.launch()
         let model = harness.model
         #expect(model.engineState == .ready)
-        #expect(harness.engine.ops == ["hello", "status", "settings.get", "privacy.get", "notify.get", "problems.list", "inbox.list", "targets.list"])
+        #expect(harness.engine.ops == ["hello", "status", "settings.get", "privacy.get", "notify.get", "problems.list", "inbox.list", "upcoming.list", "targets.list"])
         #expect(model.engineVersion == "1.0.0")
         #expect(model.inbox.items.count == 6)
+        #expect(model.inbox.upcoming.map(\.display) == ["Some Channel", "NASA"])
         #expect(model.unread == 4)
         #expect(model.sources.targets.first?.starred == true)
         #expect(model.problems.count == 2)
@@ -108,7 +109,7 @@ import Testing
         #expect(harness.model.problems.map(\.kind) == [.source, .notify])
         #expect(harness.model.lastCheck == ContractCoding.parseTimestamp("2026-10-29T08:00:06Z"))
         #expect(!harness.model.isChecking)
-        #expect(Array(harness.engine.ops.suffix(4)) == ["status", "check", "inbox.list", "targets.list"])
+        #expect(Array(harness.engine.ops.suffix(5)) == ["status", "check", "inbox.list", "upcoming.list", "targets.list"])
     }
 
     @Test func historyHeldByTheCLIRetriesLater() async {

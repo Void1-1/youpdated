@@ -58,6 +58,13 @@
                     <Button x:Name="DownloadButton" Grid.Column="2" x:Uid="UpdateDownload" Style="{StaticResource AccentButtonStyle}" Click="OnDownload" />
                 </Grid>
 
+                <StackPanel x:Name="UpcomingPanel" Visibility="Collapsed" Margin="0,0,0,8">
+                    <TextBlock x:Name="UpcomingTitle" Margin="4,16,0,8" CharacterSpacing="60"
+                               Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel x:Name="UpcomingList" Spacing="2" />
+                </StackPanel>
+
                 <Grid>
                     <Grid x:Name="ShadowReceiver" Background="Transparent" IsHitTestVisible="False" />
                     <ItemsRepeater x:Name="Repeater"

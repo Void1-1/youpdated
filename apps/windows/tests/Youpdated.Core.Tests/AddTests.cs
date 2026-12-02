@@ -87,6 +87,7 @@ public class AddPreviewTests
 
         Assert.Contains("timed out", add.Preview!.FetchError);
         Assert.True(add.CanAdd);
+        Assert.False(add.TakesInstalled);
     }
 
     [Fact]

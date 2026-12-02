@@ -31,6 +31,14 @@ public sealed partial class InboxViewModel : ObservableObject
 
     public IReadOnlyList<InboxItem> Items => _items;
 
+    /// <summary>Not out yet, as of each target's last check: soonest first</summary>
+    public IReadOnlyList<UpcomingItem> Upcoming { get; private set; } = [];
+
+    /// <summary>The engine has <c>upcoming.list</c></summary>
+    public bool CanListUpcoming { get; private set; }
+
+    public void SetEngine(HelloReply hello) => CanListUpcoming = hello.Ops.Contains("upcoming.list");
+
     /// <summary>Sources with items, for ... → Filter by source</summary>
     [ObservableProperty]
     public partial IReadOnlyList<string> Sources { get; private set; } = [];
@@ -52,6 +60,17 @@ public sealed partial class InboxViewModel : ObservableObject
             var (items, unread) = await _engine.InboxListAllAsync(new InboxQuery(), cancellationToken: cancellationToken);
             _items = items;
             Error = null;
+            if (CanListUpcoming)
+            {
+                try
+                {
+                    Upcoming = (await _engine.UpcomingListAsync(cancellationToken)).Items;
+                }
+                catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
+                {
+                    Error = exc.Message;
+                }
+            }
             SetUnread(unread);
             Changed(refreshed: true);
         }
@@ -64,6 +83,9 @@ public sealed partial class InboxViewModel : ObservableObject
             IsLoading = false;
         }
     }
+
+    /// <summary>Opens an upcoming item's page</summary>
+    public void OpenUpcoming(UpcomingItem item) => _shell.OpenUrl(item.Url);
 
     public async Task OpenItemAsync(InboxItem item)
     {

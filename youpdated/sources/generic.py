@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any, ClassVar, Iterable
 from urllib.parse import urljoin, urlsplit
 
@@ -17,18 +16,21 @@ from ..icons import site_icon
 from ..http import Client, FetchError
 from ..models import Target, Update
 from ..registry import register
+from ..versions import TITLE_VERSION_RE
 from .base import ConfigEntryError, entry_fields, require
 from .feed import feed_title, is_feed_url, parse_document, parse_entries
 from .sparkle import is_appcast_url
 
 MAX_ITEMS = 20
-VERSION_RE = re.compile(r"\bv?(\d+\.\d+[\d.]*(?:-[A-Za-z0-9.]+)?)\b")
 
 
 @register
 class FeedSource:
     name: ClassVar[str] = "feed"
     summary: ClassVar[str] = "Any RSS or Atom feed, for apps without a dedicated source"
+    # Versioned: see _version_from_title
+    noun: ClassVar[str] = "post"
+    skip_tags: ClassVar[tuple[str, ...]] = ("upcoming",)
 
     def claim(self, value: str) -> str | None:
         """URL ending: `.xml`, `.rss`, `.atom`, `/feed`, but not a Sparkle appcast"""
@@ -95,5 +97,5 @@ class FeedSource:
 
 
 def _version_from_title(entry: Any) -> str | None:
-    match = VERSION_RE.search(entry.get("title") or "")
+    match = TITLE_VERSION_RE.search(entry.get("title") or "")
     return match.group(1) if match else None

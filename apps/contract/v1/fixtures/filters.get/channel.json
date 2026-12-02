@@ -1,0 +1,33 @@
+{
+  "description": "A YouTube channel: no version rules to edit, its Shorts are skipped, and upcoming videos are listed",
+  "request": {
+    "id": 43,
+    "op": "filters.get",
+    "source": "youtube",
+    "key": "UC123"
+  },
+  "events": [],
+  "reply": {
+    "id": 43,
+    "ok": true,
+    "match": [],
+    "skip_prereleases": false,
+    "skip_prereleases_inherited": false,
+    "skip_tags": [
+      {
+        "tag": "short",
+        "skipped": true,
+        "inherited": false
+      },
+      {
+        "tag": "upcoming",
+        "skipped": false,
+        "inherited": false
+      }
+    ],
+    "bump": "any",
+    "min": null,
+    "editable": true,
+    "reason": null
+  }
+}

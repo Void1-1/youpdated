@@ -8,6 +8,8 @@ namespace Youpdated.Core.ViewModels;
 public sealed partial class FiltersViewModel(EngineClient engine, Target target) : ObservableObject
 {
     private readonly HashSet<string> _ticked = [];
+    // The source's skip tags that are on
+    private readonly HashSet<string> _skipped = [];
     // Each preview's number
     private int _generation;
 
@@ -58,6 +60,24 @@ public sealed partial class FiltersViewModel(EngineClient engine, Target target)
 
     public bool IsTicked(string pattern) => _ticked.Contains(pattern);
 
+    public bool EditsVersions => target.Versioned;
+
+    public IReadOnlyList<FilterSkipTag> SkipTags => Saved?.SkipTags ?? [];
+
+    /// <summary>No version rules and no tags to skip</summary>
+    public bool HasNothing => !EditsVersions && SkipTags.Count == 0;
+
+    public bool IsSkipped(string tag) => _skipped.Contains(tag);
+
+    public void SetSkipped(string tag, bool on)
+    {
+        if (on ? _skipped.Add(tag) : _skipped.Remove(tag))
+        {
+            Problem = null;
+            OnPropertyChanged(nameof(SkipTags));
+        }
+    }
+
     public void SetTicked(string pattern, bool on)
     {
         if (on ? _ticked.Add(pattern) : _ticked.Remove(pattern))
@@ -82,7 +102,8 @@ public sealed partial class FiltersViewModel(EngineClient engine, Target target)
     // A version fits any pattern, so their order isn't a change
     public bool HasChanges => Saved is { } saved
         && (!Match.ToHashSet().SetEquals(saved.Match) || SkipPrereleases != saved.SkipPrereleases
-            || Bump != saved.Bump || Minimum != saved.Min);
+            || Bump != saved.Bump || Minimum != saved.Min
+            || !_skipped.SetEquals(SkipTags.Where(tag => tag.Skipped).Select(tag => tag.Tag)));
 
     public bool CanSave => !Loading && !Saving && IsEditable && HasChanges;
 
@@ -102,6 +123,8 @@ public sealed partial class FiltersViewModel(EngineClient engine, Target target)
             SkipPrereleases = saved.SkipPrereleases;
             Bump = saved.Bump;
             Min = saved.Min ?? "";
+            _skipped.Clear();
+            _skipped.UnionWith(SkipTags.Where(tag => tag.Skipped).Select(tag => tag.Tag));
             LoadError = null;
         }
         catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
@@ -119,6 +142,11 @@ public sealed partial class FiltersViewModel(EngineClient engine, Target target)
     /// <summary>What the draft would keep</summary>
     public async Task PreviewAsync(bool refresh = false)
     {
+        // Skipping tags changes no versions
+        if (!EditsVersions)
+        {
+            return;
+        }
         var generation = ++_generation;
         try
         {
@@ -162,7 +190,10 @@ public sealed partial class FiltersViewModel(EngineClient engine, Target target)
         Problem = null;
         try
         {
-            Saved = await engine.FiltersSetAsync(target.AsKey(), Match, SkipPrereleases, Bump, Minimum);
+            IReadOnlyList<string>? skipTags = SkipTags.Count == 0
+                ? null
+                : [.. SkipTags.Select(tag => tag.Tag).Where(_skipped.Contains)];
+            Saved = await engine.FiltersSetAsync(target.AsKey(), Match, SkipPrereleases, Bump, Minimum, skipTags);
         }
         catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
         {
@@ -182,4 +213,27 @@ public sealed partial class FiltersViewModel(EngineClient engine, Target target)
     partial void OnCustomChanged(string value) => Problem = null;
 
     partial void OnMinChanged(string value) => Problem = null;
+}
+
+public sealed record FilterText
+{
+    public string SkipShorts { get; init; } = "Skip Shorts";
+
+    public string HideUpcoming { get; init; } = "Hide upcoming items";
+
+    public string SkipLive { get; init; } = "Skip live streams";
+
+    /// <summary>"Skip “{0}”" for a tag without its own wording</summary>
+    public string SkipOther { get; init; } = "Skip “{0}”";
+
+    public System.Globalization.CultureInfo Culture { get; init; } = System.Globalization.CultureInfo.CurrentCulture;
+
+    /// <summary>A skip tag's toggle: "Skip Shorts"</summary>
+    public string SkipTag(string tag) => tag switch
+    {
+        "short" => SkipShorts,
+        "upcoming" => HideUpcoming,
+        "live" => SkipLive,
+        _ => string.Format(Culture, SkipOther, tag),
+    };
 }

@@ -24,7 +24,9 @@
           "published": "2026-10-29T06:00:00Z"
         },
         "installed": null,
-        "update_available": false
+        "update_available": false,
+        "versioned": true,
+        "noun": "update"
       },
       {
         "source": "git",
@@ -41,7 +43,9 @@
           "published": "2026-10-28T14:02:11Z"
         },
         "installed": "3.14.5",
-        "update_available": true
+        "update_available": true,
+        "versioned": true,
+        "noun": "update"
       },
       {
         "source": "steam",
@@ -58,7 +62,9 @@
           "published": "2026-10-28T19:30:00Z"
         },
         "installed": null,
-        "update_available": false
+        "update_available": false,
+        "versioned": false,
+        "noun": "post"
       },
       {
         "source": "npm",
@@ -75,7 +81,9 @@
           "published": "2026-10-27T21:15:40Z"
         },
         "installed": "19.3.0",
-        "update_available": false
+        "update_available": false,
+        "versioned": true,
+        "noun": "update"
       },
       {
         "source": "itch",
@@ -92,7 +100,9 @@
           "published": "2026-10-25T10:00:00Z"
         },
         "installed": null,
-        "update_available": false
+        "update_available": false,
+        "versioned": true,
+        "noun": "update"
       },
       {
         "source": "youtube",
@@ -105,7 +115,9 @@
         "unread": 0,
         "latest": null,
         "installed": null,
-        "update_available": false
+        "update_available": false,
+        "versioned": false,
+        "noun": "video"
       }
     ]
   }

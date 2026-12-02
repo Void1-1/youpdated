@@ -132,6 +132,8 @@ public struct FollowingRow: Identifiable, Hashable, Sendable {
     public var latest: String
     /// The installed version, when a later release is out: shown before `latest` with an arrow
     public var from: String? = nil
+    /// The latest item's title on one line, for sources without versions: under the name
+    public var latestTitle: String? = nil
 
     public var id: TargetKey { target.id }
     /// "3.14.5 --> 3.14.7", or `latest`
@@ -168,17 +170,21 @@ public enum Following {
             }
             var text = ""
             var from: String?
+            var title: String?
             if let latest {
                 if let version = latest.version, !version.isEmpty {
                     text = Feed.versionText(version)
                     if target.updateAvailable, let installed = target.installed {
                         from = Feed.versionText(installed)
                     }
-                } else if let published = latest.published {
-                    text = Feed.day(published, now: now, calendar: calendar)
+                } else {
+                    title = oneLine(latest.title)
+                    if let published = latest.published {
+                        text = Feed.day(published, now: now, calendar: calendar)
+                    }
                 }
             }
-            return FollowingRow(target: target, latest: text, from: from)
+            return FollowingRow(target: target, latest: text, from: from, latestTitle: title)
         }
         func matches(_ target: Target) -> Bool {
             needle.isEmpty || target.display.lowercased().contains(needle) || target.key.lowercased().contains(needle)
@@ -196,10 +202,19 @@ public enum Following {
         return FollowingLayout(own: own, groups: groups)
     }
 
+    public static func oneLine(_ text: String) -> String? {
+        let words = text.split(whereSeparator: \.isWhitespace)
+        return words.isEmpty ? nil : words.joined(separator: " ")
+    }
+
     /// Offer Installed Version... for `target`
     public static func takesInstalled(_ target: Target) -> Bool {
         guard !target.starred else { return false }
-        guard target.installed == nil, let latest = target.latest else { return true }
+        // One set anyway can still be changed or cleared
+        guard target.installed == nil else { return true }
+        // Videos and news posts have no versions to compare
+        guard target.versioned else { return false }
+        guard let latest = target.latest else { return true }
         return latest.version?.isEmpty == false
     }
 }

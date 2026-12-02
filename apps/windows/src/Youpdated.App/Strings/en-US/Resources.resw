@@ -200,6 +200,28 @@
   <data name="SectionEarlier" xml:space="preserve">
     <value>Earlier</value>
   </data>
+  <data name="SectionUpcoming" xml:space="preserve">
+    <value>Upcoming</value>
+  </data>
+  <data name="DueUnknown" xml:space="preserve">
+    <value>Date not known</value>
+  </data>
+  <data name="DueNow" xml:space="preserve">
+    <value>Due any time now</value>
+  </data>
+  <data name="DueLaterToday" xml:space="preserve">
+    <value>Due later today</value>
+  </data>
+  <data name="DueTomorrow" xml:space="preserve">
+    <value>Due tomorrow</value>
+  </data>
+  <data name="DueDay" xml:space="preserve">
+    <value>Due {0}</value>
+    <comment>{0} is a weekday or a date</comment>
+  </data>
+  <data name="UpcomingOpenTip" xml:space="preserve">
+    <value>Open its page</value>
+  </data>
   <data name="UpdateDownload.Content" xml:space="preserve">
     <value>Download</value>
   </data>
@@ -814,6 +836,25 @@
   </data>
   <data name="FiltersSkipInherited" xml:space="preserve">
     <value>The config skips them for this source</value>
+  </data>
+  <data name="FiltersSkipShorts" xml:space="preserve">
+    <value>Skip Shorts</value>
+  </data>
+  <data name="FiltersHideUpcoming" xml:space="preserve">
+    <value>Hide upcoming items</value>
+  </data>
+  <data name="FiltersHideUpcomingHelp" xml:space="preserve">
+    <value>Leaves unreleased updates out of Upcoming. They're still reported once released.</value>
+  </data>
+  <data name="FiltersSkipLive" xml:space="preserve">
+    <value>Skip live streams</value>
+  </data>
+  <data name="FiltersSkipTag" xml:space="preserve">
+    <value>Skip “{0}”</value>
+    <comment>{0} is a tag the source gives its items</comment>
+  </data>
+  <data name="FiltersNothing" xml:space="preserve">
+    <value>Nothing to filter for this source.</value>
   </data>
   <data name="FiltersReport" xml:space="preserve">
     <value>Report</value>

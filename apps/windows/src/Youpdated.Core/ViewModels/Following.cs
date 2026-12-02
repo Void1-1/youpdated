@@ -17,6 +17,8 @@ public sealed record FollowingRow(Target Target, string? AppVersion = null)
     /// <summary>When the latest post came out</summary>
     public DateTimeOffset? LatestDate => LatestVersion is null ? Target.Latest?.Published : null;
 
+    public string? LatestTitle => LatestVersion is null && Target.Latest is { } latest ? FollowingBuilder.OneLine(latest.Title) : null;
+
     /// <summary>The entry's <c>installed:</c> version, for display</summary>
     public string? Installed =>
         AppVersion is null && Target.Installed is { Length: > 0 } installed ? FeedText.DisplayVersion(installed) : null;
@@ -69,8 +71,16 @@ public static class FollowingBuilder
         return new FollowingLayout(starredRow, starred is null, groups);
     }
 
+    public static string? OneLine(string text)
+    {
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return words.Length == 0 ? null : string.Join(' ', words);
+    }
+
+    // One set anyway can still be changed or cleared. Videos and news posts have no versions to compare
     public static bool TakesInstalled(Target target) =>
-        !target.Starred && (target.Installed is not null || target.Latest is null || target.Latest.Version is { Length: > 0 });
+        !target.Starred && (target.Installed is not null
+            || (target.Versioned && (target.Latest is null || target.Latest.Version is { Length: > 0 })));
 
     /// <summary>The filter field: name, key, label</summary>
     public static bool Matches(Target target, string? filter, string browsers = "Browsers")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,7 @@ from . import config as _config
 from .config import Config, ConfigError
 from .errors import YoupdatedError
 from .http import Client, FetchError
-from .models import Update
+from .models import Update, is_upcoming
 from .registry import all_sources, canonical_name
 from .runner import _split_entry_rules, build_targets
 from .sources.base import ConfigEntryError
@@ -120,7 +121,7 @@ def newer(
                 client.tracked_urls(),
             ):
                 try:
-                    items = list(sources[target.source].fetch(target, client))
+                    items = target.versions.read(list(sources[target.source].fetch(target, client)))
                 except YoupdatedError:
                     raise
                 except Exception as exc:
@@ -141,9 +142,11 @@ def newer(
         )
 
     found: dict[tuple[str, str, str], Update] = {}
+    now = datetime.now(timezone.utc)
     for update in kept:
         numbers = release(update.version)
-        if numbers is None:
+        # An announced release isn't out yet
+        if numbers is None or is_upcoming(update, now):
             continue
         pep = _pep440(update.version)
         pre = "prerelease" in update.tags or _looks_prerelease(update.version, pep)

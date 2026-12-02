@@ -1,0 +1,411 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="http://www.youtube.com/feeds/videos.xml?playlist_id=UUSHLA_DiR1FfKNvjuUpBHmylQ"/>
+ <id>yt:playlist:UUSHLA_DiR1FfKNvjuUpBHmylQ</id>
+ <yt:playlistId>UUSHLA_DiR1FfKNvjuUpBHmylQ</yt:playlistId>
+ <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+ <title>Short videos</title>
+ <author>
+  <name>NASA</name>
+  <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+ </author>
+ <published>2020-09-01T10:07:36+00:00</published>
+ <entry>
+  <id>yt:video:k5Z7sFwFF7Q</id>
+  <yt:videoId>k5Z7sFwFF7Q</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>Become a NASA Astronaut!</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/k5Z7sFwFF7Q"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-11-07T18:29:19+00:00</published>
+  <updated>2026-11-28T21:22:41+00:00</updated>
+  <media:group>
+   <media:title>Become a NASA Astronaut!</media:title>
+   <media:content url="https://www.youtube.com/v/k5Z7sFwFF7Q?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/k5Z7sFwFF7Q/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Applications are now open to join NASA's astronaut corps. Join us as we expand the frontiers of discovery in low Earth orbit, on the Moon, and beyond. Apply by Dec. 3.
+
+Learn more: https://go.nasa.gov/3XbPprW</media:description>
+   <media:community>
+    <media:starRating count="3518" average="5.00" min="1" max="5"/>
+    <media:statistics views="77835"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:-62C9R_41Sc</id>
+  <yt:videoId>-62C9R_41Sc</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>From the Moon to the 50-Yard Line</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/-62C9R_41Sc"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-10-05T23:21:46+00:00</published>
+  <updated>2026-11-29T04:59:51+00:00</updated>
+  <media:group>
+   <media:title>From the Moon to the 50-Yard Line</media:title>
+   <media:content url="https://www.youtube.com/v/-62C9R_41Sc?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/-62C9R_41Sc/hqdefault.jpg" width="480" height="360"/>
+   <media:description>From the Moon to the 50-yard line.
+ 
+Six months ago, NASA astronaut Christina Koch flew Philadelphia Eagles Super Bowl confetti around the Moon on the Artemis II mission. Yesterday, in a full circle moment, she served as honorary captain at an Eagles game, bringing a little Moon Joy to the field.
+ 
+#ArtemisII #FlyEaglesFly #MoonJoy</media:description>
+   <media:community>
+    <media:starRating count="1230" average="5.00" min="1" max="5"/>
+    <media:statistics views="67664"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:myZ9kn9MIWQ</id>
+  <yt:videoId>myZ9kn9MIWQ</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>2026 Solar Eclipse @ 50,000 Feet</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/myZ9kn9MIWQ"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-08-14T16:46:54+00:00</published>
+  <updated>2026-11-30T02:13:54+00:00</updated>
+  <media:group>
+   <media:title>2026 Solar Eclipse @ 50,000 Feet</media:title>
+   <media:content url="https://www.youtube.com/v/myZ9kn9MIWQ?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/myZ9kn9MIWQ/hqdefault.jpg" width="480" height="360"/>
+   <media:description>These views, including footage from GoPro cameras, were captured by NASA's WB-57 aircraft during the 2026 total solar eclipse. Taking off from Iceland, our pilots studied the Sun's corona as they raced along the path of totality.
+
+Credit: NASA</media:description>
+   <media:community>
+    <media:starRating count="14600" average="5.00" min="1" max="5"/>
+    <media:statistics views="294057"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:QP5Fs3AYuWE</id>
+  <yt:videoId>QP5Fs3AYuWE</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>2026 Total Solar Eclipse Over Spain</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/QP5Fs3AYuWE"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-08-12T19:08:21+00:00</published>
+  <updated>2026-11-29T19:08:14+00:00</updated>
+  <media:group>
+   <media:title>2026 Total Solar Eclipse Over Spain</media:title>
+   <media:content url="https://www.youtube.com/v/QP5Fs3AYuWE?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/QP5Fs3AYuWE/hqdefault.jpg" width="480" height="360"/>
+   <media:description>On Aug. 12, 2026, a total solar eclipse passed over Greenland, Iceland, northern Russia, the Atlantic Ocean, Spain, and a small corner of Portugal.
+
+Watch the moment that our teams captured totality over Spain.
+
+Credit: NASA</media:description>
+   <media:community>
+    <media:starRating count="6196" average="5.00" min="1" max="5"/>
+    <media:statistics views="214561"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:VV_JW4iCni0</id>
+  <yt:videoId>VV_JW4iCni0</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>NASA Moon Base Update (Aug. 4, 2026)</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/VV_JW4iCni0"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-08-04T16:18:07+00:00</published>
+  <updated>2026-11-30T06:59:52+00:00</updated>
+  <media:group>
+   <media:title>NASA Moon Base Update (Aug. 4, 2026)</media:title>
+   <media:content url="https://www.youtube.com/v/VV_JW4iCni0?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i3.ytimg.com/vi/VV_JW4iCni0/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Lunar landers, assemble!
+
+In clean rooms across the country, commercial lunar landers are preparing for upcoming missions to the Moon.
+
+From coast to coast, we're taking you behind the scenes to see the spacecraft that will deliver NASA instruments and help pave the way for humanity's first Moon Base.
+
+Credit: NASA</media:description>
+   <media:community>
+    <media:starRating count="6436" average="5.00" min="1" max="5"/>
+    <media:statistics views="220706"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:fUrlyCjL8JA</id>
+  <yt:videoId>fUrlyCjL8JA</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>The Ultimate Away Game: World Cup Fever on the ISS 🌌🏆</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/fUrlyCjL8JA"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-06-20T14:00:24+00:00</published>
+  <updated>2026-11-19T09:50:13+00:00</updated>
+  <media:group>
+   <media:title>The Ultimate Away Game: World Cup Fever on the ISS 🌌🏆</media:title>
+   <media:content url="https://www.youtube.com/v/fUrlyCjL8JA?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i3.ytimg.com/vi/fUrlyCjL8JA/hqdefault.jpg" width="480" height="360"/>
+   <media:description>World Cup fever just hit low Earth orbit!
+
+Watch astronauts Jessica Meir, Sophie Adenot, Jack Hathaway and Christopher Williams take the beautiful game to the International Space Station in an epic microgravity match with the adidas FIFA World Cup Trionda Pro ball.
+
+In addition to having fun with the Trionda, they also conducted experiments to analyze the ball's internal mass, which improves our understanding of how internal mass, including embedded sensors, can influence stability and rotation in real-world playing conditions. Just one more way space station science makes life better for people on Earth!
+
+Credit: NASA
+Producer: Daniel Lauchu
+Music: Universal Production Music</media:description>
+   <media:community>
+    <media:starRating count="7891" average="5.00" min="1" max="5"/>
+    <media:statistics views="274327"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:1esKYOWFBPY</id>
+  <yt:videoId>1esKYOWFBPY</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>Get Unready With NASA's Artemis II Astronauts</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/1esKYOWFBPY"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-05-13T19:03:18+00:00</published>
+  <updated>2026-10-27T17:21:55+00:00</updated>
+  <media:group>
+   <media:title>Get Unready With NASA's Artemis II Astronauts</media:title>
+   <media:content url="https://www.youtube.com/v/1esKYOWFBPY?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/1esKYOWFBPY/hqdefault.jpg" width="480" height="360"/>
+   <media:description>When the Artemis II crew is “go” for slumber, a solid bedtime routine is essential. Their pre-sleep checklist helps ensure everything is set before lights out.
+
+This video was recorded on April 9, 2026, during the eighth flight day of Artemis II's mission around the Moon.
+
+Credit: NASA/Sonnet Apple</media:description>
+   <media:community>
+    <media:starRating count="10548" average="5.00" min="1" max="5"/>
+    <media:statistics views="349274"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:l6PAhdKxa2c</id>
+  <yt:videoId>l6PAhdKxa2c</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>Six Years of NASA's Mars Curiosity Rover</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/l6PAhdKxa2c"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-04-30T14:46:14+00:00</published>
+  <updated>2026-11-30T06:53:01+00:00</updated>
+  <media:group>
+   <media:title>Six Years of NASA's Mars Curiosity Rover</media:title>
+   <media:content url="https://www.youtube.com/v/l6PAhdKxa2c?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/l6PAhdKxa2c/hqdefault.jpg" width="480" height="360"/>
+   <media:description>This time-lapse video tracks images taken by NASA's Curiosity Mars Rover between 2020 and 2026. These photos were used by Curiosity's science team to select rocks to study as the rover rolled its way across the Red Planet.
+
+Learn more: https://go.nasa.gov/3QI7Npc</media:description>
+   <media:community>
+    <media:starRating count="7698" average="5.00" min="1" max="5"/>
+    <media:statistics views="259598"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:MT8tg5b3b8E</id>
+  <yt:videoId>MT8tg5b3b8E</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>Artemis II Watches Earth Set Behind the Moon</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/MT8tg5b3b8E"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-04-20T17:43:00+00:00</published>
+  <updated>2026-11-30T01:50:14+00:00</updated>
+  <media:group>
+   <media:title>Artemis II Watches Earth Set Behind the Moon</media:title>
+   <media:content url="https://www.youtube.com/v/MT8tg5b3b8E?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/MT8tg5b3b8E/hqdefault.jpg" width="480" height="360"/>
+   <media:description>&quot;Would you look at that, man!&quot;
+
+As Artemis II flew around the Moon on April 6, 2026, traveling further from Earth than any humans in history, mission commander Reid Wiseman captured this video of Earthset with his smartphone. 
+
+The sound you hear in the background is the shutter of mission specialist Christina Koch's camera as she captured photos of the moment. See more photos and videos from Artemis II: https://www.nasa.gov/artemis-ii-multimedia/
+
+Credit: NASA</media:description>
+   <media:community>
+    <media:starRating count="38035" average="5.00" min="1" max="5"/>
+    <media:statistics views="1149925"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:WhNzhnXO16c</id>
+  <yt:videoId>WhNzhnXO16c</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>Reflections from the Artemis II Crew</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/WhNzhnXO16c"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-04-16T21:54:39+00:00</published>
+  <updated>2026-11-24T23:09:06+00:00</updated>
+  <media:group>
+   <media:title>Reflections from the Artemis II Crew</media:title>
+   <media:content url="https://www.youtube.com/v/WhNzhnXO16c?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/WhNzhnXO16c/hqdefault.jpg" width="480" height="360"/>
+   <media:description>&quot;We've done this together. We took your hearts with us, and your hearts lifted our hearts.&quot; - Christina Koch⁣
+ ⁣
+In a news conference held earlier today at NASA's Johnson Space Center, the Artemis II astronauts reflected on their test flight around the Moon.⁣
+ ⁣
+Credit: NASA⁣
+ ⁣
+#NASA #Artemis #Astronauts #Reflection</media:description>
+   <media:community>
+    <media:starRating count="17180" average="5.00" min="1" max="5"/>
+    <media:statistics views="429341"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:yuT7iQC-yro</id>
+  <yt:videoId>yuT7iQC-yro</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>Astronaut Victor Glover on Our Shared Spaceship: Earth</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/yuT7iQC-yro"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-04-10T18:20:50+00:00</published>
+  <updated>2026-11-25T00:44:10+00:00</updated>
+  <media:group>
+   <media:title>Astronaut Victor Glover on Our Shared Spaceship: Earth</media:title>
+   <media:content url="https://www.youtube.com/v/yuT7iQC-yro?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/yuT7iQC-yro/hqdefault.jpg" width="480" height="360"/>
+   <media:description>“You are special, in all of this emptiness. This is a whole bunch of nothing, this thing we call the universe. You have this oasis, this beautiful place that we get to exist together.”
+ 
+In this video clip, Artemis II pilot Victor Glover reflects on our shared spaceship: Earth.</media:description>
+   <media:community>
+    <media:starRating count="16377" average="5.00" min="1" max="5"/>
+    <media:statistics views="533916"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:fFvboj0GvuI</id>
+  <yt:videoId>fFvboj0GvuI</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>The Artemis II Crew is Coming Home</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/fFvboj0GvuI"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-04-10T16:48:17+00:00</published>
+  <updated>2026-10-05T09:24:05+00:00</updated>
+  <media:group>
+   <media:title>The Artemis II Crew is Coming Home</media:title>
+   <media:content url="https://www.youtube.com/v/fFvboj0GvuI?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i3.ytimg.com/vi/fFvboj0GvuI/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Homeward bound 🌎
+ 
+Artemis II astronauts have flown around the Moon traveling 252,756 miles from Earth—farther than any other humans. They observed the lunar surface like never before, capturing  iconic views.
+ 
+Now, they’re coming home. The crew will splash down in the Pacific Ocean on Friday, April 10, around 8:07 p.m. EDT (0007 UTC April 11). Help us welcome them home: https://www.nasa.gov/ways-to-watch/</media:description>
+   <media:community>
+    <media:starRating count="28324" average="5.00" min="1" max="5"/>
+    <media:statistics views="765766"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:vQuZQh2bbk0</id>
+  <yt:videoId>vQuZQh2bbk0</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>Artemis Daily Wrap: Flight Day 8</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/vQuZQh2bbk0"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-04-09T07:43:28+00:00</published>
+  <updated>2026-10-01T09:17:43+00:00</updated>
+  <media:group>
+   <media:title>Artemis Daily Wrap: Flight Day 8</media:title>
+   <media:content url="https://www.youtube.com/v/vQuZQh2bbk0?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i3.ytimg.com/vi/vQuZQh2bbk0/hqdefault.jpg" width="480" height="360"/>
+   <media:description>There's a lot to process on Day 8 of the @NASAArtemis II mission. With Earth in view from Orion's windows, the astronauts are packing up and reflecting on their lunar journey.</media:description>
+   <media:community>
+    <media:starRating count="18010" average="5.00" min="1" max="5"/>
+    <media:statistics views="652561"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:zlYXVnaxtYM</id>
+  <yt:videoId>zlYXVnaxtYM</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>Artemis Daily Wrap: Flight Day 7</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/zlYXVnaxtYM"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-04-08T07:23:01+00:00</published>
+  <updated>2026-11-24T22:51:50+00:00</updated>
+  <media:group>
+   <media:title>Artemis Daily Wrap: Flight Day 7</media:title>
+   <media:content url="https://www.youtube.com/v/zlYXVnaxtYM?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i3.ytimg.com/vi/zlYXVnaxtYM/hqdefault.jpg" width="480" height="360"/>
+   <media:description>“You can see the surface of the Moon…we just went sci-fi.”
+On flight day seven, images from our @NASAArtemis II crew amazed, turning science fiction to science reality. From the lunar far side to a solar eclipse from the Moon, the views are EVERYTHING.
+No pressure to pick a favorite.</media:description>
+   <media:community>
+    <media:starRating count="40136" average="5.00" min="1" max="5"/>
+    <media:statistics views="1013152"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:peiLFmQZ1Ho</id>
+  <yt:videoId>peiLFmQZ1Ho</yt:videoId>
+  <yt:channelId>UCLA_DiR1FfKNvjuUpBHmylQ</yt:channelId>
+  <title>Artemis Daily Wrap: Flight Day 5</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/peiLFmQZ1Ho"/>
+  <author>
+   <name>NASA</name>
+   <uri>https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ</uri>
+  </author>
+  <published>2026-04-06T05:40:16+00:00</published>
+  <updated>2026-10-18T01:45:36+00:00</updated>
+  <media:group>
+   <media:title>Artemis Daily Wrap: Flight Day 5</media:title>
+   <media:content url="https://www.youtube.com/v/peiLFmQZ1Ho?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/peiLFmQZ1Ho/hqdefault.jpg" width="480" height="360"/>
+   <media:description>“On the Moon is a photo of my family. I pray it reminds you that we and America and all of the world are cheering you on.”
+Apollo 16 astronaut Charlie Duke recorded a special message for the Artemis II crew. Fitting that they hear encouraging words from the moonwalker as they close in on their lunar destination.</media:description>
+   <media:community>
+    <media:starRating count="32002" average="5.00" min="1" max="5"/>
+    <media:statistics views="959787"/>
+   </media:community>
+  </media:group>
+ </entry>
+</feed>

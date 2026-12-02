@@ -15,6 +15,7 @@
     ],
     "skip_prereleases": false,
     "skip_prereleases_inherited": false,
+    "skip_tags": [],
     "bump": "any",
     "min": null,
     "editable": false,

@@ -28,6 +28,7 @@ public class AppViewModelTests
         Assert.Equal(1, test.UrlScheme.Registered);
         Assert.Equal(4, app.Unread);
         Assert.Equal([FeedSectionKind.Today, FeedSectionKind.Earlier], app.Feed.Sections.Select(s => s.Key.Kind));
+        Assert.Equal(["Some Channel", "NASA"], app.Feed.Upcoming.Select(item => item.Display));
         Assert.Equal(WindowState.Feed, app.WindowState);
         Assert.Equal(6, app.Sources.Targets.Count);
         Assert.True(app.Sources.Targets[0].Starred);
@@ -39,6 +40,24 @@ public class AppViewModelTests
         Assert.Equal(new DateTimeOffset(2026, 10, 29, 14, 0, 6, TimeSpan.Zero), app.Scheduler.NextCheck);
         Assert.True(test.Startup.IsEnabled);
         Assert.True(test.LocalState.State.SetUp);
+    }
+
+    [Fact]
+    public async Task TheInboxLoadsEvenWhenUpcomingFails()
+    {
+        await using var test = new TestApp();
+        await test.StartAsync();
+        var app = test.App;
+        Assert.Equal(2, app.Inbox.Upcoming.Count);
+        test.Engine
+            .Then("inbox.list", _ => FakeEngine.Reply(FixtureReply("inbox.list/ok", reply => reply["items"] = new JsonArray())))
+            .Then("upcoming.list", _ => FakeEngine.Error("internal", "boom"));
+
+        await app.Inbox.RefreshAsync(Token);
+
+        Assert.Empty(app.Inbox.Items);
+        Assert.Equal(2, app.Inbox.Upcoming.Count);
+        Assert.Equal("boom", app.Inbox.Error);
     }
 
     [Fact]

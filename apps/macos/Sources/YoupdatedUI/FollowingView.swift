@@ -66,6 +66,7 @@ struct FollowingView: View {
                         Task { await model.inbox.setPriority(new, for: row.id) }
                     }
                 }
+                // Videos and news posts get only their source's skip tags
                 if model.sources.canFilter {
                     Button(String(localized: "Filters…")) { window.filtering = row.target }
                 }
@@ -110,8 +111,18 @@ struct FollowingRowView: View {
         HStack(spacing: 10) {
             IconView(source: row.target.source, key: row.target.key, name: row.target.display,
                         size: 28, starred: row.target.starred)
-            Text(row.target.starred ? String(localized: "Youpdated") : row.target.display)
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.target.starred ? String(localized: "Youpdated") : row.target.display)
+                    .lineLimit(1)
+                if let title = row.latestTitle {
+                    Text(title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(title)
+                }
+            }
             Spacer(minLength: 8)
             version
                 .monospacedDigit()

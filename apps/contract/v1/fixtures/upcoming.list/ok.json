@@ -1,0 +1,52 @@
+{
+  "description": "Items not out yet: a premiere with its date, then a stream from a channel's feed, which doesn't say when",
+  "request": {
+    "id": 41,
+    "op": "upcoming.list"
+  },
+  "events": [],
+  "reply": {
+    "id": 41,
+    "ok": true,
+    "items": [
+      {
+        "id": "u_5d0c7a19e2b84f63",
+        "source": "youtube",
+        "target": "UC123",
+        "display": "Some Channel",
+        "title": "Season 2 premiere",
+        "url": "https://www.youtube.com/watch?v=aBcDeFgHiJk",
+        "version": null,
+        "published": "2026-12-03T18:00:00Z",
+        "due": "2026-12-03T18:00:00Z",
+        "tags": [
+          "video",
+          "upcoming"
+        ],
+        "body": null,
+        "found_at": "2026-11-30T09:00:04Z",
+        "priority": "normal",
+        "starred": false
+      },
+      {
+        "id": "u_a41e9b07c3d25f88",
+        "source": "youtube",
+        "target": "UCLA_DiR1FfKNvjuUpBHmylQ",
+        "display": "NASA",
+        "title": "NASA’s Northrop Grumman Commercial Resupply Services 25 Rendezvous and Capture",
+        "url": "https://www.youtube.com/watch?v=OcSLIfTf4uY",
+        "version": null,
+        "published": "2026-11-20T20:42:02Z",
+        "due": null,
+        "tags": [
+          "video",
+          "upcoming"
+        ],
+        "body": null,
+        "found_at": "2026-11-30T09:00:04Z",
+        "priority": "high",
+        "starred": false
+      }
+    ]
+  }
+}
