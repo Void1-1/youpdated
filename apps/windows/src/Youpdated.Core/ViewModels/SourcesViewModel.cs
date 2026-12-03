@@ -195,7 +195,8 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
 
     /// <summary>The engine takes the version you have with the add, and the newest release has a version to compare it with</summary>
     public bool TakesInstalled =>
-        CanSetInstalled && CanAdd && Preview is { } preview
+        // Videos and news posts have no versions, fetched or not
+        CanSetInstalled && CanAdd && Preview is { Versioned: true } preview
         && (preview.Newest is null || preview.Newest.Version is { Length: > 0 });
 
     /// <summary>Already watching: "Show in Following"</summary>

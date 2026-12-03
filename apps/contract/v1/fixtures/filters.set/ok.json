@@ -17,6 +17,7 @@
     "match": [],
     "skip_prereleases": true,
     "skip_prereleases_inherited": false,
+    "skip_tags": [],
     "bump": "minor",
     "min": "5",
     "editable": true,

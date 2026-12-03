@@ -24,6 +24,10 @@ UPDATE_EVENTS = "12,13,14"
 class SteamSource:
     name: ClassVar[str] = "steam"
     summary: ClassVar[str] = "Patch notes and news for Steam games"
+    versioned: ClassVar[bool] = False
+    noun: ClassVar[str] = "post"
+    # Events and release dates are dated ahead
+    skip_tags: ClassVar[tuple[str, ...]] = ("upcoming",)
     caches: ClassVar[tuple[str, ...]] = (NAME_CACHE,)
 
     def claim(self, value: str) -> str | None:

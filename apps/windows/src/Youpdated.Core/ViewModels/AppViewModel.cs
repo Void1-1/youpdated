@@ -581,6 +581,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         EngineFailure = null;
         Settings.SetEngine(hello);
         Sources.SetEngine(hello);
+        Inbox.SetEngine(hello);
         await SyncAsync();
     }
 

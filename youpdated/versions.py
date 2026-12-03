@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, Any, Iterable
@@ -47,6 +47,41 @@ def release(version: str | None) -> Release | None:
     while len(numbers) > 1 and numbers[-1] == 0:
         numbers.pop()
     return tuple(numbers)
+
+
+# `versions: {from: title}`
+TITLE_VERSION_RE = re.compile(r"\bv?(\d+\.\d+[\d.]*(?:-[A-Za-z0-9.]+)?)\b")
+_TITLE_NUMBER_RE = re.compile(
+    r"(?i)\b(?:v|version|update|patch|build|release|hotfix)\s*#?\s*(\d+)\b"
+)
+# The `from:` that reads titles with the patterns above, not as a pattern of its own
+FROM_TITLE = "title"
+_YEAR_RE = re.compile(r"(?:19|20)\d\d")
+
+
+def _dated(version: str) -> bool:
+    """If ``version`` has a year in it"""
+    return any(_YEAR_RE.fullmatch(part) for part in re.split(r"[.-]", version))
+
+
+def version_in_title(title: str | None, pattern: str = FROM_TITLE) -> str | None:
+    """The version ``title`` names, by `versions: {from:}`: ``title``, or a regex whose first group that matched is the version"""
+    if not title:
+        return None
+    if pattern == FROM_TITLE:
+        # The first that isn't a date
+        for found in (*TITLE_VERSION_RE.finditer(title), *_TITLE_NUMBER_RE.finditer(title)):
+            if not _dated(found.group(1)):
+                return found.group(1)
+        return None
+    found = re.search(pattern, title)
+    if found is None:
+        return None
+    if not found.re.groups:
+        version: str | None = found.group()
+    else:
+        version = next((group for group in found.groups() if group is not None), None)
+    return (version or "").strip() or None
 
 
 def format_release(numbers: Release) -> str:
@@ -197,6 +232,8 @@ class VersionRules:
     match: tuple[str, ...] = ()
     # An entry's `installed:` version: only later ones are reported
     installed: str | None = None
+    # `from:`: where items without a version get one, see :func:`version_in_title`
+    read_from: str | None = None
 
     @classmethod
     def from_parts(cls, parts: dict[str, Any]) -> VersionRules:
@@ -206,7 +243,21 @@ class VersionRules:
             bump=None if bump == ANY_BUMP else bump,
             min=parts.get("min"),
             match=tuple(parts.get("match") or ()),
+            read_from=parts.get("from"),
         )
+
+    def read(self, updates: list[Update]) -> list[Update]:
+        """``updates``, those without a version given the one their title names by `from:`"""
+        if self.read_from is None:
+            return updates
+        read = []
+        for update in updates:
+            if update.version is None:
+                version = version_in_title(update.title, self.read_from)
+                if version is not None:
+                    update = replace(update, version=version)
+            read.append(update)
+        return read
 
     def matches(self, version: str | None) -> bool:
         """If ``version`` is a `match:`"""

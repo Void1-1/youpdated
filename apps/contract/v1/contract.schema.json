@@ -126,7 +126,7 @@
     },
     "Target": {
       "type": "object",
-      "required": ["source", "key", "display", "priority", "starred", "last_checked", "last_error", "unread", "latest", "installed", "update_available"],
+      "required": ["source", "key", "display", "priority", "starred", "last_checked", "last_error", "unread", "latest", "installed", "update_available", "versioned", "noun"],
       "additionalProperties": false,
       "properties": {
         "source": { "type": "string" },
@@ -141,8 +141,10 @@
           "description": "The newest item the engine has seen for the target, null before first fetch.",
           "oneOf": [{ "$ref": "#/$defs/Latest" }, { "type": "null" }]
         },
-        "installed": { "type": ["string", "null"], "description": "The entry's `installed:` version, as written" },
-        "update_available": { "type": "boolean", "description": "A release later than `installed` has been seen. False with no `installed`" }
+        "installed": { "type": ["string", "null"], "description": "The entry's `installed:` version" },
+        "update_available": { "type": "boolean", "description": "A release later than `installed` has been seen. False with no `installed`" },
+        "versioned": { "type": "boolean", "description": "Its items can have versions: its source gives them, or `versions: {from:}` reads them from titles" },
+        "noun": { "type": "string", "minLength": 1, "description": "What one of its items is called: `video`, `post`, `update`" }
       }
     },
     "Latest": {
@@ -179,6 +181,37 @@
         "priority": { "$ref": "#/$defs/Priority", "description": "The target's current priority" },
         "starred": { "type": "boolean" },
         "snoozed_until": { "oneOf": [{ "$ref": "#/$defs/Timestamp" }, { "type": "null" }] }
+      }
+    },
+    "UpcomingItem": {
+      "type": "object",
+      "description": "An item not released yet. It's never in the inbox until it's released, when a check reports it as new.",
+      "required": [
+        "id", "source", "target", "display", "title", "url", "version", "published", "due", "tags",
+        "body", "found_at", "priority", "starred"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "Opaque and stable, not the id its inbox item will have" },
+        "source": { "type": "string" },
+        "target": { "type": "string", "description": "The target's key" },
+        "display": { "type": "string", "description": "The target's display name" },
+        "title": { "type": "string" },
+        "url": { "type": "string" },
+        "version": { "type": ["string", "null"] },
+        "published": {
+          "oneOf": [{ "$ref": "#/$defs/Timestamp" }, { "type": "null" }],
+          "description": "The source's date"
+        },
+        "due": {
+          "oneOf": [{ "$ref": "#/$defs/Timestamp" }, { "type": "null" }],
+          "description": "When it releases, if known"
+        },
+        "tags": { "type": "array", "items": { "type": "string" }, "description": "Always has `upcoming`" },
+        "body": { "type": ["string", "null"], "description": "Trimmed" },
+        "found_at": { "$ref": "#/$defs/Timestamp" },
+        "priority": { "$ref": "#/$defs/Priority", "description": "The target's current priority" },
+        "starred": { "type": "boolean" }
       }
     },
     "PreviewItem": {
@@ -511,6 +544,20 @@
       }
     },
 
+    "upcoming.list.request": { "type": "object", "additionalProperties": false },
+    "upcoming.list.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/UpcomingItem" },
+          "description": "Every one: soonest due first, then undated, newest found first"
+        }
+      }
+    },
+
     "targets.list.request": { "type": "object", "additionalProperties": false },
     "targets.list.reply": {
       "type": "object",
@@ -531,7 +578,7 @@
     "targets.preview.reply": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["source", "entry", "key", "display", "already_watching", "newest", "fetch_error"],
+      "required": ["source", "entry", "key", "display", "already_watching", "newest", "fetch_error", "versioned"],
       "properties": {
         "source": { "type": "string" },
         "entry": { "type": "string", "description": "What `targets.add` should be given" },
@@ -539,7 +586,8 @@
         "display": { "type": "string" },
         "already_watching": { "type": "boolean" },
         "newest": { "oneOf": [{ "$ref": "#/$defs/PreviewItem" }, { "type": "null" }] },
-        "fetch_error": { "type": ["string", "null"], "description": "Why the fetch failed" }
+        "fetch_error": { "type": ["string", "null"], "description": "Why the fetch failed" },
+        "versioned": { "type": "boolean", "description": "Its items can have versions, as on `targets.list`. False: offer no installed version" }
       }
     },
 
@@ -842,7 +890,7 @@
       "description": "The rules a config entry runs under: its own, over its source",
       "type": "object",
       "additionalProperties": false,
-      "required": ["match", "skip_prereleases", "skip_prereleases_inherited", "bump", "min", "editable", "reason"],
+      "required": ["match", "skip_prereleases", "skip_prereleases_inherited", "skip_tags", "bump", "min", "editable", "reason"],
       "properties": {
         "match": {
           "type": "array",
@@ -854,10 +902,26 @@
           "type": "boolean",
           "description": "The config skips them for every entry of the source"
         },
+        "skip_tags": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SkipTag" },
+          "description": "Tags of its items the source offers to skip, in the order displayed"
+        },
         "bump": { "$ref": "#/$defs/Bump" },
         "min": { "type": ["string", "null"], "description": "Nothing below this version" },
         "editable": { "type": "boolean" },
         "reason": { "type": ["string", "null"], "description": "Why `filters.set` would refuse" }
+      }
+    },
+    "SkipTag": {
+      "description": "A tag the app offers as a toggle: skipped means the entry's `ignore:` has it",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tag", "skipped", "inherited"],
+      "properties": {
+        "tag": { "type": "string", "minLength": 1, "description": "`short`, `upcoming`, ..." },
+        "skipped": { "type": "boolean" },
+        "inherited": { "type": "boolean", "description": "The config skips it for every entry of the source" }
       }
     },
     "filters.get.request": {
@@ -881,6 +945,11 @@
         "key": { "type": "string" },
         "match": { "type": "array", "items": { "type": "string" } },
         "skip_prereleases": { "type": "boolean" },
+        "skip_tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Which of `filters.get`'s `skip_tags` to skip"
+        },
         "bump": { "$ref": "#/$defs/Bump" },
         "min": { "type": ["string", "null"], "default": null }
       }

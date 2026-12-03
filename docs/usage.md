@@ -91,7 +91,7 @@ Every command that reads the config takes `-c NAME` for a [named config](configu
 
 A check records what it found only once its report is out, so if the report or the `--rss` file can't be written, the same updates are reported again next time. `--since` narrows the report: a new item older than the window is left unrecorded, and a check without `--since` still reports. `--test` sends nothing, and lists the config's problems, such as an entry no source can read, in the `problems` panel, which counts for `--fail-on-error`. One run at a time uses a history file; another waits up to a minute for it, then exits `1`.
 
-`list` shows all watched targets, grouped by source and with some check info (latest version, stale-ness). Nothing is fetched externally, and it doesn't wait for a running check to finish. An item without a version shows it's title. A target with a `versions: {bump: ...}` rule shows the highest release. A target with an [installed version](configuration.md#installed-versions) shows `5.1.4 → 5.2.0` when a later release is out. `--json` gives `installed` and `update_available`. A target is flagged `⚠ failing` when its last check failed and it hasn't fetched cleanly for 12 hours. A skipped target is never flagged.
+`list` shows all watched targets by source and with some check info (latest version, stale-ness). Nothing is fetched externally, and it doesn't wait for a running check to finish. An item without a version shows it's title. A target with a `versions: {bump: ...}` rule shows the highest release. A target with an [installed version](configuration.md#installed-versions) shows `5.1.4 → 5.2.0` when a later release is out. `--json` gives `installed` and `update_available`, and `versioned` and `noun` (`false` and `video` for a YouTube channel, unless it reads versions with `versions: {from:}`). A target is flagged `⚠ failing` when its last check failed and it hasn't fetched cleanly for 12 hours. A skipped target is never flagged.
 
 `installed` sets an entry's [installed version](configuration.md#installed-versions): the version you have, so only later releases are reported. The entry is named the way `add` takes it, with the version last: `youpdated installed git neovim/neovim v0.11.2`. `--clear` takes it out, and `--test` shows the change. It says when an earlier check already saw a later release. `add --installed VERSION` sets it for the one entry it adds, or for one already watched. With an installed version, a new entry's first check reports the releases after it instead of recording them silently.
 
@@ -151,6 +151,8 @@ Scanning is local: it reads files and the registry, and runs `brew`, `flatpak`, 
 ```sh
 youpdated check --json | jq '.updates[] | select(.target | startswith("github.com/")) | .title'
 ```
+
+Items that aren't released yet (see [Upcoming items](configuration.md#upcoming-items)) are never in `updates`. With `settings.notify_upcoming`, the ones found for the first time are in `upcoming`, and counted in `counts.upcoming`; without it, both are empty.
 
 Exit codes: `0` success, `1` config, encryption, history file, or proxy error, `2` with `--fail-on-error` when a source or notification failed, `130` on interrupt. `uninstall` exits `1` when it leaves a file in place. The JSON has a `warnings` list for config that does nothing, such as an `ignore:` or `versions:` key on a nonexisting source.
 

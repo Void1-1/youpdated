@@ -14,6 +14,66 @@ public class FiltersTests
         return (test, test.App.Sources.FiltersFor(target));
     }
 
+    private static async Task<(TestApp Test, FiltersViewModel Filters)> OpenChannelAsync(FakeEngine engine)
+    {
+        engine.Next("filters.get", "channel");
+        var test = new TestApp(engine);
+        await test.StartAsync();
+        var target = test.App.Sources.Targets.First(t => t.Source == "youtube");
+        return (test, test.App.Sources.FiltersFor(target));
+    }
+
+    [Fact]
+    public async Task AChannelHasOnlyItsSkipTags()
+    {
+        var engine = new FakeEngine();
+        var (test, filters) = await OpenChannelAsync(engine);
+        await using var _ = test;
+
+        await filters.LoadAsync();
+
+        Assert.False(filters.EditsVersions);
+        Assert.False(filters.HasNothing);
+        Assert.Equal(["short", "upcoming"], filters.SkipTags.Select(tag => tag.Tag));
+        Assert.True(filters.IsSkipped("short"));
+        Assert.False(filters.IsSkipped("upcoming"));
+        Assert.False(filters.HasChanges);
+        Assert.Empty(engine.RequestsFor("filters.preview"));
+    }
+
+    [Fact]
+    public async Task TogglingASkipTagSavesEveryOneThatsOn()
+    {
+        var engine = new FakeEngine();
+        var (test, filters) = await OpenChannelAsync(engine);
+        await using var _ = test;
+        await filters.LoadAsync();
+        engine.Next("filters.set", "skip_tags");
+
+        filters.SetSkipped("upcoming", true);
+        Assert.True(filters.CanSave);
+        Assert.True(await filters.SaveAsync());
+
+        var sent = engine.RequestsFor("filters.set").Last();
+        Assert.Equal(["short", "upcoming"], sent["skip_tags"]!.AsArray().Select(tag => tag!.GetValue<string>()));
+        Assert.All(filters.SkipTags, tag => Assert.True(tag.Skipped));
+    }
+
+    [Fact]
+    public async Task ASourceWithoutSkipTagsSendsNone()
+    {
+        var engine = new FakeEngine();
+        var (test, filters) = await OpenAsync(engine);
+        await using var _ = test;
+        await filters.LoadAsync();
+        Assert.Empty(filters.SkipTags);
+
+        filters.Bump = Bump.Major;
+        Assert.True(await filters.SaveAsync());
+
+        Assert.Null(engine.RequestsFor("filters.set").Last()["skip_tags"]);
+    }
+
     [Fact]
     public async Task TheEngineSaysWhetherItFilters()
     {

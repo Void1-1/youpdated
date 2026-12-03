@@ -33,6 +33,10 @@ Webhooks get one request per run listing updates. Discord and Slack get a few re
 | `ntfy` | `ntfy.sh/<topic>`; set `format: ntfy` for a self-hosted server | one push; a single update opens its link when tapped |
 | `json` | anything else | `{"generated", "count", "updates": [...]}`, each update as in `--json` plus its `label` and `installed` |
 
+Many new items from one entry with no versions, like 12 new videos from one channel, are one line in Discord, Slack, and ntfy: `12 new videos, newest: ...`, linking the newest. The headline still counts each of them, and `json` webhooks and commands get every item. See [Sources without versions](configuration.md#sources-without-versions).
+
+With [`notify_upcoming: true`](configuration.md#upcoming-items) under `settings:`, a scheduled stream or a post dated in the future is also sent when it's first found, `Upcoming: ...` in Discord, Slack, and ntfy and tagged `upcoming` for `json` webhooks and commands. It's sent again once it's released, as a normal update. While the app holds a digest, an endpoint waiting for it gets them like updates: high priority ones at once, the rest in the digest, unless one is released first, when the digest has the release instead.
+
 An update for an entry with an [`installed:`](configuration.md#installed-versions) version says so: `express 5.2.0 (installed 5.1.4)` in Discord, Slack, and ntfy, and `"installed": "5.1.4"` in `json` (`null` for an entry without one). `show_installed: false` on a webhook leaves it out, and the `installed` field with it.
 
 ## Commands

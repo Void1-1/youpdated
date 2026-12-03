@@ -7,13 +7,21 @@ using Youpdated.Core.ViewModels;
 
 namespace Youpdated.App;
 
-/// <summary>Which of a followed item's versions are reported: <c>filters.get</c>, <c>.preview</c>, and <c>.set</c></summary>
+/// <summary>Which of a followed item's versions and kinds of item are reported: <c>filters.get</c>, <c>.preview</c>, and <c>.set</c></summary>
 internal static class FiltersDialog
 {
     private static readonly (Bump Value, string Key)[] Bumps =
     [
         (Bump.Any, "BumpAny"), (Bump.Patch, "BumpPatch"), (Bump.Minor, "BumpMinor"), (Bump.Major, "BumpMajor"),
     ];
+
+    private static readonly FilterText Wording = new()
+    {
+        SkipShorts = Text.Get("FiltersSkipShorts"),
+        HideUpcoming = Text.Get("FiltersHideUpcoming"),
+        SkipLive = Text.Get("FiltersSkipLive"),
+        SkipOther = Text.Get("FiltersSkipTag"),
+    };
 
     public static async Task ShowAsync(XamlRoot root, FiltersViewModel filters)
     {
@@ -39,6 +47,9 @@ internal static class FiltersDialog
         }
         var min = new TextBox { Header = Text.Get("FiltersMin"), PlaceholderText = Text.Get("FiltersMinAny") };
         var form = new StackPanel { Spacing = 12, Children = { show, only, skip, bump, min } };
+        // The source's skip tags, one check box each
+        var tags = new StackPanel { Spacing = 2 };
+        var nothing = new TextBlock { Text = Text.Get("FiltersNothing"), TextWrapping = TextWrapping.Wrap };
         var fits = new TextBlock { TextWrapping = TextWrapping.Wrap };
         Themed.Brush(fits, "TextFillColorSecondaryBrush", (text, brush) => text.Foreground = brush);
         var again = new HyperlinkButton { Content = Text.Get("FiltersListAgain"), Padding = new Thickness(0) };
@@ -55,7 +66,7 @@ internal static class FiltersDialog
                 {
                     Spacing = 12,
                     Width = 400,
-                    Children = { busy, notice, form, fits, again, problem },
+                    Children = { busy, notice, form, tags, nothing, fits, again, problem },
                 },
             },
             PrimaryButtonText = Text.Get("FiltersSave"),
@@ -65,6 +76,7 @@ internal static class FiltersDialog
         };
 
         var offered = "";
+        var tagsShown = "";
 
         void Sync()
         {
@@ -74,7 +86,35 @@ internal static class FiltersDialog
             notice.Message = filters.LoadError ?? filters.Saved?.Reason ?? "";
             notice.Severity = filters.LoadError is null ? InfoBarSeverity.Informational : InfoBarSeverity.Error;
             notice.IsOpen = notice.Message.Length > 0;
-            form.Visibility = Bind.Show(ready);
+            form.Visibility = Bind.Show(ready && filters.EditsVersions);
+            tags.Visibility = Bind.Show(ready && filters.SkipTags.Count > 0);
+            nothing.Visibility = Bind.Show(ready && filters.HasNothing);
+            var tagList = string.Join("\n", filters.SkipTags.Select(tag => $"{tag.Tag}\t{tag.Inherited}"));
+            if (tagList != tagsShown)
+            {
+                tagsShown = tagList;
+                tags.Children.Clear();
+                foreach (var tag in filters.SkipTags)
+                {
+                    var box = new CheckBox { Content = Wording.SkipTag(tag.Tag), Tag = tag, MinHeight = 28 };
+                    var help = tag.Inherited ? Text.Get("FiltersSkipInherited")
+                        : tag.Tag == "upcoming" ? Text.Get("FiltersHideUpcomingHelp") : null;
+                    if (help is not null)
+                    {
+                        ToolTipService.SetToolTip(box, help);
+                    }
+                    box.Click += (_, _) => filters.SetSkipped(tag.Tag, box.IsChecked == true);
+                    tags.Children.Add(box);
+                }
+            }
+            foreach (var box in tags.Children.OfType<CheckBox>())
+            {
+                if (box.Tag is FilterSkipTag tag)
+                {
+                    box.IsChecked = filters.IsSkipped(tag.Tag);
+                    box.IsEnabled = editable && !tag.Inherited;
+                }
+            }
 
             show.SelectedIndex = filters.LimitsVersions ? 1 : 0;
             only.Visibility = Bind.Show(filters.LimitsVersions);
@@ -120,8 +160,9 @@ internal static class FiltersDialog
 
             show.IsEnabled = custom.IsEnabled = bump.IsEnabled = min.IsEnabled = editable;
             skip.IsEnabled = editable && !inherited;
-            fits.Text = Text.Fits(filters);
-            again.Visibility = Bind.Show(filters.Preview is not null);
+            fits.Text = filters.EditsVersions ? Text.Fits(filters) : "";
+            fits.Visibility = Bind.Show(filters.EditsVersions);
+            again.Visibility = Bind.Show(filters.EditsVersions && filters.Preview is not null);
             problem.Message = filters.Problem ?? "";
             problem.IsOpen = filters.Problem is not null;
             dialog.IsPrimaryButtonEnabled = filters.CanSave;

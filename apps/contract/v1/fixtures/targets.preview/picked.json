@@ -21,6 +21,7 @@
       "version": "5.2.0",
       "published": "2026-10-01T09:00:00Z"
     },
-    "fetch_error": null
+    "fetch_error": null,
+    "versioned": true
   }
 }

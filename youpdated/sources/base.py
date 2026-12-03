@@ -32,6 +32,26 @@ class Source(Protocol):
         """Fetch current items for one target. May raise errs; collected."""
         ...
 
+def is_versioned(source: Any) -> bool:
+    """If ``source``'s items can have versions"""
+    return getattr(source, "versioned", True) is not False
+
+
+def skip_tags(source: Any) -> tuple[str, ...]:
+    """Tags of ``source``'s items the apps offer to skip"""
+    tags = getattr(source, "skip_tags", ())
+    if not isinstance(tags, (tuple, list)):
+        return ()
+    return tuple(dict.fromkeys(t.strip().lower() for t in tags if isinstance(t, str) and t.strip()))
+
+
+def item_noun(source: Any, count: int = 1) -> str:
+    """What ``count`` of ``source``'s items are called: `video`, `videos`"""
+    noun = getattr(source, "noun", None)
+    if not isinstance(noun, str) or not noun.strip():
+        noun = "update"
+    return noun.strip() if count == 1 else noun.strip() + "s"
+
 
 def accepted(source: Source, entry: str) -> str | None:
     """``entry`` if ``source`` reads it, for a ``claim()`` to return"""

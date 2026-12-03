@@ -1,0 +1,40 @@
+{
+  "description": "Skipping a channel's upcoming videos as well as its Shorts",
+  "request": {
+    "id": 44,
+    "op": "filters.set",
+    "source": "youtube",
+    "key": "UC123",
+    "match": [],
+    "skip_prereleases": false,
+    "skip_tags": [
+      "short",
+      "upcoming"
+    ],
+    "bump": "any"
+  },
+  "events": [],
+  "reply": {
+    "id": 44,
+    "ok": true,
+    "match": [],
+    "skip_prereleases": false,
+    "skip_prereleases_inherited": false,
+    "skip_tags": [
+      {
+        "tag": "short",
+        "skipped": true,
+        "inherited": false
+      },
+      {
+        "tag": "upcoming",
+        "skipped": true,
+        "inherited": false
+      }
+    ],
+    "bump": "any",
+    "min": null,
+    "editable": true,
+    "reason": null
+  }
+}

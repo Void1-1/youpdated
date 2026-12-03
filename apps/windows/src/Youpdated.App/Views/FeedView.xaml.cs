@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Youpdated.Core.Contract;
 using Youpdated.Core.ViewModels;
 
 namespace Youpdated.App.Views;
@@ -48,6 +49,11 @@ public sealed partial class FeedView : UserControl
         PausedUntil = Text.Get("PausedUntil"),
         Paused = Text.Get("PausedIndefinitely"),
         Separator = " · ",
+        DueUnknown = Text.Get("DueUnknown"),
+        DueNow = Text.Get("DueNow"),
+        DueLaterToday = Text.Get("DueLaterToday"),
+        DueTomorrow = Text.Get("DueTomorrow"),
+        DueDay = Text.Get("DueDay"),
     };
 
     /// <summary>Behind the cards, for hover shadows</summary>
@@ -71,6 +77,7 @@ public sealed partial class FeedView : UserControl
         {
             case nameof(FeedViewModel.Sections):
             case nameof(FeedViewModel.SelfUpdate):
+            case nameof(FeedViewModel.Upcoming):
             case nameof(FeedViewModel.HeadingTitle):
             case nameof(FeedViewModel.HeadingLine):
             case nameof(FeedViewModel.View):
@@ -97,7 +104,62 @@ public sealed partial class FeedView : UserControl
         UpdateCard.Visibility = Bind.ShowIf(feed.SelfUpdate);
         UpdateText.Text = feed.SelfUpdate is { } update ? Text.UpdateAvailable(update) : "";
 
+        FillUpcoming(feed);
         Rows.Sync(_rows, Rows.Flatten(feed.Sections, _headers));
+    }
+
+    /// <summary>One line each. Opens its page</summary>
+    private void FillUpcoming(FeedViewModel feed)
+    {
+        UpcomingPanel.Visibility = Bind.Show(feed.Upcoming.Count > 0);
+        UpcomingTitle.Text = Text.Get("SectionUpcoming").ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+        UpcomingList.Children.Clear();
+        foreach (var item in feed.Upcoming)
+        {
+            UpcomingList.Children.Add(UpcomingRow(item, feed.DueText(item)));
+        }
+    }
+
+    private Button UpcomingRow(UpcomingItem item, string due)
+    {
+        var name = new TextBlock { Text = item.Display, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        var title = Secondary(item.Title);
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        var when = Secondary(due);
+        when.Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"];
+        when.VerticalAlignment = VerticalAlignment.Center;
+        var line = new Grid
+        {
+            ColumnSpacing = 10,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = GridLength.Auto },
+            },
+        };
+        var icon = new IconView { Size = 24, Target = item.TargetKey, Display = item.Display };
+        foreach (var (element, column) in new (FrameworkElement, int)[] { (icon, 0), (name, 1), (title, 2), (when, 3) })
+        {
+            element.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(element, column);
+            line.Children.Add(element);
+        }
+        var row = new Button
+        {
+            Content = line,
+            Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(12, 6, 12, 6),
+        };
+        ToolTipService.SetToolTip(row, item.Due is { } at
+            ? TimeZoneInfo.ConvertTime(at, TimeZoneInfo.Local).ToString("f", System.Globalization.CultureInfo.CurrentCulture)
+            : Text.Get("UpcomingOpenTip"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, $"{item.Display}, {item.Title}, {due}");
+        row.Click += (_, _) => _app?.Inbox.OpenUpcoming(item);
+        return row;
     }
 
     private void FillLine(IReadOnlyList<HeadingPart> parts)

@@ -7,7 +7,7 @@ import os
 import re
 import signal
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping, Protocol
 from urllib.parse import urlsplit, urlunsplit
@@ -15,7 +15,9 @@ from urllib.parse import urlsplit, urlunsplit
 from .config import PRIORITIES, NotifyConfig, Webhook
 from .crypto import PASSPHRASE_ENV
 from .http import Client, FetchError, redact_url
-from .models import RunError, Target, Update
+from .models import UPCOMING, RunError, Target, Update, is_burst
+from .registry import get_source
+from .sources.base import item_noun
 
 # Discord allows 10 embeds/message and 6000 characters
 DISCORD_EMBEDS = 10
@@ -204,6 +206,44 @@ def _post_url(hook: Webhook) -> str:
     return urlunsplit((parts.scheme, parts.netloc, server + "/", parts.query, ""))
 
 
+def _group(update: Update) -> tuple[str, str, bool]:
+    """Bursts are counted separate from upcoming items"""
+    return (update.source, update.target, UPCOMING in update.tags)
+
+
+def collapsed(updates: list[Update]) -> list[Update]:
+    """``updates`` with each target's burst (see :func:`is_burst`) as one item, "12 new videos", linking the newest"""
+    by_target: dict[tuple[str, str, bool], list[Update]] = {}
+    for update in updates:
+        by_target.setdefault(_group(update), []).append(update)
+    shown: list[Update] = []
+    for update in updates:
+        items = by_target[_group(update)]
+        if not is_burst(items):
+            shown.append(update)
+        elif update is items[0]:
+            nouns = item_noun(get_source(update.source), len(items))
+            shown.append(
+                Update(
+                    source=update.source,
+                    target=update.target,
+                    uid=f"burst:{update.uid}",
+                    title=f"{len(items)} new {nouns}, newest: {update.title}",
+                    url=update.url,
+                    published=update.published,
+                    tags=update.tags,
+                )
+            )
+    return shown
+
+
+def marked(updates: list[Update]) -> list[Update]:
+    """``updates`` with each upcoming one (`settings.notify_upcoming`) titled "Upcoming: ..."."""
+    return [
+        replace(u, title=f"Upcoming: {u.title}") if UPCOMING in u.tags else u for u in updates
+    ]
+
+
 def webhook_payloads(
     hook: Webhook,
     updates: list[Update],
@@ -213,12 +253,17 @@ def webhook_payloads(
     """The JSON body of each request ``hook`` needs"""
     # None leaves the installed version out, `show_installed: false`
     shown = (installed or {}) if hook.show_installed else None
+    if hook.format == "json":
+        return [json_payload(updates, labels, shown)]
+    # The headline still counts every item
+    total = len(updates)
+    updates = marked(updates)
     if hook.format == "discord":
-        return discord_payloads(updates, labels, shown)
+        return discord_payloads(collapsed(updates), labels, shown, total=total)
     if hook.format == "slack":
-        return slack_payloads(updates, labels, shown)
+        return slack_payloads(collapsed(updates), labels, shown, total=total)
     if hook.format == "ntfy":
-        return [ntfy_payload(hook.url, updates, labels, shown)]
+        return [ntfy_payload(hook.url, collapsed(updates), labels, shown, total=total)]
     return [json_payload(updates, labels, shown)]
 
 
@@ -235,7 +280,11 @@ def json_payload(
 
 
 def discord_payloads(
-    updates: list[Update], labels: dict[tuple[str, str], str], installed: Installed | None = None
+    updates: list[Update],
+    labels: dict[tuple[str, str], str],
+    installed: Installed | None = None,
+    *,
+    total: int | None = None,
 ) -> list[dict[str, Any]]:
     payloads = []
     for start in range(0, len(updates), DISCORD_EMBEDS):
@@ -254,7 +303,7 @@ def discord_payloads(
             embeds.append(embed)
         payload: dict[str, Any] = {"username": "Youpdated", "embeds": embeds}
         if start == 0:
-            payload["content"] = _headline(len(updates))
+            payload["content"] = _headline(total if total is not None else len(updates))
         payloads.append(payload)
     return payloads
 
@@ -264,11 +313,15 @@ def _slack_escape(text: str) -> str:
 
 
 def slack_payloads(
-    updates: list[Update], labels: dict[tuple[str, str], str], installed: Installed | None = None
+    updates: list[Update],
+    labels: dict[tuple[str, str], str],
+    installed: Installed | None = None,
+    *,
+    total: int | None = None,
 ) -> list[dict[str, Any]]:
     payloads = []
     for start in range(0, len(updates), SLACK_LINES):
-        lines = [f"*{_headline(len(updates))}*"] if start == 0 else []
+        lines = [f"*{_headline(total if total is not None else len(updates))}*"] if start == 0 else []
         for update in updates[start : start + SLACK_LINES]:
             # `|` ends the link text early
             text = _slack_escape(
@@ -287,6 +340,8 @@ def ntfy_payload(
     updates: list[Update],
     labels: dict[tuple[str, str], str],
     installed: Installed | None = None,
+    *,
+    total: int | None = None,
 ) -> dict[str, Any]:
     topic = urlsplit(url).path.rstrip("/").rpartition("/")[2]
     if not topic:
@@ -313,7 +368,7 @@ def ntfy_payload(
         lines.append(line)
     return {
         "topic": topic,
-        "title": f"Youpdated: {_headline(len(updates))}",
+        "title": f"Youpdated: {_headline(total if total is not None else len(updates))}",
         "message": "\n".join(lines),
     }
 

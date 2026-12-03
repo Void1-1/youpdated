@@ -7,6 +7,8 @@ public struct FilterDraft: Hashable, Sendable {
     public var ticked: Set<String> = []
     public var custom = ""
     public var skipPrereleases = false
+    /// The source's skip tags that are on
+    public var skipped: Set<String> = []
     public var bump: Bump = .any
     public var min = ""
 
@@ -17,6 +19,7 @@ public struct FilterDraft: Hashable, Sendable {
         limitsVersions = !filters.match.isEmpty
         custom = filters.match.joined(separator: ", ")
         skipPrereleases = filters.skipPrereleases
+        skipped = Set(filters.skipTags.filter(\.skipped).map(\.tag))
         bump = filters.bump
         min = filters.min ?? ""
     }
@@ -79,12 +82,17 @@ public final class FiltersModel {
     public var offered: [FiltersPreview.Pattern] { preview?.patterns ?? [] }
     public var match: [String] { draft.match(offered: offered.map(\.pattern)) }
     public var isEditable: Bool { saved?.editable ?? false }
+    public var editsVersions: Bool { target.versioned }
+    public var skipTags: [Filters.SkipTag] { saved?.skipTags ?? [] }
+    /// No version rules and no tags to skip
+    public var hasNothing: Bool { !editsVersions && skipTags.isEmpty }
 
     public var hasChanges: Bool {
         guard let saved else { return false }
         // a version fits any pattern, so their order isn't a change
         return Set(match) != Set(saved.match) || draft.skipPrereleases != saved.skipPrereleases
             || draft.bump != saved.bump || draft.minimum != saved.min
+            || draft.skipped != Set(saved.skipTags.filter(\.skipped).map(\.tag))
     }
 
     public var canSave: Bool { phase == .ready && isEditable && hasChanges }
@@ -124,7 +132,8 @@ public final class FiltersModel {
     }
 
     private func runPreview(refresh: Bool) async {
-        guard let engine = app?.engine else { return }
+        // Skipping tags changes no versions
+        guard editsVersions, let engine = app?.engine else { return }
         isPreviewing = true
         defer { isPreviewing = false }
         let asked = draft
@@ -148,7 +157,9 @@ public final class FiltersModel {
         do {
             saved = try await engine.setFilters(
                 source: target.source, key: target.key, match: match,
-                skipPrereleases: draft.skipPrereleases, bump: draft.bump, min: draft.minimum)
+                skipPrereleases: draft.skipPrereleases,
+                skipTags: skipTags.isEmpty ? nil : skipTags.map(\.tag).filter(draft.skipped.contains),
+                bump: draft.bump, min: draft.minimum)
             phase = .ready
         } catch {
             problem = SourcesModel.message(for: error)
@@ -189,5 +200,23 @@ public enum FiltersText {
         if preview.kept == total { return String(localized: "All of the last \(total) versions fit.") }
         let names = preview.versions.lazy.filter(\.kept).prefix(naming).map(\.version).joined(separator: ", ")
         return String(localized: "\(preview.kept) of the last \(total) versions fit: \(names)")
+    }
+
+    /// A skip tag's toggle
+    public static func skipTag(_ tag: String) -> String {
+        switch tag {
+        case "short": String(localized: "Skip Shorts")
+        case "upcoming": String(localized: "Hide upcoming items")
+        case "live": String(localized: "Skip live streams")
+        default: String(localized: "Skip “\(tag)”")
+        }
+    }
+
+    /// What a skip tag's toggle does
+    public static func skipTagHelp(_ tag: String) -> String? {
+        switch tag {
+        case "upcoming": String(localized: "Leaves unreleased updates out of Upcoming. They're still reported once released.")
+        default: nil
+        }
     }
 }

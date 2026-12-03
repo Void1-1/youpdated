@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
@@ -14,11 +15,13 @@ from .config import (
     parse_duration,
     parse_ignore_list,
     parse_installed,
+    parse_title_rules,
     parse_version_rules,
 )
 from .http import Client, Validator
-from .models import RunError, Target, Update
+from .models import UPCOMING, RunError, Target, TitleRules, Update, is_stale, is_upcoming
 from .registry import all_sources, canonical_name
+from .sources.base import is_versioned, item_noun
 from .state import State
 from .versions import Highest, VersionRules, highest, release
 
@@ -27,6 +30,8 @@ Key = tuple[str, str]
 
 # Most targets checked at once; the client still sends at most `privacy.concurrency` requests at a time
 MAX_WORKERS = 64
+# A target listing this many new items or more may have had more than it lists
+GAP_MIN = 5
 
 
 @dataclass
@@ -49,6 +54,8 @@ class _Pending:
     failed: list[tuple[str, str, str]] = field(default_factory=list)
     # Item before `bump:` target's highest release
     top: list[Update] = field(default_factory=list)
+    # Items not out yet
+    upcoming: list[Update] = field(default_factory=list)
 
 
 @dataclass
@@ -71,6 +78,13 @@ class RunResult:
     pruned: int = 0
     # Config that does nothing, not a failure
     warnings: list[str] = field(default_factory=list)
+    # Targets whose every listed item was new, by how many: more may have come out than a
+    # source lists (a channel's feed shows its last 15 videos), so older ones may be missing
+    gaps: dict[Key, int] = field(default_factory=dict)
+    # Items not out yet, each tagged `upcoming`
+    upcoming: list[Update] = field(default_factory=list)
+    # Those found for the first time, with `settings.notify_upcoming`, to report with `updates`
+    announced: list[Update] = field(default_factory=list)
     _pending: _Pending | None = field(default=None, repr=False, compare=False)
 
     @property
@@ -121,13 +135,16 @@ def build_targets(config: Config) -> tuple[list[Target], list[RunError]]:
         for entry in entries:
             # One bad entry is reported on its own; the rest of the source still runs
             try:
-                entry_ignore, entry_versions, installed, cleaned = _split_entry_rules(entry, name)
+                entry_ignore, entry_versions, installed, titles, cleaned = _split_entry_rules(
+                    entry, name
+                )
                 versions = VersionRules.from_parts({**base_versions, **entry_versions})
                 if installed is not None:
                     versions = replace(versions, installed=installed)
                 for target in source.targets([cleaned]):
                     target.ignore = base | entry_ignore
                     target.versions = versions
+                    target.titles = TitleRules.from_parts(titles)
                     target.track_latest = config.track_latest
                     targets.append(target)
             except Exception as exc:
@@ -151,25 +168,81 @@ def rule_warnings(config: Config) -> list[str]:
             if canonical != name and canonical in listed:
                 message += f"; the ones under `sources.{canonical}` need `{section}.{canonical}`"
             warnings.append(message)
+    return warnings + _unversioned_warnings(config)
+
+
+# What `versions:` does with items that have a version
+_COMPARING_RULES = ("bump", "min", "match")
+
+
+def _unversioned_warnings(config: Config) -> list[str]:
+    """`versions:` and `installed:` being set on a source whose items have no versions (without `from`)"""
+    available = all_sources()
+    warnings = []
+    for name, entries in config.sources.items():
+        canonical = canonical_name(name)
+        source = available.get(canonical)
+        if source is None or is_versioned(source):
+            continue
+        own = {**config.versions.get(canonical, {}), **config.versions.get(name, {})}
+        reads = "from" in config.version_rules(canonical, name)
+        flagged: list[str] = []
+        reading = 0
+        for entry in entries:
+            try:
+                _, versions, installed, _, cleaned = _split_entry_rules(entry, name)
+            except Exception:  # build_targets reports a bad entry
+                continue
+            if "from" in versions:
+                reading += 1
+                continue
+            if reads:
+                continue
+            what = [
+                f"`{rule}:`"
+                for rule, set_ in (
+                    ("versions", bool(set(_COMPARING_RULES) & versions.keys())),
+                    ("installed", installed is not None),
+                )
+                if set_
+            ]
+            if not what:
+                continue
+            try:
+                keys = [t.key for t in source.targets([cleaned])]
+            except Exception:
+                keys = []
+            flagged.append(" and ".join(what) + (f" on {', '.join(keys)}" if keys else ""))
+        if not reads and set(_COMPARING_RULES) & own.keys() and reading < len(entries):
+            where = " on entries without `from:`" if reading else ""
+            flagged.insert(0, f"`versions.{name}`{where}")
+        if flagged:
+            warnings.append(
+                f"sources.{name}: {item_noun(source, 2)} have no versions to compare, so "
+                f"{'; '.join(flagged)} {'does' if len(flagged) == 1 else 'do'} nothing. "
+                "Use `ignore:` or `titles:`, or `versions: {from: title}` to read a version "
+                "from each title"
+            )
     return warnings
 
 
 # An entry's keys the source never sees
-ENTRY_RULE_KEYS = ("ignore", "versions", "installed")
+ENTRY_RULE_KEYS = ("ignore", "versions", "installed", "titles")
 
 
 def _split_entry_rules(
     entry: Any, source: str
-) -> tuple[frozenset[str], dict[str, Any], str | None, Any]:
-    """Take `ignore:`, `versions:`, and `installed:` off a config entry before the source sees it"""
+) -> tuple[frozenset[str], dict[str, Any], str | None, dict[str, tuple[str, ...]], Any]:
+    """Take `ignore:`, `versions:`, `installed:`, and `titles:` off a config entry before the source sees it"""
     if not isinstance(entry, dict) or not set(ENTRY_RULE_KEYS) & entry.keys():
-        return frozenset(), {}, None, entry
+        return frozenset(), {}, None, {}, entry
     cleaned = dict(entry)
     where = f"sources.{source}: "
     tags = parse_ignore_list(cleaned.pop("ignore", None), where, "ignore")
     versions = parse_version_rules(cleaned.pop("versions", None), where, "versions")
     installed = parse_installed(cleaned.pop("installed", None), where)
-    return tags, versions, installed, cleaned
+    titles = parse_title_rules(cleaned.pop("titles", None), where)
+    return tags, versions, installed, titles, cleaned
 
 
 def run(
@@ -230,6 +303,8 @@ def run(
     admitted: set[tuple[str, str, str]] = set()
     # Items its `versions:` rules allowed
     showable: set[tuple[str, str, str]] = set()
+    # Targets with an upcoming item at the last check, fetched fully
+    waiting = state.upcoming_targets()
 
     def work(
         target: Target,
@@ -256,6 +331,7 @@ def run(
         # A first fetch must see the whole document, same with one thats ignore or `match:` rules changed
         full = (
             not state.is_baselined(target.source, target.key)
+            or (target.source, target.key) in waiting
             or state.ignore_rules_changed(
                 target.source, target.key, rules[(target.source, target.key)]
             )
@@ -268,6 +344,7 @@ def run(
                 client.first_request(announce),
             ):
                 items = list(sources[target.source].fetch(target, client))
+            items = target.versions.read(items)
             kept = [u for u in items if target.keeps(u)]
             # Ignored items, and versions `match:` doesn't take, are not recorded as seen
             dropped = len(items) - len(kept)
@@ -330,6 +407,13 @@ def run(
     # One repo can be listed twice, e.g. under both `github:` and `git:` while moving over
     fetched = list({u.dedupe_key: u for u in reversed(fetched)}.values())[::-1]
     result.total_fetched = len(fetched)
+    now = datetime.now(timezone.utc)
+    upcoming = [
+        _tagged(u) for u in fetched
+        if is_upcoming(u, now) and u.dedupe_key in admitted and not is_stale(u, now)
+        and not succeeded[(u.source, u.target)].ignores((UPCOMING,))
+    ]
+    fetched = [u for u in fetched if not is_upcoming(u, now)]
 
     fresh = set() if show_all else {
         entry for entry in succeeded if not state.is_baselined(*entry)
@@ -349,6 +433,14 @@ def run(
 
     known = [u for u in fetched if (u.source, u.target) not in fresh] + behind_items
     new = known if show_all else state.filter_new(known)
+    if not show_all:
+        listed = Counter((u.source, u.target) for u in known)
+        unseen = Counter((u.source, u.target) for u in new)
+        result.gaps = {
+            key: count
+            for key, count in unseen.items()
+            if count >= GAP_MIN and count == listed[key] and key not in behind
+        }
     # Left out by `versions:` but recorded still
     reported = [u for u in new if u.dedupe_key in admitted]
     result.filtered = len(new) - len(reported)
@@ -367,6 +459,12 @@ def run(
 
     new.sort(key=lambda u: u.published or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
     result.updates = new
+    result.upcoming = upcoming
+    if config.notify_upcoming:
+        result.announced = [
+            u for u in upcoming
+            if (u.source, u.target) not in fresh and state.is_new_upcoming(u) and state.is_new(u)
+        ]
     seen = [u for u in fetched if u.dedupe_key not in withheld]
     highest_rows, top = _highest_versions(state, seen, targets, succeeded)
     result._pending = _Pending(
@@ -381,6 +479,7 @@ def run(
         keep_targets={(t.source, t.key) for t in configured} - succeeded.keys(),
         keep_sources=unlisted,
         latest=latest,
+        upcoming=upcoming,
         failed=list({
             (e.source, e.key): (e.source, e.key, e.message)
             for e in result.errors
@@ -392,6 +491,13 @@ def run(
         record(state, result, by=by)
 
     return result
+
+
+def _tagged(update: Update) -> Update:
+    """``update`` with the `upcoming` tag"""
+    if UPCOMING in update.tags:
+        return update
+    return replace(update, tags=(*update.tags, UPCOMING))
 
 
 def _newest(updates: Iterable[Update]) -> list[Update]:
@@ -466,6 +572,11 @@ def record(state: State, result: RunResult, by: str = "library") -> None:
     state.mark_highest_versions(pending.highest)
     state.mark_latest(pending.latest)
     state.mark_latest(pending.top, kind="top")
+    state.set_upcoming(
+        pending.succeeded,
+        pending.upcoming,
+        {(t.source, t.key): t.display for t in result.targets},
+    )
     # Names sources resolved while fetching for `list` and apps
     for target in result.targets:
         if target.label:

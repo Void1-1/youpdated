@@ -61,11 +61,11 @@ from .edit import (
 from .edit import watching as entries_watching
 from .http import Client, ProxyUnavailable, probe_proxy
 from .importers import READERS, Found, read_file
-from .models import RunError, Target, Update
+from .models import RunError, Target, TitleRules, Update
 from .registry import all_aliases, all_sources, canonical_name, get_source
 from .runner import RunResult, _split_entry_rules, build_targets, record, run
-from .sources.base import ConfigEntryError, parse_iso
-from .state import LAST_RUN_CLIENT, State, StateBusy, StateError, inbox_id, stamp
+from .sources.base import ConfigEntryError, is_versioned, item_noun, parse_iso, skip_tags
+from .state import LAST_RUN_CLIENT, State, StateBusy, StateError, inbox_id, stamp, upcoming_id
 from .versions import (
     ANY_BUMP,
     BUMPS,
@@ -86,6 +86,7 @@ OPS = (
     "inbox.mark",
     "inbox.snooze",
     "inbox.delete",
+    "upcoming.list",
     "targets.list",
     "targets.preview",
     "targets.add",
@@ -336,6 +337,7 @@ def target_rows(targets: list[Target], state: State) -> list[dict[str, Any]]:
     # what a `bump:` target shows: its highest release, not its newest
     tops = state.latest("top")
     problems, _ = stored_problems(state)
+    sources = all_sources()
     listed = []
     seen: set[Key] = set()
     for t in targets:
@@ -368,6 +370,10 @@ def target_rows(targets: list[Target], state: State) -> list[dict[str, Any]]:
             "update_available": update_available(
                 t.versions.installed, latest.get(key), tops.get(key) if t.versions.bump else None
             ),
+            # Videos and news posts: no version filters or `installed:`, unless `from:` reads
+            # versions from their titles
+            "versioned": is_versioned(sources.get(t.source)) or t.versions.read_from is not None,
+            "noun": item_noun(sources.get(t.source)),
         })
     return listed
 
@@ -391,7 +397,7 @@ def _problem(error: RunError) -> dict[str, str | None]:
 
 
 def _update(row: dict[str, Any]) -> Update:
-    """An inbox item as the update to notify about"""
+    """An inbox or upcoming item as the update to notify about"""
     return Update(
         source=row["source"],
         target=row["target"],
@@ -415,6 +421,8 @@ class _Filters:
     base_ignore: frozenset[str]
     own: dict[str, Any]
     base: dict[str, Any]
+    # Tags the source offers to skip, see sources.base.skip_tags
+    offered: tuple[str, ...] = ()
 
     def reply(self) -> dict[str, Any]:
         rules = VersionRules.from_parts({**self.base, **self.own})
@@ -423,6 +431,10 @@ class _Filters:
             "match": [] if rules.match == ("*",) else list(rules.match),
             "skip_prereleases": "prerelease" in ignored,
             "skip_prereleases_inherited": "prerelease" in self.base_ignore,
+            "skip_tags": [
+                {"tag": tag, "skipped": tag in ignored, "inherited": tag in self.base_ignore}
+                for tag in self.offered
+            ],
             "bump": rules.bump or ANY_BUMP,
             "min": format_release(rules.min) if rules.min and rules.min != (0,) else None,
             "editable": self.locked is None,
@@ -651,6 +663,29 @@ class Engine:
             "starred": _starred(*key),
             "snoozed_until": snoozed if snoozed and snoozed > now else None,
         }
+
+    def _upcoming(self, state: State) -> list[dict[str, Any]]:
+        priorities = state.priorities()
+        items = []
+        for row in state.upcoming():
+            key = (row["source"], row["target"])
+            items.append({
+                "id": row["id"],
+                "source": row["source"],
+                "target": row["target"],
+                "display": row["label"],
+                "title": row["title"],
+                "url": row["url"],
+                "version": row["version"],
+                "published": row["published"],
+                "due": row["due"],
+                "tags": json.loads(row["tags"]),
+                "body": row["body"],
+                "found_at": row["found_at"],
+                "priority": priorities.get(key, "normal"),
+                "starred": _starred(*key),
+            })
+        return items
 
     def _items(self, state: State, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         priorities = state.priorities()
@@ -890,12 +925,17 @@ class Engine:
         desktop = notify.Rules() if settings["os_notifications"] else None
         # Held for a digest that's been turned off: send now
         released = state.inbox_held() if send and digest is None else []
+        released_upcoming = state.upcoming_held() if send and digest is None else []
         late = [_update(row) for row in released]
-        labels = {**{(row["source"], row["target"]): row["label"] for row in released}, **labels}
+        late_upcoming = [_update(row) for row in released_upcoming]
+        labels = {
+            **{(row["source"], row["target"]): row["label"] for row in [*released, *released_upcoming]},
+            **labels,
+        }
         alerts: list[dict[str, Any]] = []
         failures: list[RunError] = []
         held = 0
-        if send and (added or released):
+        if send and (added or released or result.announced or released_upcoming):
             endpoints: list[notify.Endpoint] = [*config.notify.webhooks, *config.notify.commands]
             if desktop is not None:
                 endpoints.append(desktop)
@@ -911,6 +951,18 @@ class Engine:
             held = len(holding)
             state.inbox_set_notified((inbox_id(*u.dedupe_key) for u in holding), notified=False)
             state.inbox_set_notified(row["id"] for row in released)
+            # An upcoming item's notice waits for the digest the same way
+            state.upcoming_hold(
+                upcoming_id(*u.dedupe_key) for u in result.announced
+                if digest is not None
+                and notify.priority_of(u, priorities) != "high"
+                and any(
+                    e.digest and notify.receives(e, notify.priority_of(u, priorities))
+                    for e in [*config.notify.webhooks, *config.notify.commands]
+                )
+            )
+            if digest is None:
+                state.upcoming_release_held()
             if desktop is not None:
                 unread_late = [u for u, row in zip(late, released) if row["read_at"] is None]
                 alerts = _alerts(
@@ -919,14 +971,18 @@ class Engine:
                     priorities,
                     labels,
                 )
-            installed = notify.installed_versions(build_targets(config)[0] if late else result.targets)
+            installed = notify.installed_versions(
+                build_targets(config)[0] if late or late_upcoming else result.targets
+            )
             # save first
             state.flush()
             failures = notify.send(
-                added, labels, config.notify, client, priorities, digest=digest, installed=installed
+                added + result.announced, labels, config.notify, client, priorities, digest=digest,
+                installed=installed,
             )
             failures += notify.send(
-                late, labels, config.notify, client, priorities, digest="send", installed=installed
+                late + late_upcoming, labels, config.notify, client, priorities, digest="send",
+                installed=installed,
             )
 
         checked_at = stamp()
@@ -1025,6 +1081,11 @@ class Engine:
             deleted = state.inbox_delete(ids)
             return {"deleted": deleted, "unread": state.inbox_unread()}
 
+    def op_upcoming_list(self, p: _Params) -> dict[str, Any]:
+        p.done()
+        with self._history() as state:
+            return {"items": self._upcoming(state)}
+
     def op_targets_list(self, p: _Params) -> dict[str, Any]:
         p.done()
         config = self._config()
@@ -1093,6 +1154,7 @@ class Engine:
             "already_watching": watching,
             "newest": newest,
             "fetch_error": best.error,
+            "versioned": is_versioned(get_source(best.source)),
         }
 
     def _placed(self, value: str, picked: str | None) -> tuple[str, str]:
@@ -1450,7 +1512,7 @@ class Engine:
             raise ApiError("not_found", f"not watching {key} under {name}")
         return {"installed": row["installed"], "update_available": row["update_available"]}
 
-    # filters: an entry's `ignore: [prerelease]` and `versions:`
+    # filters: an entry's `ignore:` (prereleases and the source's `skip_tags`) and `versions:`
 
     def _watched(self, p: _Params) -> Key:
         source = p.get("source", "str", required=True)
@@ -1471,7 +1533,7 @@ class Engine:
             locked = "It's listed multiple times in the config, so its filters are edited there."
         elif len(hit.keys) > 1:
             locked = "Its config entry follows other items too, so its filters are edited there."
-        _, own, _, _ = _split_entry_rules(hit.entry, hit.section)
+        _, own, _, _, _ = _split_entry_rules(hit.entry, hit.section)
         listed = hit.entry.get("ignore") if isinstance(hit.entry, dict) else None
         # as build_targets gives them to the entry
         names = tuple(dict.fromkeys((name, hit.section)))
@@ -1481,6 +1543,7 @@ class Engine:
             base_ignore=frozenset().union(*(config.ignored_tags(n) for n in names)),
             own=own,
             base=config.version_rules(*names),
+            offered=skip_tags(get_source(name)),
         )
 
     def op_filters_get(self, p: _Params) -> dict[str, Any]:
@@ -1494,11 +1557,20 @@ class Engine:
         skip = p.get("skip_prereleases", "bool", required=True)
         bump = p.get("bump", "str", required=True)
         lowest = (p.get("min", "str?") or "").strip()
+        skipped = p.get("skip_tags", "strings")
         p.done()
         _check_bump(bump)
         filters = self._filters(name, key)
         if filters.locked is not None:
             raise _bad(filters.locked)
+        if skipped is not None:
+            skipped = {tag.strip().lower() for tag in skipped}
+            unknown = skipped - set(filters.offered)
+            if unknown:
+                raise _bad(
+                    f"`skip_tags` can't skip {', '.join(sorted(unknown))}; this source offers "
+                    f"{', '.join(filters.offered) or 'none'}"
+                )
         base = filters.base
         # Only what's different from the source rules
         own: dict[str, Any] = {}
@@ -1513,15 +1585,22 @@ class Engine:
             own["min"] = lowest
         elif base.get("min", (0,)) != (0,):
             own["min"] = 0
+        if "from" in filters.own:
+            # The app doesn't edit `from:`
+            own["from"] = filters.own["from"]
         try:
             parsed = parse_version_rules(own, "", "filters")
         except ConfigError as exc:
             raise _bad(str(exc)) from exc
         if lowest and parsed["min"] == base.get("min"):
             del own["min"]
-        ignore = [tag for tag in filters.own_ignore if tag.strip().lower() != "prerelease"]
+        toggled = {"prerelease", *(filters.offered if skipped is not None else ())}
+        ignore = [tag for tag in filters.own_ignore if tag.strip().lower() not in toggled]
         if skip and "prerelease" not in filters.base_ignore:
             ignore.append("prerelease")
+        for tag in filters.offered:
+            if skipped is not None and tag in skipped and tag not in filters.base_ignore:
+                ignore.append(tag)
         path, text = self._config_text()
         change = set_entry_rules(text, name, key, {"ignore": ignore, "versions": own})
         if change.applied:
@@ -1538,11 +1617,17 @@ class Engine:
         target = next((t for t in configured if (t.source, t.key) == (name, key)), None)
         if target is None:
             raise ApiError("not_found", f"not watching {key} under {name}")
-        plain = replace(target, ignore=frozenset(), versions=VersionRules(), track_latest=False)
+        plain = replace(
+            target,
+            ignore=frozenset(),
+            versions=VersionRules(read_from=target.versions.read_from),
+            titles=TitleRules(),
+            track_latest=False,
+        )
         self._require_named_ua_confirmed(config)
         try:
             with Client(config.privacy) as client:
-                items = list(all_sources()[name].fetch(plain, client))
+                items = plain.versions.read(list(all_sources()[name].fetch(plain, client)))
         except Exception as exc:
             return [], f"{type(exc).__name__}: {exc}"
         versions = list({u.version: u for u in reversed(items) if u.version}.values())[::-1]
@@ -1655,12 +1740,14 @@ class Engine:
         self._require_named_ua_confirmed(config)
         with self._history(config) as state:
             rows = state.inbox_held()
-            if not rows:
+            upcoming = state.upcoming_held()
+            state.upcoming_release_held()
+            if not rows and not upcoming:
                 return {"items": [], "alerts": [], "notify_failures": []}
             settings = self._settings(state)
             priorities = state.priorities()
-            updates = [_update(row) for row in rows]
-            labels = {(row["source"], row["target"]): row["label"] for row in rows}
+            updates = [_update(row) for row in [*rows, *upcoming]]
+            labels = {(row["source"], row["target"]): row["label"] for row in [*rows, *upcoming]}
             state.inbox_set_notified(row["id"] for row in rows)
             alerts: list[dict[str, Any]] = []
             if settings["os_notifications"]:

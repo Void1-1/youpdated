@@ -136,6 +136,13 @@ public sealed record FeedOptions(ViewOptions? View = null, string? Source = null
 
 public static class FeedBuilder
 {
+    /// <summary>The upcoming items to show, under the feed's filters</summary>
+    public static IReadOnlyList<UpcomingItem> Upcoming(IEnumerable<UpcomingItem> items, FeedOptions options) =>
+        [.. items.Where(item =>
+            (options.Source is null || SourceLabels.Label(item.Source, item.Target) == options.Source)
+            && (options.Target is null || item.TargetKey == options.Target)
+            && (options.Options.ShowLowPriority || item.Priority != Priority.Low || options.Target is not null))];
+
     /// <param name="held">Items to place as if unread</param>
     public static FeedLayout Build(
         IEnumerable<InboxItem> items, FeedOptions options, DateTimeOffset now, TimeZoneInfo zone, InstalledVersion appVersion,
@@ -422,6 +429,39 @@ public sealed record FeedText
     public string Paused { get; init; } = "Paused";
 
     public string Separator { get; init; } = " · ";
+
+    public string DueUnknown { get; init; } = "Date not known";
+
+    public string DueNow { get; init; } = "Due any time now";
+
+    public string DueLaterToday { get; init; } = "Due later today";
+
+    public string DueTomorrow { get; init; } = "Due tomorrow";
+
+    /// <summary>"Due {0}": a weekday or a date</summary>
+    public string DueDay { get; init; } = "Due {0}";
+
+    /// <summary>When an upcoming item is due: "Due tomorrow", "Due Friday", "Due Dec 12"</summary>
+    public string Due(DateTimeOffset? due, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        if (due is not { } at)
+        {
+            return DueUnknown;
+        }
+        if (at <= now)
+        {
+            return DueNow;
+        }
+        var local = TimeZoneInfo.ConvertTime(at, zone);
+        var today = TimeZoneInfo.ConvertTime(now, zone);
+        return (local.Date - today.Date).Days switch
+        {
+            <= 0 => DueLaterToday,
+            1 => DueTomorrow,
+            <= 6 => string.Format(Culture, DueDay, Culture.DateTimeFormat.GetDayName(local.DayOfWeek)),
+            _ => string.Format(Culture, DueDay, Date(local, today)),
+        };
+    }
 
     /// <summary>"Oct 12", or the short date in another year</summary>
     public string Date(DateTimeOffset local, DateTimeOffset today)

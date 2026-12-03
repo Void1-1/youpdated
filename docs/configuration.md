@@ -80,7 +80,7 @@ More details and options beyond the [basics](../README.md#where-to-find-identifi
 - **steam:** the game's name is looked up for you; set `name:` to override it.
 - **gog:** the product id, from `windows` builds unless `os: mac`. Builds on a branch other than the default are tagged `prerelease` and the branch's name.
 - **modrinth:** a project's slug or id. `loaders:` and `game_versions:` narrow it to builds for them. A version's uid is its Modrinth id, since one version number is often published once per loader.
-- **youtube:** a `UC…` channel id or a full channel URL also works.
+- **youtube:** a `UC…` channel id or a full channel URL also works. `include:` watches only some of a channel's uploads: `videos`, `shorts`, `live`, or a list of them. It keeps the channel's history. Through Invidious, Shorts have no dates.
 - **browser:** narrow it with `platform:` and `channel:`, as in the [full example](#full-example).
 - **json:** a URL of a JSON or YAML document. Set `name:` to title it. Which version is read, and how to watch a list of them, is under [JSON documents](#json-documents).
 - **webpage:** a URL. Set `name:` if the page's title is long. How the version is found, and what to do when it isn't, is in [Web pages](#web-pages).
@@ -100,6 +100,7 @@ settings:                            # run-wide options
     # fast_mode: true                # faster, less private: see docs/privacy.md
   expiry: 1y                         # forget items missing from every fetch this long
   track_latest: true                 # also ask forges and Steam for the latest release
+  notify_upcoming: true              # also report scheduled streams and future posts when found
   editor: code                       # what `youpdated edit` opens
   notify:                            # optional: push new updates somewhere
     webhooks:
@@ -367,7 +368,7 @@ These are the tags each default source sets:
 | `modrinth` | `release`, `latest`; `prerelease` and `beta` or `alpha` |
 | `itch` | `devlog`, `build`, `page` |
 | `browser` | `release`, and channel (`stable`, `beta`, `dev`, `canary`, `esr`, `nightly`) |
-| `youtube` | `video` |
+| `youtube` | `video`; `short` (from the official feed, or `include: shorts`), `upcoming` (see [Upcoming items](#upcoming-items)), `live` (from Invidious) |
 | `steam` | `news` |
 | `feed` | `item` |
 | `json` | `release`, `prerelease` |
@@ -434,6 +435,46 @@ Unlike an ignored update, a version `bump` or `min` leaves out still counts as s
 Other releases can push the one you follow off the list, and `track_latest` doesn't help here, as a repo's latest release may not fit the pattern. When a `git` entry's list of releases has none that fit, up to five more pages are read for the newest that does.
 
 A target with `bump` keeps its highest versions in its history. A new version is compared against releases the source no longer lists, and a source that lists only the current version, like `homebrew`, has something to compare the next one against. `check --all` compares only against what the source lists, since the history is past every version listed. So it can show the oldest listed version of a line as a bump, like 3.15.1 once 3.15.0 has dropped off the list. A target's first check with `bump` is compared the same way.
+
+## Sources without versions
+
+YouTube videos, Steam news, and feed posts come out once each, without a version, so `bump`, `min`, `match`, and `installed:` have nothing to compare: every item passes them. Set on a `youtube` or `steam` entry (or `versions.youtube`), they do nothing, and `check` warns about it. Filter these by title, or read a version from each title.
+
+```yaml
+sources:
+  youtube:
+    - channel: "@SomeStudio"
+      include: videos                   # no Shorts or streams; see Identifier details
+      titles:
+        match: ["*devlog*", "*update*"]   # only titles one of these fits
+        ignore: ["*#shorts*"]             # and none of these
+    - channel: "@SomeGame"
+      versions: {from: title, bump: minor}  # "Update 1.4 trailer" is 1.4
+  steam:
+    - appid: 570
+      versions: {from: 'Patch (\d+\.\d+)', min: "7.36"}
+```
+
+- **`titles:`** takes `match` and `ignore`, each a pattern or a list of them, as `versions: {match:}` does, and fits titles in any case. A title has to fit a `match` pattern, when there are any, and no `ignore` pattern. Like `ignore:`, a dropped item isn't recorded, and changing the patterns reads the whole list again. It's per entry. YouTube tests different titles for one video, so a video's title can change after the filter has seen it, and a video dropped under one title can be reported under another.
+- **`versions: {from: title}`** reads a version from each title that names one: a dotted number anywhere (`Update 1.4 trailer`, `v2.0.1-beta`), else a number after `v`, `version`, `update`, `patch`, `build`, `release`, or `hotfix` (`Patch 12`, `Hotfix #3`). A number with a year in it, like `Recap 2025.12` or `Patch 2026`, is taken for a date and skipped, so a version numbered by year (`2024.1`) needs a pattern. Check what a channel's titles look like before adding `bump` or `min`: a `bump` target keeps the highest version it has seen, so one title read wrongly as a high version leaves out every real one after it until a higher one comes. Then `bump`, `min`, `match`, and `installed:` work on it, and a title without a version passes them as before. A pattern in quotes in place of `title` finds the version instead: its first group that matched, or the whole match without groups. A version the source gives itself is never replaced, and `from:` can be set for a source or every source, like the other rules.
+- **Many new items from one entry** (5 or more, none with a version) show as one line in the terminal, `12 new videos, newest: ...`, and in Discord, Slack, and ntfy. `-v` lists each, and `json` webhooks and commands still get every item.
+- **Items may be missing.** A source lists only its newest items: a channel's official feed shows its last 15 videos. When 5 or more come back and every one of them is new, more may have come out since the last check than the source still lists, so `check` adds `15+ new: older videos may be missing` under them, and `--json` lists the target in `gaps`. This works for every source, not only those without versions.
+
+## Upcoming items
+
+An item that isn't out yet is **upcoming**: a scheduled stream or premiere, posts dated in the future, an announced release, etc. It isn't reported or recorded as seen, so once it's out a check reports it as new. Every upcoming item is tagged `upcoming`.
+
+- **What counts.** Any item dated more than 10 minutes ahead of your device is upcoming until then. YouTube's official feed lists a scheduled stream or premiere with no views, so a video with no views yet is upcoming until it has some (unless no video in the feed has any). A recently released video can have none for a check or so too, which only reports it a check later. Invidious marks a premiere and gives the time it starts. The Data API doesn't say yet.
+- **What happens to one.** A target with an upcoming item is fetched in full each check (no `304 Not Modified`), so it sees the item go out even when nothing else changed. An item taken down before it's released disappears without being reported. One still upcoming 30 days after its date, such as a stream that was scheduled and never started, is removed from the upcoming list, but is still reported if it does release. A source that lists only its newest items can push one off its list before it's out, and then it's never reported.
+- **`ignore: [upcoming]`** leaves them out until they're released and they're also left out of the apps' Upcoming section. In the apps, the option is **Hide upcoming items** under **Filters…** for a YouTube channel, Steam game, or feed.
+- **The apps** list them in an **Upcoming** section above the updates, soonest first. The CLI doesn't show them, unless:
+
+```yaml
+settings:
+  notify_upcoming: true
+```
+
+With the setting enabled, each upcoming item is also reported the first time a check finds it, separate from new updates: in its own panel in the terminal, under `upcoming` in `--json`, as `Upcoming: ...` in `--rss`, Discord, Slack, and ntfy, and with its `upcoming` tag to `json` webhooks and commands. Once it's released it's reported again as a new update.
 
 ## Installed versions
 

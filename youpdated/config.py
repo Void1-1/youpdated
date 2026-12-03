@@ -19,7 +19,7 @@ from platformdirs import PlatformDirs
 
 from . import crypto
 from .errors import YoupdatedError
-from .versions import ANY_BUMP, BUMPS, release
+from .versions import ANY_BUMP, BUMPS, FROM_TITLE, release
 
 # appauthor=False for Windows: left unset, platformdirs falls back to app name as the author and nests everything under
 # AppData\Local\youpdated\youpdated. macOS and Linux are unaffected.
@@ -127,6 +127,8 @@ class Config:
     expiry: timedelta | None = DEFAULT_EXPIRY
     # Ask every source that can for its latest release, even at a request more per target
     track_latest: bool = False
+    # Report items that aren't out yet first found as well as when out
+    notify_upcoming: bool = False
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     # editor `youpdated edit` opens
     editor: str | None = None
@@ -357,7 +359,10 @@ def parse_config(
         ignore=_parse_ignore(raw.get("ignore"), where),
         versions=_parse_versions(raw.get("versions"), where),
         expiry=_parse_expiry(settings.get("expiry", DEFAULT_EXPIRY), where),
-        track_latest=_parse_track_latest(settings.get("track_latest", False), where),
+        track_latest=_parse_flag(settings.get("track_latest", False), where, "track_latest"),
+        notify_upcoming=_parse_flag(
+            settings.get("notify_upcoming", False), where, "notify_upcoming"
+        ),
         notify=_parse_notify(settings.get("notify"), where),
         editor=_parse_editor(settings.get("editor"), where),
         path=path,
@@ -366,7 +371,8 @@ def parse_config(
 
 
 # Run-wide options, under `settings:`. `ignore:`, `versions:`, `sources:` are top level
-SETTINGS_KEYS = ("privacy", "notify", "expiry", "track_latest", "editor")
+SETTINGS_KEYS = ("privacy", "notify", "expiry", "track_latest", "notify_upcoming", "editor")
+_LEGACY_KEYS = ("privacy", "notify", "expiry", "track_latest", "editor")
 _TOP_LEVEL_KEYS = ("ignore", "versions", "sources")
 
 
@@ -401,7 +407,7 @@ def _settings(raw: dict[Any, Any], where: str) -> tuple[dict[str, Any], list[str
             f"{where}unknown `settings` option(s): {', '.join(sorted(map(str, unknown)))}; "
             f"expected {', '.join(SETTINGS_KEYS)}"
         )
-    legacy = [key for key in SETTINGS_KEYS if key in raw]
+    legacy = [key for key in _LEGACY_KEYS if key in raw]
     both = [key for key in legacy if key in section]
     if both:
         raise ConfigError(
@@ -438,9 +444,9 @@ def _parse_expiry(raw: Any, where: str) -> timedelta | None:
     return expiry
 
 
-def _parse_track_latest(raw: Any, where: str) -> bool:
+def _parse_flag(raw: Any, where: str, name: str) -> bool:
     if not isinstance(raw, bool):
-        raise ConfigError(f"{where}`settings.track_latest` must be true or false")
+        raise ConfigError(f"{where}`settings.{name}` must be true or false")
     return raw
 
 
@@ -479,7 +485,7 @@ def _parse_ignore(raw: Any, where: str) -> dict[str, frozenset[str]]:
     return parsed
 
 
-VERSION_RULES = ("bump", "min", "match")
+VERSION_RULES = ("bump", "min", "match", "from")
 _MIN_RE = re.compile(r"^v?\d+(?:\.\d+)*$", re.IGNORECASE)
 
 
@@ -489,7 +495,7 @@ def parse_version_rules(value: Any, where: str, what: str) -> dict[str, Any]:
         return {}
     if not isinstance(value, dict):
         raise ConfigError(
-            f"{where}`{what}` must be a mapping with `bump`, `min`, and/or `match`"
+            f"{where}`{what}` must be a mapping with `bump`, `min`, `match`, and/or `from`"
         )
     unknown = set(value) - set(VERSION_RULES)
     if unknown:
@@ -510,7 +516,48 @@ def parse_version_rules(value: Any, where: str, what: str) -> dict[str, Any]:
     globs = value.get("match")
     if globs is not None:
         rules["match"] = _parse_match(globs, where, f"{what}.match")
+    read_from = value.get("from")
+    if read_from is not None:
+        rules["from"] = _parse_from(read_from, where, f"{what}.from")
     return rules
+
+
+def _parse_from(value: Any, where: str, what: str) -> str:
+    """`from: title`, or a regex finding the version in a title"""
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(
+            f"{where}`{what}` must be `title`, or a pattern in quotes that finds a version in a title"
+        )
+    text = value.strip()
+    if text.lower() == FROM_TITLE:
+        return FROM_TITLE
+    try:
+        re.compile(text)
+    except re.error as exc:
+        raise ConfigError(f"{where}`{what}` is not a valid pattern ({exc}): {text!r}") from None
+    return text
+
+
+TITLE_RULES = ("match", "ignore")
+
+
+def parse_title_rules(value: Any, where: str, what: str = "titles") -> dict[str, tuple[str, ...]]:
+    """An entry's ``titles:``: ``match`` and/or ``ignore``, each a glob or a list of globs"""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ConfigError(f"{where}`{what}` must be a mapping with `match` and/or `ignore`")
+    unknown = set(value) - set(TITLE_RULES)
+    if unknown:
+        raise ConfigError(
+            f"{where}unknown `{what}` option(s): {', '.join(sorted(map(str, unknown)))}; "
+            f"expected {', '.join(TITLE_RULES)}"
+        )
+    return {
+        name: _parse_match(value[name], where, f"{what}.{name}")
+        for name in TITLE_RULES
+        if value.get(name) is not None
+    }
 
 
 def _parse_match(value: Any, where: str, what: str) -> tuple[str, ...]:
@@ -878,6 +925,9 @@ settings:
   # Also ask git forges and Steam for the latest release (or update post) of each
   # entry, in case busier ones pushed it out of the list. One more request per entry.
   # track_latest: true
+
+  # Also report any future updates when first found.
+  # notify_upcoming: true
 
   # The editor `youpdated edit` opens: a command, a program's path, or app's name on
   # macOS. Default: $VISUAL, $EDITOR, or the system's text editor.

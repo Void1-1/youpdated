@@ -17,7 +17,7 @@ from typing import Any, Generator, Iterable
 from . import crypto
 from .config import PRIORITIES
 from .errors import YoupdatedError
-from .models import Update
+from .models import Update, due
 
 # ``(source, key)`` of a target
 Key = tuple[str, str]
@@ -96,6 +96,24 @@ CREATE TABLE IF NOT EXISTS inbox (
     PRIMARY KEY (source, target, uid)
 );
 
+CREATE TABLE IF NOT EXISTS upcoming (
+    source    TEXT NOT NULL,
+    target    TEXT NOT NULL,
+    uid       TEXT NOT NULL,
+    id        TEXT NOT NULL UNIQUE,
+    label     TEXT NOT NULL,
+    title     TEXT NOT NULL,
+    url       TEXT NOT NULL,
+    version   TEXT,
+    published TEXT,
+    -- When it goes out, if known
+    due       TEXT,
+    tags      TEXT NOT NULL,
+    body      TEXT,
+    found_at  TEXT NOT NULL,
+    PRIMARY KEY (source, target, uid)
+);
+
 CREATE TABLE IF NOT EXISTS icons (
     source     TEXT NOT NULL,
     target     TEXT NOT NULL,
@@ -127,6 +145,15 @@ def inbox_id(source: str, target: str, uid: str) -> str:
     """Stable, opaque id of an inbox item"""
     digest = hashlib.sha256(f"{source}\0{target}\0{uid}".encode("utf-8", "surrogatepass"))
     return "i_" + digest.hexdigest()[:16]
+
+
+# kv namespace: ids of upcoming items whose notice waits for the digest
+UPCOMING_HELD = "upcoming_held"
+
+
+def upcoming_id(source: str, target: str, uid: str) -> str:
+    """Stable, opaque id of an upcoming item"""
+    return "u_" + inbox_id(source, target, uid)[2:]
 
 
 def _trim(text: str | None, limit: int) -> str | None:
@@ -540,10 +567,14 @@ class State:
                 "DELETE FROM icons WHERE source || ':' || target NOT IN "
                 "(SELECT key FROM kv WHERE namespace='baseline')"
             ).rowcount
+            removed_upcoming = self._conn.execute(
+                "DELETE FROM upcoming WHERE source || ':' || target NOT IN "
+                "(SELECT key FROM kv WHERE namespace='baseline')"
+            ).rowcount
             self._conn.commit()
             if (
                 removed or removed_validators or stale_marks or removed_rules or removed_links
-                or removed_inbox or removed_icons
+                or removed_inbox or removed_icons or removed_upcoming
             ):
                 # reclaim empty so the file shrinks
                 self._conn.execute("VACUUM")
@@ -981,10 +1012,11 @@ class State:
             self._dirty = True
 
     def inbox_targets(self) -> set[tuple[str, str]]:
-        """Targets with unread items"""
+        """Targets with unread items or upcoming ones"""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT DISTINCT source, target FROM inbox WHERE read_at IS NULL"
+                "SELECT DISTINCT source, target FROM inbox WHERE read_at IS NULL "
+                "UNION SELECT DISTINCT source, target FROM upcoming"
             ).fetchall()
         return {(row["source"], row["target"]) for row in rows}
 
@@ -1004,7 +1036,7 @@ class State:
         return removed
 
     def inbox_drop_unread(self, targets: Iterable[tuple[str, str]]) -> int:
-        """Forget unread items of targets no longer watched"""
+        """Forget unread items of targets no longer watched, and their upcoming items"""
         with self._lock:
             removed = 0
             for source, target in targets:
@@ -1012,6 +1044,9 @@ class State:
                     "DELETE FROM inbox WHERE source=? AND target=? AND read_at IS NULL",
                     (source, target),
                 ).rowcount
+                self._conn.execute(
+                    "DELETE FROM upcoming WHERE source=? AND target=?", (source, target)
+                )
             self._drop_orphans()
             self._conn.commit()
             if removed:
@@ -1019,8 +1054,8 @@ class State:
         return removed
 
     def forget_inbox(self, source: str, targets: Iterable[str]) -> int:
-        """Delete what the app keeps on ``targets``: inbox items, snoozes, priorities,
-        names, latest items, and icons
+        """Delete what the app keeps on ``targets``: inbox items, upcoming items, snoozes,
+        priorities, names, latest items, and icons
         """
         targets = list(targets)
         removed = 0
@@ -1029,6 +1064,9 @@ class State:
                 removed += self._conn.execute(
                     "DELETE FROM inbox WHERE source=? AND target=?", (source, target)
                 ).rowcount
+                self._conn.execute(
+                    "DELETE FROM upcoming WHERE source=? AND target=?", (source, target)
+                )
                 self._conn.execute(
                     "DELETE FROM icons WHERE source=? AND target=?", (source, target)
                 )
@@ -1044,6 +1082,111 @@ class State:
             self._conn.commit()
             self._dirty = True
         return removed
+
+    # upcoming
+
+    def upcoming_targets(self) -> set[tuple[str, str]]:
+        """Targets with an item not out yet, fetched in full"""
+        with self._lock:
+            rows = self._conn.execute("SELECT DISTINCT source, target FROM upcoming").fetchall()
+        return {(row["source"], row["target"]) for row in rows}
+
+    def is_new_upcoming(self, update: Update) -> bool:
+        """If ``update`` wasn't upcoming at the last check"""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM upcoming WHERE source=? AND target=? AND uid=?", update.dedupe_key
+            ).fetchone()
+        return row is None
+
+    def set_upcoming(
+        self,
+        checked: Iterable[tuple[str, str]],
+        updates: Iterable[Update],
+        labels: dict[tuple[str, str], str],
+    ) -> None:
+        """Make each of the ``checked`` targets' upcoming items ``updates``"""
+        now = stamp()
+        when = datetime.now(timezone.utc)
+        by_target: dict[tuple[str, str], list[Update]] = {key: [] for key in checked}
+        for update in updates:
+            by_target.setdefault((update.source, update.target), []).append(update)
+        changed = 0
+        with self._lock:
+            for (source, target), items in by_target.items():
+                uids = [u.uid for u in items]
+                changed += self._conn.execute(
+                    "DELETE FROM upcoming WHERE source=? AND target=? "
+                    f"AND uid NOT IN ({','.join('?' * len(uids))})",
+                    (source, target, *uids),
+                ).rowcount
+                for u in items:
+                    changed += self._conn.execute(
+                        "INSERT INTO upcoming (source, target, uid, id, label, title, url, "
+                        "version, published, due, tags, body, found_at) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                        "ON CONFLICT(source, target, uid) DO UPDATE SET label=excluded.label, "
+                        "title=excluded.title, url=excluded.url, version=excluded.version, "
+                        "published=excluded.published, due=excluded.due, tags=excluded.tags, "
+                        "body=excluded.body",
+                        (
+                            *u.dedupe_key,
+                            upcoming_id(*u.dedupe_key),
+                            labels.get((source, target), target),
+                            u.title,
+                            u.url,
+                            u.version,
+                            stamp(u.published) if u.published else None,
+                            stamp(at) if (at := due(u, when)) else None,
+                            json.dumps(list(u.tags)),
+                            _trim(u.body, INBOX_BODY_LIMIT),
+                            now,
+                        ),
+                    ).rowcount
+            self._conn.commit()
+            if changed:
+                self._dirty = True
+
+    def upcoming_hold(self, ids: Iterable[str]) -> None:
+        """Hold the notice of upcoming items ``ids`` for the digest"""
+        now = stamp()
+        rows = [(UPCOMING_HELD, i, now) for i in ids]
+        if not rows:
+            return
+        with self._lock:
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO kv (namespace, key, value) VALUES (?,?,?)", rows
+            )
+            self._conn.commit()
+            self._dirty = True
+
+    def upcoming_held(self) -> list[dict[str, Any]]:
+        """Upcoming items held for the digest and still not out, oldest found first"""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT upcoming.* FROM upcoming JOIN kv ON kv.namespace=? AND kv.key=upcoming.id "
+                "ORDER BY upcoming.found_at, upcoming.id",
+                (UPCOMING_HELD,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def upcoming_release_held(self) -> None:
+        """The digest went out: hold nothing. One released since was in it as an update"""
+        with self._lock:
+            removed = self._conn.execute(
+                "DELETE FROM kv WHERE namespace=?", (UPCOMING_HELD,)
+            ).rowcount
+            self._conn.commit()
+            if removed:
+                self._dirty = True
+
+    def upcoming(self) -> list[dict[str, Any]]:
+        """Every upcoming item: soonest first, then without a date, newest found first"""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM upcoming ORDER BY due IS NULL, due, found_at DESC, id"
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     # icons
 

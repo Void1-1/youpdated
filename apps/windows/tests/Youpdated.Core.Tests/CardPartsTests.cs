@@ -177,8 +177,9 @@ public class FollowingTests
         // Posts without a version, unless one was set anyway
         Assert.False(FollowingBuilder.TakesInstalled(targets["440"]));
         Assert.True(FollowingBuilder.TakesInstalled(targets["440"] with { Installed = "1.0" }));
-        // Not checked yet
-        Assert.True(FollowingBuilder.TakesInstalled(targets["UC123"]));
+        // Videos have no versions
+        Assert.False(FollowingBuilder.TakesInstalled(targets["UC123"]));
+        Assert.True(FollowingBuilder.TakesInstalled(targets["github.com/python/cpython"] with { Latest = null }));
     }
 
     [Fact]

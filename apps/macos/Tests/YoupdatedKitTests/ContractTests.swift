@@ -7,7 +7,8 @@ import Testing
     nonisolated(unsafe) static let replyTypes: [String: any Decodable.Type] = [
         "hello": HelloReply.self, "unlock": UnlockReply.self, "status": StatusReply.self,
         "check": CheckReply.self, "inbox.list": InboxPage.self, "inbox.mark": MarkReply.self,
-        "inbox.snooze": SnoozeReply.self, "inbox.delete": DeleteReply.self, "targets.list": TargetsReply.self,
+        "inbox.snooze": SnoozeReply.self, "inbox.delete": DeleteReply.self, "upcoming.list": UpcomingReply.self,
+        "targets.list": TargetsReply.self,
         "targets.preview": PreviewReply.self, "targets.add": AddReply.self,
         "targets.remove": RemoveReply.self, "import.preview": ImportPreviewReply.self,
         "import.apply": ImportApplyReply.self, "settings.get": SettingsReply.self,
@@ -107,6 +108,15 @@ import Testing
              "last_checked":null,"last_error":null,"unread":0,"latest":null}
             """#.utf8))
         #expect(old.installed == nil && !old.updateAvailable)
+        #expect(old.versioned && old.noun == "update")
+    }
+
+    @Test func targetsSayWhetherTheirItemsHaveVersions() throws {
+        let targets = try Fixtures.reply("targets.list/ok", as: TargetsReply.self).targets
+        let channel = try #require(targets.first { $0.source == "youtube" })
+        #expect(!channel.versioned && channel.noun == "video")
+        let cpython = try #require(targets.first { $0.key == "github.com/python/cpython" })
+        #expect(cpython.versioned && cpython.noun == "update")
     }
 
     @Test func iconIsBase64() throws {
@@ -167,7 +177,11 @@ import Testing
         ("icon.get/found", Params.Icon(source: "steam", key: "440")),
         ("filters.get/ok", Params.Icon(source: "git", key: "github.com/Void1-1/youpdated")),
         ("filters.set/ok", Params.SetFilters(
-            source: "pypi", key: "django", match: [], skipPrereleases: true, bump: .minor, min: "5.0")),
+            source: "pypi", key: "django", match: [], skipPrereleases: true, skipTags: nil, bump: .minor, min: "5.0")),
+        ("filters.get/channel", Params.Icon(source: "youtube", key: "UC123")),
+        ("filters.set/skip_tags", Params.SetFilters(
+            source: "youtube", key: "UC123", match: [], skipPrereleases: false, skipTags: ["short", "upcoming"],
+            bump: .any, min: nil)),
         ("filters.preview/ok", Params.PreviewFilters(
             source: "git", key: "github.com/Void1-1/youpdated", match: ["app-macos-v*"],
             skipPrereleases: true, bump: nil, min: nil, refresh: nil)),

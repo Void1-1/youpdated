@@ -42,6 +42,8 @@ public sealed record InboxSnoozeReply(DateTimeOffset Until);
 
 public sealed record InboxDeleteReply(int Deleted, int Unread);
 
+public sealed record UpcomingListReply(IReadOnlyList<UpcomingItem> Items);
+
 public sealed record TargetsListReply(IReadOnlyList<Target> Targets);
 
 public sealed record PreviewReply(
@@ -51,7 +53,9 @@ public sealed record PreviewReply(
     string Display,
     bool AlreadyWatching,
     PreviewItem? Newest,
-    string? FetchError);
+    string? FetchError,
+    // Its items can have versions
+    bool Versioned = true);
 
 public sealed record TargetsAddReply(
     string Section,
@@ -94,7 +98,13 @@ public sealed record Filters(
     Bump Bump,
     string? Min,
     bool Editable,
-    string? Reason);
+    string? Reason,
+    // Tags of its items the source offers to skip, each a toggle. An engine before them sends none
+    IReadOnlyList<FilterSkipTag>? SkipTags = null);
+
+/// <summary>A tag the Filters dialog offers to skip: <c>short</c>, <c>upcoming</c></summary>
+/// <param name="Inherited">The config skips it for the whole source</param>
+public sealed record FilterSkipTag(string Tag, bool Skipped, bool Inherited);
 
 public sealed record FilterVersion(string Version, bool Prerelease, bool Kept);
 

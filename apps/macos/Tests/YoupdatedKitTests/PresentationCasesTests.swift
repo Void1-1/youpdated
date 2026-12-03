@@ -28,10 +28,30 @@ import Testing
             let says: String
         }
 
+        struct UpcomingDueCase: Decodable {
+            let now: String
+            let due: String?
+            let says: String
+        }
+
+        struct LatestTitleCase: Decodable {
+            let version: String?
+            let title: String
+            let says: String?
+        }
+
         let palette: [String]
         let targets: [TargetCase]
         let since: [SinceCase]
         let installed: [InstalledCase]
+        struct SkipTagCase: Decodable {
+            let tag: String
+            let says: String
+        }
+
+        let latestTitle: [LatestTitleCase]
+        let upcomingDue: [UpcomingDueCase]
+        let skipTag: [SkipTagCase]
     }
 
     static let cases: Cases = {
@@ -69,6 +89,18 @@ import Testing
         #expect(Feed.since(try parse(item.found), now: try parse(item.now), calendar: calendar) == item.says)
     }
 
+    /// When an upcoming item is due
+    @Test(arguments: cases.upcomingDue.indices)
+    func upcomingDue(_ index: Int) throws {
+        let item = Self.cases.upcomingDue[index]
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.locale = Locale(identifier: "en_US")
+        let parse = { (text: String) in try #require(ContractCoding.parseTimestamp(text + "Z")) }
+        let due = try item.due.map { try parse($0) }
+        #expect(Feed.due(due, now: try parse(item.now), calendar: calendar) == item.says)
+    }
+
     /// Following's version column
     @Test(arguments: cases.installed.indices)
     func installed(_ index: Int) throws {
@@ -79,5 +111,20 @@ import Testing
         target.updateAvailable = item.updateAvailable
         let row = try #require(Following.build(targets: [target], items: []).groups.first?.rows.first)
         #expect(row.text == item.says)
+    }
+
+    @Test(arguments: cases.latestTitle.indices)
+    func latestTitle(_ index: Int) throws {
+        let item = Self.cases.latestTitle[index]
+        var target = try #require(try Fixtures.reply("targets.list/ok", as: TargetsReply.self).targets.first { !$0.starred })
+        target.latest = Target.Latest(version: item.version, title: item.title, published: nil)
+        let row = try #require(Following.build(targets: [target], items: []).groups.first?.rows.first)
+        #expect(row.latestTitle == item.says)
+    }
+
+    @Test(arguments: cases.skipTag.indices)
+    func skipTag(_ index: Int) {
+        let item = Self.cases.skipTag[index]
+        #expect(FiltersText.skipTag(item.tag) == item.says)
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 import YoupdatedKit
 
-/// Which versions are reported for an item: `filters.get`, `.preview`, and `.set`
+/// Which versions and kinds of item are reported for an item: `filters.get`, `.preview`, and `.set`
 public struct FiltersSheet: View {
     let target: Target
     @Environment(AppModel.self) private var model
@@ -62,27 +62,47 @@ private struct FiltersForm: View {
             if let reason = filters.saved?.reason {
                 Label(reason, systemImage: "lock.fill").foregroundStyle(.secondary)
             }
+            if filters.hasNothing {
+                Text(String(localized: "Nothing to filter for this source."))
+                    .foregroundStyle(.secondary)
+            }
             Form {
-                versions
-                Divider().padding(.vertical, 4)
-                Section {
-                    Toggle(String(localized: "Skip prereleases"), isOn: $filters.draft.skipPrereleases)
-                        .disabled(filters.saved?.skipPrereleasesInherited == true)
-                        .help(filters.saved?.skipPrereleasesInherited == true
-                              ? String(localized: "The config skips them for this source")
-                              : String(localized: "Alphas, betas, release candidates, and nightlies"))
-                    Picker(String(localized: "Report"), selection: $filters.draft.bump) {
-                        ForEach(Bump.allCases, id: \.self) { Text(FiltersText.bump($0)).tag($0) }
+                if filters.editsVersions {
+                    versions
+                    Divider().padding(.vertical, 4)
+                    Section {
+                        Toggle(String(localized: "Skip prereleases"), isOn: $filters.draft.skipPrereleases)
+                            .disabled(filters.saved?.skipPrereleasesInherited == true)
+                            .help(filters.saved?.skipPrereleasesInherited == true
+                                  ? String(localized: "The config skips them for this source")
+                                  : String(localized: "Alphas, betas, release candidates, and nightlies"))
+                        Picker(String(localized: "Report"), selection: $filters.draft.bump) {
+                            ForEach(Bump.allCases, id: \.self) { Text(FiltersText.bump($0)).tag($0) }
+                        }
+                        TextField(String(localized: "Nothing before"), text: $filters.draft.min,
+                                  prompt: Text(String(localized: "Any version")))
+                            .help(String(localized: "A standard version number"))
                     }
-                    TextField(String(localized: "Nothing before"), text: $filters.draft.min,
-                              prompt: Text(String(localized: "Any version")))
-                        .help(String(localized: "A standard version number"))
+                }
+                if !filters.skipTags.isEmpty {
+                    if filters.editsVersions { Divider().padding(.vertical, 4) }
+                    Section {
+                        ForEach(filters.skipTags) { tag in
+                            Toggle(FiltersText.skipTag(tag.tag), isOn: skipped(tag.tag))
+                                .disabled(tag.inherited)
+                                .help(tag.inherited
+                                      ? String(localized: "The config skips them for this source")
+                                      : FiltersText.skipTagHelp(tag.tag) ?? "")
+                        }
+                    }
                 }
             }
             .formStyle(.columns)
             .disabled(!filters.isEditable || filters.phase == .saving)
             .onChange(of: filters.draft) { filters.draftChanged() }
-            FiltersPreviewLine(filters: filters)
+            if filters.editsVersions {
+                FiltersPreviewLine(filters: filters)
+            }
             if let problem = filters.problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .symbolRenderingMode(.multicolor)
@@ -118,6 +138,14 @@ private struct FiltersForm: View {
                 }
             }
         }
+    }
+
+    private func skipped(_ tag: String) -> Binding<Bool> {
+        Binding(
+            get: { filters.draft.skipped.contains(tag) },
+            set: { on in
+                if on { filters.draft.skipped.insert(tag) } else { filters.draft.skipped.remove(tag) }
+            })
     }
 
     private func ticked(_ pattern: String) -> Binding<Bool> {

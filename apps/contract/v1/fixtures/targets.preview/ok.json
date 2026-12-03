@@ -20,6 +20,7 @@
       "version": "v3.14.7",
       "published": "2026-10-28T14:02:11Z"
     },
-    "fetch_error": null
+    "fetch_error": null,
+    "versioned": true
   }
 }

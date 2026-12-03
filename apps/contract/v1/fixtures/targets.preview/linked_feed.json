@@ -20,6 +20,7 @@
       "version": null,
       "published": "2026-11-21T02:58:09Z"
     },
-    "fetch_error": null
+    "fetch_error": null,
+    "versioned": true
   }
 }

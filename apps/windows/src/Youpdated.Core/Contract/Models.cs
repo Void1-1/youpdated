@@ -43,7 +43,12 @@ public sealed record Target(
     // The entry's `installed:` version as written. An engine before installed versions sends neither
     string? Installed = null,
     // A release later than Installed has been seen
-    bool UpdateAvailable = false)
+    bool UpdateAvailable = false,
+    // Its items can have versions. False for videos and news posts: no version filters or installed version.
+    // An engine before it sends neither
+    bool Versioned = true,
+    // What one of its items is called, in English: "video", "post", "update"
+    string Noun = "update")
 {
     public TargetKey AsKey() => new(Source, Key);
 }
@@ -70,6 +75,26 @@ public sealed record InboxItem(
 
     /// <summary>When it came out, or when it was found if no date</summary>
     public DateTimeOffset When => Published ?? FoundAt;
+}
+
+/// <summary>An unreleased item. A check reports it as new once it's out</summary>
+public sealed record UpcomingItem(
+    string Id,
+    string Source,
+    string Target,
+    string Display,
+    string Title,
+    string Url,
+    string? Version,
+    DateTimeOffset? Published,
+    DateTimeOffset? Due,
+    IReadOnlyList<string> Tags,
+    string? Body,
+    DateTimeOffset FoundAt,
+    Priority Priority,
+    bool Starred)
+{
+    public TargetKey TargetKey => new(Source, Target);
 }
 
 /// <summary>The newest item the engine has seen for a target</summary>

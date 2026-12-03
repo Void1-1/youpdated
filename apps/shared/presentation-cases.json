@@ -294,5 +294,75 @@
       "update_available": false,
       "says": "4.5.1"
     }
+  ],
+  "latest_title": [
+    {
+      "version": null,
+      "title": "Devlog 12: new maps",
+      "says": "Devlog 12: new maps"
+    },
+    {
+      "version": null,
+      "title": "  Big\n  update\ttrailer ",
+      "says": "Big update trailer"
+    },
+    {
+      "version": "",
+      "title": "A post",
+      "says": "A post"
+    },
+    {
+      "version": null,
+      "title": " \n ",
+      "says": null
+    },
+    {
+      "version": "v1.2.0",
+      "title": "Release 1.2.0",
+      "says": null
+    }
+  ],
+  "upcoming_due": [
+    {
+      "now": "2026-10-30T15:00:00",
+      "due": null,
+      "says": "Date not known"
+    },
+    {
+      "now": "2026-10-30T15:00:00",
+      "due": "2026-10-30T14:00:00",
+      "says": "Due any time now"
+    },
+    {
+      "now": "2026-10-30T15:00:00",
+      "due": "2026-10-30T23:30:00",
+      "says": "Due later today"
+    },
+    {
+      "now": "2026-10-30T22:00:00",
+      "due": "2026-10-31T01:00:00",
+      "says": "Due tomorrow"
+    },
+    {
+      "now": "2026-10-30T15:00:00",
+      "due": "2026-11-01T09:00:00",
+      "says": "Due Sunday"
+    },
+    {
+      "now": "2026-10-30T15:00:00",
+      "due": "2026-11-05T20:00:00",
+      "says": "Due Thursday"
+    },
+    {
+      "now": "2026-10-30T15:00:00",
+      "due": "2026-11-06T09:00:00",
+      "says": "Due Nov 6"
+    }
+  ],
+  "skip_tag": [
+    { "tag": "short", "says": "Skip Shorts" },
+    { "tag": "upcoming", "says": "Hide upcoming items" },
+    { "tag": "live", "says": "Skip live streams" },
+    { "tag": "news", "says": "Skip “news”" }
   ]
 }

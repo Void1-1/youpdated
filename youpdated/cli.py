@@ -2116,7 +2116,8 @@ def cmd_check(args: argparse.Namespace, console: Console) -> int:
                 except OSError as exc:
                     raise ConfigError(f"--rss: cannot write {rss_path}: {exc}") from exc
                 status.print(
-                    f"[dim]Wrote {len(result.updates)} entries to {escape(str(rss_path))}[/]"
+                    f"[dim]Wrote {len(result.updates) + len(result.announced)} entries to "
+                    f"{escape(str(rss_path))}[/]"
                 )
             if not args.no_save:
                 record(state, result, by="cli")
@@ -2127,7 +2128,7 @@ def cmd_check(args: argparse.Namespace, console: Console) -> int:
                 labels = {(t.source, t.key): t.display for t in result.targets}
                 # app priorities apply here too, digest doesn't
                 failures = notify.send(
-                    result.updates, labels, notify_config, client, state.priorities(),
+                    result.updates + result.announced, labels, notify_config, client, state.priorities(),
                     installed=notify.installed_versions(result.targets),
                 )
                 result.errors.extend(failures)

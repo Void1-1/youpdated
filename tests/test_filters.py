@@ -191,6 +191,7 @@ PLAIN = {
     "match": [],
     "skip_prereleases": False,
     "skip_prereleases_inherited": False,
+    "skip_tags": [],
     "bump": "any",
     "min": None,
     "editable": True,
