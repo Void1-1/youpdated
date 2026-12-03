@@ -76,6 +76,95 @@ def test_a_feed_from_the_apps_defaults(machine):
     assert (item.source, item.entry, item.version) == ("sparkle", "https://example.com/appcast.xml", "5.0.9")
 
 
+def test_setapps_folder_is_skipped_with_a_note(machine):
+    setapp = machine / "Applications" / "Setapp"
+    install(setapp, "ProtonVPN", "ProtonVPN.plist")
+    install(machine / "Applications" / "Utilities", "UTM", "UTM.plist")
+    scanner = Scanner([machine / "Applications"], machine / "Preferences")
+    assert list(scanner.scan()) == []
+    assert scanner.notes == [
+        f"skipped 1 app in {setapp}: Setapp updates its apps itself, and their feeds are likely for developers' "
+        "builds, with releases Setapp may not have published. Use `youpdated add` to watch anyway"
+    ]
+    install(setapp, "Xcode", "Xcode.plist", receipt=True)
+    list(scanner.scan())
+    (note,) = scanner.notes
+    assert note.startswith(f"skipped 2 apps in {setapp}: ")
+    shutil.rmtree(setapp)
+    setapp.mkdir()
+    install(machine / "Applications" / "Utilities", "ProtonVPN", "ProtonVPN.plist")
+    (item,) = scanner.scan()
+    assert item.entry == PROTON_FEED and scanner.notes == []
+
+
+def saved_feed(machine: Path, feed: str) -> None:
+    """UTM, with ``feed`` written to its defaults"""
+    install(machine / "Applications", "UTM", "UTM.plist")
+    (machine / "Preferences" / "com.utmapp.UTM.plist").write_bytes(
+        plistlib.dumps({"SUFeedURL": feed}, fmt=plistlib.FMT_BINARY)
+    )
+
+
+@pytest.mark.parametrize(("feed", "why"), [
+    ("https://example.com/appcast.xml?license=SECRET-1234", "a query string"),
+    ("https://example.com/appcast.xml?SECRET-1234", "a query string"),
+    ("https://someone:SECRET-1234@example.com/appcast.xml", "a user name or password"),
+])
+def test_a_saved_feed_that_can_hold_an_id_is_skipped_with_a_note(machine, feed, why):
+    saved_feed(machine, feed)
+    scanner = Scanner([machine / "Applications"], machine / "Preferences")
+    assert list(scanner.scan()) == []
+    (note,) = scanner.notes
+    assert note.startswith("skipped UTM: ") and why in note and "`defaults read com.utmapp.UTM SUFeedURL`" in note
+    assert "SECRET" not in note and "license=" not in note
+
+
+def test_a_feed_in_the_plist_keeps_its_query(machine):
+    app = install(machine / "Applications", "ProtonVPN", "ProtonVPN.plist")
+    info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    info["SUFeedURL"] = PROTON_FEED + "?channel=stable"
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+    scanner = Scanner([machine / "Applications"], machine / "Preferences")
+    (item,) = scanner.scan()
+    assert item.entry == PROTON_FEED + "?channel=stable"
+    assert scanner.notes == []
+
+
+def test_a_plain_http_feed_is_added_with_a_note(machine):
+    saved_feed(machine, "http://example.com/appcast.xml")
+    scanner = Scanner([machine / "Applications"], machine / "Preferences")
+    (item,) = scanner.scan()
+    assert item.entry == "http://example.com/appcast.xml"
+    (note,) = scanner.notes
+    assert note == (
+        "the feed for UTM is plain http://, so anyone between you and example.com can see and change "
+        "output. Added anyway. If the feed works over https://, change it in your config"
+    )
+    # Each scan's own
+    (machine / "Preferences" / "com.utmapp.UTM.plist").unlink()
+    assert list(scanner.scan()) == [] and scanner.notes == []
+
+
+def test_a_feed_that_isnt_a_url_is_passed_over(machine):
+    saved_feed(machine, "http://[::1/appcast.xml")
+    scanner = Scanner([machine / "Applications"], machine / "Preferences")
+    assert list(scanner.scan()) == [] and scanner.notes == []
+
+
+def test_the_notes_reach_youpdated_scan(machine, monkeypatch):
+    import youpdated_scanning
+
+    saved_feed(machine, "https://example.com/appcast.xml?id=SECRET")
+    scanner = Scanner([machine / "Applications"], machine / "Preferences")
+    monkeypatch.setattr(scanner, "available", lambda: True)
+    monkeypatch.setitem(youpdated_scanning.SCANNERS, "apps", scanner)
+    found = Found()
+    assert youpdated_scanning.scan(found, ["apps"]) == []
+    (warning,) = found.warnings
+    assert warning.startswith("apps: skipped UTM: ") and "SECRET" not in warning
+    assert found.entries == {}
+
+
 def test_a_receipt_wins_over_a_feed(machine):
     install(machine / "Applications", "ProtonVPN", "ProtonVPN.plist", receipt=True)
     (item,) = scan(machine)
