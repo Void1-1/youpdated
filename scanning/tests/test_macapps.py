@@ -136,7 +136,10 @@ def test_a_plain_http_feed_is_added_with_a_note(machine):
     (item,) = scanner.scan()
     assert item.entry == "http://example.com/appcast.xml"
     (note,) = scanner.notes
-    assert note.startswith("the feed for UTM is plain http://") and "example.com" in note
+    assert note == (
+        "the feed for UTM is plain http://, so anyone between you and example.com can see and change "
+        "output. Added anyway. If the feed works over https://, change it in your config"
+    )
     # Each scan's own
     (machine / "Preferences" / "com.utmapp.UTM.plist").unlink()
     assert list(scanner.scan()) == [] and scanner.notes == []
