@@ -129,7 +129,7 @@ If a dependency is found that no source can watch, it is listed as skipped: a de
 
 - **steam**: games in every Steam library, from their app manifests. On macOS, a library on another drive (`/Volumes/...`) or in Desktop, Documents, Downloads, or iCloud Drive is passed over with a warning, because macOS asks before the terminal can read those. `scan --only steam` reads it, after macOS asks you.
 - **homebrew**: formulae and casks you installed. A cask's app isn't also added as its Sparkle feed.
-- **winget** (Windows): programs and Store apps winget can identify, under their winget id. Runtimes apps install on their own (VC++ Redistributable, the Windows App SDK) are left out.
+- **winget** (Windows): programs and Store apps winget can identify, under their winget id. Runtimes apps install on their own (VC++ Redistributable, the Windows App SDK) are left out. A program whose installer writes a version unlike winget's (Python 3.14.10 writes `3.14.10150.0`) is added without one.
 - **flatpak** (Linux): apps installed from Flathub, under `flathub`.
 - **pipx** and **uv**: Python apps installed with `pipx install` or `uv tool install`, under `pypi`. Ones installed from git, a URL, a path, or another index are left out, and so is Youpdated itself.
 - **npm**: packages installed with `npm install -g`, under `npm`, except npm and corepack, which come with Node.js, and packages `npm link`ed.
@@ -137,8 +137,8 @@ If a dependency is found that no source can watch, it is listed as skipped: a de
 - **go**: programs installed with `go install module@version`, under `go`, read from each program's build info. Ones built from a checkout (`(devel)`) are left out.
 - **dotnet**: .NET tools installed with `dotnet tool install -g`, under `nuget`. Needs the .NET 8 SDK or later.
 - **browsers** (macOS, Linux): Chrome, Brave, Firefox, and Edge, under `browser`. Only the stable channel is found. On Windows, winget finds them.
-- **apps** (macOS): apps in `/Applications` and `~/Applications` from the App Store, under `appstore`, or with a Sparkle feed, under `sparkle`. An App Store app is added by its bundle id, unless the config already lists it by number. iPhone and iPad apps aren't read.
-- **electron**: Electron apps that update from GitHub releases (their `app-update.yml` says `provider: github`), under `git`. An app winget or Homebrew installed is left to them.
+- **apps** (macOS): apps in `/Applications` and `~/Applications` from the App Store, under `appstore`, or with a Sparkle feed, under `sparkle`. An App Store app is added by its bundle id, unless the config already lists it by number. A feed an app saved to its own settings is passed over with a warning when it has a query string or a user name, which can be a license or install id, and a plain `http://` feed is added with a warning. Apps in `/Applications/Setapp` are passed over with a warning: Setapp updates them itself, and their feeds are likely for the developers' own builds. iPhone and iPad apps aren't read.
+- **electron**: Electron apps that update from GitHub releases (their `app-update.yml` says `provider: github`), under `git`. An app winget or Homebrew installed is left to them, and Setapp's are passed over.
 
 Each find's installed version is written as its entry's [`installed:`](configuration.md#installed-versions), so the first check reports what's out since. Scanning again updates it on entries that already have one, and leaves alone those that don't. A version that's numbered differently from the source's releases isn't written.
 

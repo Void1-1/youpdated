@@ -125,6 +125,25 @@ def test_what_winget_export_found_less_runtimes(root, scan):
     assert finds["Microsoft.Outlook"].version == "1.2026.1026.100"
 
 
+def test_no_installed_version_where_installers_number_versions_differently(root, scan):
+    finds = {item.entry: item for item in scan(root)}
+    assert finds["Python.Python.3.14"].version is None
+    assert (finds["Git.Git"].version, finds["Microsoft.AppInstaller"].version) == ("2.56.1", "1.29.380.0")
+
+
+def test_an_arp_range_is_any_bound_set(root):
+    with sqlite3.connect(root / "Public" / "index.db") as db:
+        db.execute("UPDATE packages SET arp_min_version = '' WHERE id = 'Git.Git'")
+        db.execute("UPDATE packages SET arp_max_version = '1.0' WHERE id = 'jqlang.jq'")
+    db.close()
+    index = Index(root / "Public" / "index.db")
+    assert index.numbers_installs_apart("Python.Python.3.14")
+    assert index.numbers_installs_apart("jqlang.jq")
+    assert not index.numbers_installs_apart("Git.Git")
+    assert not index.numbers_installs_apart("7zip.7zip")
+    index.close()
+
+
 def test_every_find_is_one_the_winget_source_reads(root, scan):
     found = Found()
     for item in scan(root):

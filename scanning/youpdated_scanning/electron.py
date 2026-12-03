@@ -1,7 +1,7 @@
 """Electron apps updated from GitHub releases
 
 Apps built with electron-builder have ``app-update.yml``, what its updater (electron-updater) reads:
-- macOS: ``Contents/Resources/app-update.yml`` in each app the apps scanner reads
+- macOS: ``Contents/Resources/app-update.yml`` in each app the apps scanner reads, not Setapp's (see macapps)
 - Windows: ``resources\\app-update.yml`` in each folder of ``%LOCALAPPDATA%\\Programs`` (a per-user install) and the
   Program Files folders
 - Linux: ``resources/app-update.yml`` in each folder of ``/opt``, where its .deb and .rpm packages install

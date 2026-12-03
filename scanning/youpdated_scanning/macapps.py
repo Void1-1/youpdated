@@ -10,6 +10,15 @@ Each ``.app`` in ``/Applications`` and ``~/Applications`` (and one folder deep) 
 Some apps set their feed outside the plist. Those are found when the app has written the feed to its defaults
 (``~/Library/Preferences/<bundle id>.plist``). A sandboxed app's defaults are in its container, which macOS asks for confirmation before reading, so those are ignored.
 
+A feed in its defaults belongs to that user's copy of the app, and some apps put a license or install id in its
+query string. URLs get printed, so a feed from defaults with a query string, or a user name or password, is skipped
+with a note instead of copied into the config. A feed in ``Info.plist`` is the same for every copy, since the plist is
+code signed. A plain ``http://`` feed is added with a warning.
+
+Setapp installs its apps in a ``Setapp`` folder in ``/Applications``, and updates them itself. Those are its own builds,
+so a feed or ``app-update.yml`` in one is likely a developer's for the copy they sell, with releases Setapp may not
+have shipped yet. Every scanner reading apps through ``bundles()`` skips that folder, and this one warns about it.
+
 iPhone/iPad apps installed on a Mac have a ``Wrapper/`` instead of ``Contents/``, and aren't read yet.
 """
 
@@ -19,6 +28,7 @@ import plistlib
 import sys
 from pathlib import Path
 from typing import Any, ClassVar, Iterable, Iterator, Sequence
+from urllib.parse import SplitResult, urlsplit
 from xml.parsers.expat import ExpatError
 
 from .base import Installed, ScanError, run
@@ -31,12 +41,24 @@ def app_dirs() -> list[Path]:
 
 
 def bundles(directory: Path) -> Iterator[Path]:
-    """The ``.app``s in ``directory`` and in its folders (``Utilities``)"""
+    """The ``.app``s in ``directory`` and in its folders (``Utilities``), except Setapp's"""
     for child in _children(directory):
         if child.suffix == ".app":
             yield child
-        elif child.is_dir() and not child.is_symlink():
+        elif child.is_dir() and not child.is_symlink() and not _is_setapp(child):
             yield from (grandchild for grandchild in _children(child) if grandchild.suffix == ".app")
+
+
+def _is_setapp(folder: Path) -> bool:
+    return folder.name.casefold() == "setapp"
+
+
+def setapp_bundles(directory: Path) -> tuple[Path, list[Path]] | None:
+    """Setapp's folder in ``directory`` and the ``.app``s ``bundles()`` passed over in it"""
+    for child in _children(directory):
+        if _is_setapp(child) and child.is_dir() and not child.is_symlink():
+            return child, [app for app in _children(child) if app.suffix == ".app"]
+    return None
 
 
 def _children(directory: Path) -> list[Path]:
@@ -55,6 +77,15 @@ def read_plist(path: Path) -> dict[str, Any] | None:
     return loaded if isinstance(loaded, dict) else None
 
 
+def _private(url: SplitResult) -> str | None:
+    """What in ``url`` can be sensitive: a query string, or a user name or password"""
+    if url.query:
+        return "a query string"
+    if url.username is not None or url.password is not None:
+        return "a user name or password"
+    return None
+
+
 def _text(info: dict[str, Any], *keys: str) -> str | None:
     for key in keys:
         value = info.get(key)
@@ -70,13 +101,24 @@ class MacAppsScanner:
 
     def __init__(self, dirs: Sequence[Path] | None = None, preferences: Path | None = None) -> None:
         self.dirs, self.preferences = dirs, preferences
+        # Feeds the last scan skipped or flagged, for `scan()` to warn with
+        self.notes: list[str] = []
 
     def available(self) -> bool:
         return sys.platform == "darwin" and bool(app_dirs())
 
     def scan(self) -> Iterable[Installed]:
+        self.notes = []
         preferences = self.preferences or Path.home() / "Library" / "Preferences"
         for directory in app_dirs() if self.dirs is None else self.dirs:
+            setapp = setapp_bundles(directory)
+            if setapp and setapp[1]:
+                folder, apps = setapp
+                self.notes.append(
+                    f"skipped {len(apps)} app{'' if len(apps) == 1 else 's'} in {folder}: Setapp updates its apps itself, "
+                    "and their feeds are likely for developers' builds, with releases Setapp may not have published. "
+                    "Use `youpdated add` to watch anyway"
+                )
             for app in bundles(directory):
                 found = self.read(app, preferences)
                 if found is not None:
@@ -98,12 +140,33 @@ class MacAppsScanner:
         # A feed without `sparkle:shortVersionString` shows `sparkle:version`, the bundle version, the same way
         version = short or _text(info, "CFBundleVersion")
         feed = _text(info, "SUFeedURL")
+        saved = False
         if feed is None and bundle_id and "/" not in bundle_id:
             defaults = read_plist(preferences / f"{bundle_id}.plist")
             feed = _text(defaults, "SUFeedURL") if defaults else None
-        if feed is not None:
-            return Installed("sparkle", feed, name, version, where)
-        return None
+            saved = feed is not None
+        if feed is None:
+            return None
+        try:
+            url = urlsplit(feed)
+        except ValueError:
+            # Not a URL the sparkle source could read either (`http://[::1`)
+            return None
+        private = _private(url) if saved else None
+        if private:
+            # Only where to look
+            self.notes.append(
+                f"skipped {name}: the feed URL saved in its settings has {private}, which can hold a license "
+                f"or install id, so it isn't copied into your config. `defaults read {bundle_id} SUFeedURL` shows it. "
+                "Add it with `youpdated add sparkle '<url>'` if desired"
+            )
+            return None
+        if url.scheme == "http" and url.hostname:
+            self.notes.append(
+                f"the feed for {name} is plain http://, so anyone between you and {url.hostname} can see and change "
+                "output. Added anyway. If the feed works over https://, change it in your config"
+            )
+        return Installed("sparkle", feed, name, version, where)
 
     def app_store_number(self, app: Path) -> str | None:
         """``app``'s App Store number as Spotlight indexed it, if it did. ``mdls`` only reads the local index"""

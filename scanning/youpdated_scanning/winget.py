@@ -95,6 +95,11 @@ class Index:
         rows = self._query("SELECT id, name FROM packages WHERE id = ? COLLATE NOCASE", (package_id,))
         return (rows[0][0], rows[0][1]) if rows else None
 
+    def numbers_installs_apart(self, package_id: str) -> bool:
+        """If any of ``package_id``'s installers writes a version differently than the package's"""
+        rows = self._query("SELECT arp_min_version, arp_max_version FROM packages WHERE id = ?", (package_id,))
+        return any(value for row in rows for value in row)
+
     def match_program(self, program: Program) -> tuple[str, str] | None:
         """The package ``program`` is, if exactly one is"""
         if program.key.endswith(f"_{SOURCE_FAMILY}"):
@@ -289,15 +294,21 @@ class WingetScanner:
         seen: set[str] = set()
         try:
             found: list[Installed] = []
+
+            def version(package_id: str, installed: str | None) -> str | None:
+                return None if installed is None or index.numbers_installs_apart(package_id) else installed
+
             for program in programs:
                 match = index.match_program(program)
                 if match:
-                    found.append(Installed("winget", match[0], match[1], program.version, install_location(program)))
+                    found.append(Installed(
+                        "winget", match[0], match[1], version(match[0], program.version), install_location(program),
+                    ))
             for full in packages:
                 package = parse_package_full_name(full)
                 match = index.match_package(package) if package else None
                 if match:
-                    found.append(Installed("winget", match[0], match[1], package.version))
+                    found.append(Installed("winget", match[0], match[1], version(match[0], package.version)))
         finally:
             index.close()
         for item in found:

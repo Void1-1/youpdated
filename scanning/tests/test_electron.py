@@ -38,7 +38,12 @@ def test_a_mac_app_updating_from_github(tmp_path):
     assert item.where == app.resolve()
 
 
-def test_other_providers_and_none_are_passed_over(tmp_path):
+def test_setapps_apps_are_skipped(tmp_path):
+    mac_app(tmp_path / "Setapp", "Some App", GITHUB)
+    assert list(ElectronScanner([tmp_path], platform="darwin").scan()) == []
+
+
+def test_other_providers_and_none_are_skipped(tmp_path):
     mac_app(tmp_path, "CurseForge", fixture("curseforge-gitlab.yml"))
     mac_app(tmp_path, "Vernier Graphical Analysis", fixture("vernier-generic.yml"))
     mac_app(tmp_path, "Plain", None)
@@ -46,7 +51,7 @@ def test_other_providers_and_none_are_passed_over(tmp_path):
     assert list(ElectronScanner([tmp_path], platform="darwin").scan()) == []
 
 
-def test_a_private_repo_is_passed_over():
+def test_a_private_repo_is_skipped():
     assert github_repo({"provider": "github", "owner": "someone", "repo": "app", "private": True}) is None
     assert github_repo({"provider": "github", "owner": "someone", "repo": "app", "private": False}) == "github.com/someone/app"
 
