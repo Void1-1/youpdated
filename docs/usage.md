@@ -79,7 +79,8 @@ youpdated init --encrypt               # starter config written encrypted from t
 youpdated init work                    # a new named config
 youpdated configs                      # list configs, with what each watches
 youpdated configs rm work              # delete a named config and its history
-youpdated configs migrate              # move a config from before named configs into configs/
+youpdated migrate --test               # what updating every config to the v1 format changes
+youpdated migrate                      # update them (needed once before v1.0.0)
 youpdated encrypt                      # lock the config and history behind a passphrase
 youpdated decrypt                      # convert them back to plain files
 youpdated uninstall --test             # list all tool files and the package

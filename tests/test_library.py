@@ -296,11 +296,11 @@ def test_library_warnings_point_at_no_cli_command(tmp_path):
     old_style = {"privacy": {"jitter": [0, 0]}, "sources": {"pypi": ["httpx"]}}
     (warning,) = youpdated.parse_config(old_style).warnings
     assert "`privacy` belongs under `settings:`" in warning
-    assert "youpdated edit" not in warning
+    assert "youpdated migrate" not in warning
     path = tmp_path / "host.yaml"
     path.write_text("privacy:\n  jitter: [0, 0]\nsources:\n  pypi: [httpx]\n")
     assert youpdated.load_config(path).warnings == [warning]
-    assert parse_config(old_style).warnings == [f"{warning}. Run `youpdated edit` to fix"]
+    assert parse_config(old_style).warnings == [f"{warning}. Run `youpdated migrate` to fix"]
 
 
 def test_encrypted_history_without_a_passphrase_asks_for_one(tmp_path):
