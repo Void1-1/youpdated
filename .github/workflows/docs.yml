@@ -6,12 +6,18 @@ name: docs
 # docs cover features that aren't released yet. To publish a fix between
 # releases, run this by hand and pick the release's tag under "Use workflow
 # from".
+#
+# News (docs/blog/) and the banner (overrides/announcement.html) are the
+# exception: they're always published from main, on top of whatever release's
+# docs are published, and a push to main that changes them publishes the
+# latest CLI release's docs with them.
 on:
   push:
     branches: [main]
     paths:
       - "docs/**"
       - "website/**"
+      - "overrides/**"
       - "zensical.toml"
       - "README.md"
       - "CHANGELOG.md"
@@ -23,6 +29,7 @@ on:
     paths:
       - "docs/**"
       - "website/**"
+      - "overrides/**"
       - "zensical.toml"
       - "README.md"
       - "CHANGELOG.md"
@@ -46,8 +53,44 @@ jobs:
     name: build and check
     if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.publish.outputs.deploy }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Pick what to publish
+        id: publish
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          news="docs/blog overrides/announcement.html"
+          deploy=false
+          case "$EVENT" in
+            release|workflow_dispatch) deploy=true ;;
+            push)
+              # Exits 1 for a change, and also if BEFORE is unknown
+              if ! git diff --quiet "$BEFORE" HEAD -- $news; then
+                # Releases list newest first. App releases' tags don't start with v
+                tag=$(gh release list --exclude-drafts --limit 100 --json tagName \
+                  --jq '[.[].tagName | select(startswith("v"))][0] // empty')
+                # Releases from before the banner can't carry news
+                if [ -z "$tag" ] || ! git cat-file -e "$tag:overrides/main.html" 2>/dev/null; then
+                  echo "No release has the news page yet, so this only checks main"
+                else
+                  echo "Publishing $tag's docs with main's news"
+                  git checkout --quiet "$tag"
+                  deploy=true
+                fi
+              fi ;;
+          esac
+          if [ "$deploy" = true ]; then
+            rm -rf docs/blog
+            git checkout --quiet origin/main -- $news
+          fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
@@ -60,7 +103,7 @@ jobs:
 
   deploy:
     needs: build
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    if: needs.build.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write

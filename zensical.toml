@@ -10,6 +10,7 @@ site_dir = "build/site"
 
 nav = [
   { "Home" = "index.md" },
+  { "News" = "blog/index.md" },
   { "Apps" = [
     { "Youpdated for Mac" = "macos-app.md" },
     { "Youpdated for Windows" = "windows-app.md" },
@@ -41,11 +42,14 @@ invalid_links = false
 
 [project.theme]
 language = "en"
+# The banner (overrides/announcement.html) and its dismiss button
+custom_dir = "overrides"
 logo = "assets/icon.svg"
 favicon = "assets/icon.svg"
 # Prevent Google font requests
 font = false
 features = [
+  "announce.dismiss",
   "content.code.copy",
   "content.tabs.link",
   "navigation.footer",
@@ -81,6 +85,18 @@ toggle.name = "Switch to system preference"
 
 [project.plugins.tags]
 
+# News, in docs/blog/posts/
+[project.plugins.blog]
+
+# The news feed, news.xml
+[project.plugins.rss]
+match_path = "blog/posts/.*"
+date_from_meta.as_creation = "date"
+feeds_filenames.rss_created = "news.xml"
+json_feed_enabled = false
+# Whole posts, or up to a "more" comment
+abstract_chars_count = -1
+
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
 link = "https://github.com/Void1-1/youpdated"
@@ -114,6 +130,7 @@ pymdownx.snippets.check_paths = true
 [project.markdown_extensions."website.pages".pages]
 "index.md".title = "Youpdated"
 "index.md".tags = ["Install", "Sources", "Commands", "Privacy"]
+"blog/index.md".tags = ["News", "RSS"]
 "macos-app.md".tags = ["Mac app", "Install", "Apps"]
 "windows-app.md".tags = ["Windows app", "Install", "Apps"]
 "configuration.md".tags = ["Config", "Sources", "Versions", "Filtering"]

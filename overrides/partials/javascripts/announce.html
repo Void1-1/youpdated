@@ -1,0 +1,25 @@
+{#-
+  Replaces the theme's: a dismissed banner stays hidden for HIDE_DAYS, not
+  forever. New text shows right away, since the theme compares a hash of it.
+  Kept in this browser's localStorage only
+-#}
+<script>
+  (function () {
+    var HIDE_DAYS = 3
+    var el = document.querySelector("[data-md-component=announce]")
+    if (!el) return
+    if (!(__md_get("__announce_at") > Date.now() - HIDE_DAYS * 864e5)) {
+      __md_set("__announce", null)
+      __md_set("__announce_at", null)
+    }
+    if (__md_hash(el.querySelector(".md-typeset").innerHTML) === __md_get("__announce")) el.hidden = true
+    // Instant navigation swaps the banner's element, so listen on the document, once
+    if (window.__ypAnnounce) return
+    window.__ypAnnounce = true
+    document.addEventListener("click", function (event) {
+      if (event.target.closest("[data-md-component=announce] .md-banner__button")) {
+        __md_set("__announce_at", Date.now())
+      }
+    }, true)
+  })()
+</script>
