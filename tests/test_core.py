@@ -139,7 +139,7 @@ def test_settings_at_the_top_level_still_work_with_a_warning():
     assert (config.privacy.timeout, config.expiry, config.editor) == (5.0, timedelta(days=30), "vim")
     (warning,) = config.warnings
     assert warning.startswith("`privacy`, `expiry` belong under `settings:`")
-    assert warning.endswith("Run `youpdated edit` to fix")
+    assert warning.endswith("Run `youpdated migrate` to fix")
 
 
 @pytest.mark.parametrize(

@@ -349,7 +349,7 @@ def test_configs_shows_a_default_not_created_yet(app):
 def test_configs_says_when_the_default_could_be_migrated(app):
     write_config(app / "config.yaml")
     _, out = run("configs")
-    assert "`youpdated configs migrate`" in " ".join(out.split())
+    assert "`youpdated migrate`" in " ".join(out.split())
 
 
 @encryption
@@ -412,7 +412,7 @@ def test_migrate_moves_the_old_default_and_keeps_its_history(app, fake):
     assert main(["check", "--no-notify"]) == 0
     assert (app / "state.sqlite3").is_file()
 
-    assert main(["configs", "migrate", "--yes"]) == 0
+    assert main(["migrate", "--yes"]) == 0
     assert (app / "configs" / "default.yaml").is_file()
     assert (app / "history" / "default-state.sqlite3").is_file()
     assert not (app / "config.yaml").exists() and not (app / "state.sqlite3").exists()
@@ -426,33 +426,45 @@ def test_migrate_moves_the_old_default_and_keeps_its_history(app, fake):
 
 
 @encryption
-def test_migrate_moves_encrypted_files_without_a_passphrase(app, monkeypatch):
+def test_migrate_moves_nothing_encrypted_without_a_passphrase(app, monkeypatch):
     (app).mkdir()
     crypto.write_private(app / "config.yaml", crypto.encrypt(b"sources: {}\n", "pw"))
     monkeypatch.setattr("sys.stdin", io.StringIO())
 
-    assert main(["configs", "migrate", "--yes"]) == 0
+    assert main(["migrate", "--yes"]) == 1
+    assert crypto.is_encrypted_file(app / "config.yaml")
+    assert not (app / "configs" / "default.yaml").exists()
+
+
+@encryption
+def test_migrate_moves_encrypted_files_with_the_passphrase(app, monkeypatch):
+    (app).mkdir()
+    crypto.write_private(app / "config.yaml", crypto.encrypt(b"sources: {}\n", "pw"))
+    monkeypatch.setenv("YOUPDATED_PASSPHRASE", "pw")
+
+    assert main(["migrate", "--yes"]) == 0
     assert crypto.is_encrypted_file(app / "configs" / "default.yaml")
 
 
-def test_migrate_refuses_to_overwrite(app):
+def test_migrate_leaves_an_old_default_a_new_one_shadows(app):
     write_config(app / "config.yaml", "alpha")
     new = named_config(app, "default", "beta")
 
-    assert main(["configs", "migrate", "--yes"]) == 1
+    code, out = run("migrate", "--yes")
+    assert code == 0 and "config.yaml is ignored" in out
     assert "beta" in new.read_text(encoding="utf-8")
-    assert (app / "config.yaml").exists()
+    assert "alpha" in (app / "config.yaml").read_text(encoding="utf-8")
 
 
-def test_migrate_with_nothing_to_move(app):
-    code, out = run("configs", "migrate", "--yes")
-    assert code == 0 and "Nothing to migrate" in out
+def test_migrate_with_no_configs(app):
+    code, out = run("migrate", "--yes")
+    assert code == 0 and "No configs to migrate" in out
 
 
 def test_migrate_test_moves_nothing(app):
     write_config(app / "config.yaml")
-    code, out = run("configs", "migrate", "--test")
-    assert code == 0 and "nothing was moved" in out
+    code, out = run("migrate", "--test")
+    assert code == 0 and "nothing was changed" in out
     assert (app / "config.yaml").exists()
 
 

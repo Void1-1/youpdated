@@ -25,6 +25,7 @@ from typing import IO, Any, Callable, Iterator
 import yaml
 
 from . import __version__, crypto, icons, notify, preview
+from . import migrate as migration
 from .config import (
     DEFAULT_EXPIRY,
     NAMED_UA_CONFIRMED,
@@ -148,6 +149,9 @@ STARTER_CONFIG = f"""\
 # Written by the Youpdated app. Edit with the app or `youpdated add`;
 # options: https://github.com/Void1-1/youpdated/blob/main/docs/configuration.md
 
+about:
+  version: 1   # the config's format
+
 sources:
   git:
     # Youpdated, so the app can give update notifications
@@ -159,6 +163,9 @@ sources:
 _EMPTY_CONFIG = """\
 # Written by the Youpdated app. Edit with the app or `youpdated add`;
 # options: https://github.com/Void1-1/youpdated/blob/main/docs/configuration.md
+
+about:
+  version: 1   # the config's format
 
 sources: {}
 """
@@ -468,8 +475,11 @@ class Engine:
         lock_timeout: float = LOCK_TIMEOUT,
     ):
         self.config_override = Path(config).expanduser() if config else None
+        self.state_override = state is not None
         self.state_path = Path(state).expanduser() if state else default_state_path()
         self.emit = emit or (lambda event: None)
+        self._migrated = False
+        self._migrating = threading.Lock()
         self.lock_timeout = lock_timeout
         self._passphrase: str | None = None
         # `hello`'s client name, recorded with the checks it runs
@@ -501,6 +511,8 @@ class Engine:
                 raise ApiError("unknown_op", f"unknown op `{op}`")
             if op not in _OPEN_OPS and self.locked():
                 raise ApiError("locked", "the config and history are encrypted; unlock first")
+            if op not in ("hello", "shutdown"):
+                self.migrate()
             return {"ok": True, **handler(self, _Params(params))}
         except ApiError as exc:
             error = exc
@@ -529,6 +541,34 @@ class Engine:
         return self._fetching_icons
 
     # files
+
+    def migrate(self) -> None:
+        """Update the config and history to the v1 format"""
+        with self._migrating:
+            if self._migrated or self.locked():
+                return
+            found = migration.plan(
+                self.config_path(),
+                self.state_path,
+                name=None,
+                passphrase=self._setup_passphrase(),
+                move=self.config_override is None and not self.state_override,
+            )
+            if found.blocked is not None:
+                self._migrated = True
+                print(f"youpdated: not migrated: {found.blocked}", file=sys.stderr)
+                return
+            busy = False
+            if found.needed:
+                try:
+                    migration.apply(found, lock_timeout=min(self.lock_timeout, 1.0))
+                except StateBusy:
+                    busy = True
+                except (ConfigError, StateError, crypto.EncryptionError, OSError) as exc:
+                    print(f"youpdated: not migrated: {exc}", file=sys.stderr)
+                if found.new_state.is_file():
+                    self.state_path = found.new_state
+            self._migrated = not busy
 
     def config_path(self) -> Path:
         """config in use, or where `config.init` would write one"""

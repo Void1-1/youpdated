@@ -46,7 +46,7 @@ LOCK_TIMEOUT = 60.0
 # The client name an engine check's `hello` sent, when `last_run_by` is `app`
 LAST_RUN_CLIENT = ("app", "last_run_client")
 
-_SCHEMA = """
+SCHEMA = """
 CREATE TABLE IF NOT EXISTS seen (
     source     TEXT NOT NULL,
     target     TEXT NOT NULL,
@@ -192,6 +192,63 @@ class StateBusy(StateError):
     """Another run held the history past the lock timeout"""
 
 
+SCHEMA_VERSION = 1
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("PRAGMA user_version").fetchone()[0])
+
+
+def upgrade(conn: sqlite3.Connection) -> list[str]:
+    """Bring a database written by an older version up to the current schema"""
+    changes: list[str] = []
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(seen)")}
+    if "last_seen" not in columns:
+        conn.execute("ALTER TABLE seen ADD COLUMN last_seen TEXT")
+        conn.execute("UPDATE seen SET last_seen = first_seen")
+        changes.append("records when each item was last seen, for expiry")
+    fixed = conn.execute(
+        "UPDATE OR IGNORE seen SET uid = substr(uid, 10) "
+        "WHERE source = 'youtube' AND uid LIKE 'yt:video:yt:video:%'"
+    ).rowcount
+    fixed += conn.execute(
+        "DELETE FROM seen WHERE source = 'youtube' AND uid LIKE 'yt:video:yt:video:%'"
+    ).rowcount
+    if fixed:
+        changes.append(f"fixes {_count(fixed, 'YouTube Short')} recorded with a doubled id")
+    moved = _github_to_git(conn)
+    if moved:
+        changes.append(
+            f"moves {_count(moved, 'record')} of the `github` source to `git`. Run one check "
+            "with this version before v1.0.0, so GitHub releases are recorded by tag"
+        )
+    if schema_version(conn) < SCHEMA_VERSION:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        changes.append(f"marks it as history format {SCHEMA_VERSION}, which v1.0.0 reads")
+    return changes
+
+
+def _github_to_git(conn: sqlite3.Connection) -> int:
+    """<= 0.3.1 had a `github` source keyed by owner/repo; it is now `git`, keyed by host"""
+    moved = conn.execute(
+        "UPDATE OR IGNORE seen SET source = 'git', target = 'github.com/' || target "
+        "WHERE source = 'github'"
+    ).rowcount
+    moved += conn.execute("DELETE FROM seen WHERE source = 'github'").rowcount
+    moved += conn.execute(
+        "UPDATE OR IGNORE kv SET key = 'git:github.com/' || substr(key, 8) "
+        "WHERE namespace IN ('baseline', 'ignore') AND key LIKE 'github:%'"
+    ).rowcount
+    moved += conn.execute(
+        "DELETE FROM kv WHERE namespace IN ('baseline', 'ignore') AND key LIKE 'github:%'"
+    ).rowcount
+    return moved
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
 def lock_path(path: Path) -> Path:
     """The file :class:`State` locks to have ``path`` to itself"""
     return path.with_name(path.name + ".lock")
@@ -308,53 +365,15 @@ class State:
                         f"{self.path}: decrypted, but the contents are not a database: {exc}"
                     ) from exc
             try:
-                self._conn.executescript(_SCHEMA)
+                self._conn.executescript(SCHEMA)
                 self._migrate()
                 self._conn.commit()
             except sqlite3.DatabaseError as exc:
                 self._conn.close()
                 raise StateError(f"{self.path}: not a youpdated history database ({exc})") from exc
 
-    # Only for differences within a major version, never across majors.
-    # A library host keeps its history file across upgrades
-    # ex: v1.0.0 drops all migrations for versions within v0.x.x, and v2.0.0 would drop any for within v1.x.x
     def _migrate(self) -> None:
-        """Bring a database written by an older version up to the current schema"""
-        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(seen)")}
-        if "last_seen" not in columns:
-            self._conn.execute("ALTER TABLE seen ADD COLUMN last_seen TEXT")
-            self._conn.execute("UPDATE seen SET last_seen = first_seen")
-            self._dirty = True
-        # <= 0.3.0 stored YouTube Shorts from the official feed as yt:video:yt:video:<id>
-        fixed = self._conn.execute(
-            "UPDATE OR IGNORE seen SET uid = substr(uid, 10) "
-            "WHERE source = 'youtube' AND uid LIKE 'yt:video:yt:video:%'"
-        ).rowcount
-        # Rows left over already had the correct id recorded by a fallback path
-        fixed += self._conn.execute(
-            "DELETE FROM seen WHERE source = 'youtube' AND uid LIKE 'yt:video:yt:video:%'"
-        ).rowcount
-        if fixed:
-            self._dirty = True
-        self._migrate_github_to_git()
-
-    def _migrate_github_to_git(self) -> None:
-        """<= 0.3.1 had a `github` source keyed by owner/repo; it is now `git`, keyed by host"""
-        moved = self._conn.execute(
-            "UPDATE OR IGNORE seen SET source = 'git', target = 'github.com/' || target "
-            "WHERE source = 'github'"
-        ).rowcount
-        # Leftovers were already recorded under `git` too
-        moved += self._conn.execute("DELETE FROM seen WHERE source = 'github'").rowcount
-        # Baselines and ignore rules are kept as `source:target`
-        moved += self._conn.execute(
-            "UPDATE OR IGNORE kv SET key = 'git:github.com/' || substr(key, 8) "
-            "WHERE namespace IN ('baseline', 'ignore') AND key LIKE 'github:%'"
-        ).rowcount
-        moved += self._conn.execute(
-            "DELETE FROM kv WHERE namespace IN ('baseline', 'ignore') AND key LIKE 'github:%'"
-        ).rowcount
-        if moved:
+        if upgrade(self._conn):
             self._dirty = True
 
     def _read_encrypted(self) -> bytes | None:

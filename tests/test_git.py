@@ -13,7 +13,7 @@ from youpdated.config import parse_config
 from youpdated.models import Update
 from youpdated.runner import build_targets, run
 from youpdated.sources.base import ConfigEntryError
-from youpdated.state import _SCHEMA, State
+from youpdated.state import SCHEMA, State
 
 from .conftest import fixture, get_source
 
@@ -369,7 +369,7 @@ def test_a_repo_listed_under_both_names_reports_once(state, client, monkeypatch)
 def test_github_history_moves_to_git(tmp_path):
     path = tmp_path / "state.sqlite3"
     conn = sqlite3.connect(path)
-    conn.executescript(_SCHEMA)
+    conn.executescript(SCHEMA)
     now = "2026-10-01T00:00:00+00:00"
     conn.executemany("INSERT INTO seen VALUES (?,?,?,?,?)", [
         ("github", "python/cpython", "release:v3.15.0", now, now),
