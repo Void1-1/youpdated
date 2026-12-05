@@ -25,6 +25,8 @@
   <a href="#learn-more">Docs</a>
 </p>
 
+<!-- The docs site's home page shows from here to the end marker. -->
+<!-- --8<-- [start:site] -->
 ```text
 ╭─ steam ──────────────────────────────────────────────────────────╮
 │ Team Fortress 2  (440)                                           │
@@ -187,6 +189,8 @@ youpdated uninstall          # remove Youpdated and its files
 - **No accounts or keys.** Every source works without sign in.
 - **Everything stays local.** Nothing is sent anywhere except the sites you choose to watch.
 - **Optional extras:** route everything through Tor or another proxy, and encrypt your config with a passphrase.
+
+<!-- --8<-- [end:site] -->
 
 ## Learn more
 

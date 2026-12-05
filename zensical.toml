@@ -1,0 +1,130 @@
+# The docs site, built from docs/ by Zensical
+
+[project]
+site_name = "Youpdated"
+site_url = "https://void1-1.github.io/youpdated/"
+site_description = "Keeps track of the games, apps, and packages you follow, and lets you know about updates or changes."
+site_dir = "build/site"
+
+# repo_url is left out on purpose for privacy and to limit requests
+
+nav = [
+  { "Home" = "index.md" },
+  { "Apps" = [
+    { "Youpdated for Mac" = "macos-app.md" },
+    { "Youpdated for Windows" = "windows-app.md" },
+  ] },
+  { "Guide" = [
+    "configuration.md",
+    "usage.md",
+    "notifications.md",
+    "privacy.md",
+    "encryption.md",
+    "troubleshooting.md",
+  ] },
+  { "Developers" = [
+    "library.md",
+    { "Adding a source" = "adding-sources.md" },
+    "contributing.md",
+  ] },
+  { "Project" = [
+    "changelog.md",
+    "security.md",
+  ] },
+]
+not_in_nav = "tags.md"
+
+extra_css = ["assets/site.css"]
+
+[project.validation]
+invalid_links = false
+
+[project.theme]
+language = "en"
+logo = "assets/icon.svg"
+favicon = "assets/icon.svg"
+# Prevent Google font requests
+font = false
+features = [
+  "content.code.copy",
+  "content.tabs.link",
+  "navigation.footer",
+  "navigation.instant",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "search.suggest",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/monitor"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[project.plugins.tags]
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/Void1-1/youpdated"
+name = "Youpdated on GitHub"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/python"
+link = "https://pypi.org/project/youpdated/"
+name = "Youpdated on PyPI"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.snippets.base_path = ["."]
+pymdownx.snippets.check_paths = true
+"website.links" = {}
+
+# Page tags and settings. website/pages.py gives these to Zensical
+[project.markdown_extensions."website.pages".pages]
+"index.md".title = "Youpdated"
+"index.md".tags = ["Install", "Sources", "Commands", "Privacy"]
+"macos-app.md".tags = ["Mac app", "Install", "Apps"]
+"windows-app.md".tags = ["Windows app", "Install", "Apps"]
+"configuration.md".tags = ["Config", "Sources", "Versions", "Filtering"]
+"usage.md".tags = ["Commands", "JSON output", "RSS", "Scheduling"]
+"notifications.md".tags = ["Notifications", "Webhooks", "Discord", "Slack", "ntfy"]
+"privacy.md".tags = ["Privacy", "Proxy and Tor", "Network"]
+"encryption.md".tags = ["Encryption", "Passphrase", "Security"]
+"troubleshooting.md".tags = ["Troubleshooting", "Uninstall"]
+"library.md".tags = ["Python", "Library", "Developers"]
+"adding-sources.md".tags = ["Python", "Sources", "Plugins", "Developers"]
+"contributing.md".tags = ["Developers", "Tests", "Releases"]
+"changelog.md".tags = ["Releases"]
+"security.md".tags = ["Security"]
+"tags.md".search = { exclude = true }

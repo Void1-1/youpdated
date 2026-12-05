@@ -1,0 +1,54 @@
+/* Docs site theme */
+
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #006c7d;
+  --md-primary-fg-color--light: #3abbb1;
+  --md-primary-fg-color--dark: #005261;
+  --md-accent-fg-color: #00899e;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #006c7d;
+  --md-primary-fg-color--light: #3abbb1;
+  --md-primary-fg-color--dark: #005261;
+  --md-accent-fg-color: #3abbb1;
+  --md-typeset-a-color: #5cc8bf;
+}
+
+.yp-hero {
+  text-align: center;
+  margin: 1rem 0 2.5rem;
+}
+
+.yp-hero p {
+  font-size: 1.05rem;
+}
+
+.yp-hero .md-button {
+  margin: 0.25rem;
+}
+
+.yp-hero h1 {
+  margin: 0 0 1rem;
+}
+
+.md-header__inner,
+.md-main__inner {
+  max-width: none;
+  padding-inline: 1rem;
+}
+
+.md-content {
+  padding-inline: 1.2rem;
+}
+
+.md-content > .md-path,
+.md-content > .md-content__inner {
+  max-width: 46rem;
+  margin-inline: auto !important;
+}
+
+.md-header__source {
+  display: none !important;
+}
