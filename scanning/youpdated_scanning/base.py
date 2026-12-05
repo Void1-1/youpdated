@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Iterable, Mapping, Protocol
+from typing import Any, ClassVar, Iterable, Mapping, Protocol
 
 from youpdated.errors import YoupdatedError
 
@@ -18,14 +18,18 @@ class ScanError(YoupdatedError):
 
 @dataclass(frozen=True)
 class Installed:
-    """An installed source on this machine, as a Youpdated config entry"""
+    """An installed source on this machine, as a Youpdated config entry: a bare one, or a mapping of the source's fields"""
 
     source: str
-    entry: str
+    entry: str | Mapping[str, Any]
     name: str | None = None
     version: str | None = None
     where: Path | None = None
     aliases: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if isinstance(self.entry, Mapping) and not isinstance(self.entry, dict):
+            object.__setattr__(self, "entry", dict(self.entry))
 
 
 class Scanner(Protocol):

@@ -16,6 +16,7 @@ from .flatpak import FlatpakScanner
 from .golang import GoScanner
 from .homebrew import HomebrewScanner
 from .macapps import MacAppsScanner
+from .modrinth import ModrinthScanner
 from .npm import NpmScanner
 from .pipx import PipxScanner
 from .steam import SteamScanner
@@ -32,7 +33,7 @@ __all__ = ["Installed", "SCANNERS", "ScanError", "Scanner", "__version__", "scan
 SCANNERS: dict[str, Scanner] = {
     scanner.name: scanner
     for scanner in (
-        SteamScanner(), HomebrewScanner(), WingetScanner(), FlatpakScanner(),
+        SteamScanner(), ModrinthScanner(), HomebrewScanner(), WingetScanner(), FlatpakScanner(),
         PipxScanner(), UvScanner(), NpmScanner(), CargoScanner(), GoScanner(), DotnetScanner(),
         BrowsersScanner(), MacAppsScanner(), ElectronScanner(),
     )

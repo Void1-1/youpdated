@@ -52,7 +52,7 @@ def test_modrinth_targets_take_filters():
         [{"project": "Sodium", "loaders": "fabric", "game_versions": ["1.21.1", "1.20"]}]
     )
     assert target.key == "sodium"
-    assert target.params == {"loaders": ["fabric"], "game_versions": ["1.21.1", "1.20"]}
+    assert target.params == {"project": "Sodium", "loaders": ["fabric"], "game_versions": ["1.21.1", "1.20"]}
 
 
 @pytest.mark.parametrize("entry", ["ab", {"project": "sodium", "loaders": {"a": 1}}])
@@ -92,6 +92,17 @@ def test_modrinth_looks_up_the_title_once(client):
     _fetch(client, "modrinth", "sodium")
     _fetch(client, "modrinth", "sodium")
     assert project.call_count == 1
+
+
+@respx.mock
+def test_modrinth_asks_for_an_id_as_written(client):
+    route = respx.get("https://api.modrinth.com/v2/project/LNytGWDc/version").mock(return_value=httpx.Response(200, json=[]))
+    project = respx.get("https://api.modrinth.com/v2/project/LNytGWDc").mock(
+        return_value=httpx.Response(200, json={"title": "Create"})
+    )
+    target, _ = _fetch(client, "modrinth", "LNytGWDc")
+    assert route.called and project.called
+    assert (target.key, target.label) == ("lnytgwdc", "Create")
 
 
 @respx.mock

@@ -63,6 +63,7 @@ class ModrinthSource:
                     key=project.lower(),
                     label=fields.get("name"),
                     params={
+                        "project": project,
                         "loaders": _string_list(fields, "loaders", self.name),
                         "game_versions": _string_list(fields, "game_versions", self.name),
                     },
@@ -76,12 +77,13 @@ class ModrinthSource:
             for key in ("loaders", "game_versions")
             if target.params.get(key)
         }
-        url = f"{API}/project/{target.key}/version" + (f"?{urlencode(query)}" if query else "")
+        project = target.params.get("project") or target.key
+        url = f"{API}/project/{project}/version" + (f"?{urlencode(query)}" if query else "")
         fetched = client.get(url, conditional=True, soft_statuses=(404,))
         if fetched is None:
             return []
         if fetched.status == 404:
-            raise FetchError(f"no project `{target.key}` on Modrinth")
+            raise FetchError(f"no project `{project}` on Modrinth")
         self._fill_label(target, client)
 
         versions = {str(v["id"]): v for v in fetched.json() or () if v.get("id")}
@@ -124,7 +126,7 @@ class ModrinthSource:
             return
         title = client.state.cache_get(TITLE_CACHE, target.key) if client.state else None
         if title is None:
-            fetched = client.get(f"{API}/project/{target.key}", soft_statuses=(404,))
+            fetched = client.get(f"{API}/project/{target.params.get('project') or target.key}", soft_statuses=(404,))
             if fetched is None or fetched.status != 200:
                 return
             title = str((fetched.json() or {}).get("title") or "")
