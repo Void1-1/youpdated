@@ -16,7 +16,7 @@ from typing import Any, Callable, Generator, Sequence
 import yaml
 
 from . import crypto
-from .config import SETTINGS_KEYS, ConfigError, PrivacyConfig, parse_installed
+from .config import CONFIG_FORMAT, SETTINGS_KEYS, ConfigError, PrivacyConfig, parse_installed
 from .http import Client
 from .models import Target
 from .registry import all_aliases, all_sources, canonical_name
@@ -211,6 +211,195 @@ def _move_settings(
     expected["settings"] = {**(section or {}), **{name: data[name] for name in names}}
     _verify(edited, expected)
     return edited, names
+
+
+# config format
+
+_FORMAT_NOTE = "# the config's format"
+
+
+def mark_format(text: str) -> tuple[str, bool]:
+    """``text`` with `about: version:` set to the current format"""
+    body = text.replace("\r\n", "\n")
+    by_hand = f"Add `about:` with `version: {CONFIG_FORMAT}` at the top by hand"
+    with _explained(by_hand):
+        try:
+            root = yaml.compose(body, Loader=yaml.SafeLoader)
+            data = yaml.safe_load(body)
+        except yaml.YAMLError as exc:
+            raise _Unsupported("it doesn't parse") from exc
+        about = data.get("about") if isinstance(data, dict) else None
+        if isinstance(about, dict) and about.get("version") == CONFIG_FORMAT:
+            return text, False
+        lines = body.split("\n")
+        if root is None:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            edited = "\n".join((lines + [""] if lines else []) + _about_block(0) + [""])
+        elif not isinstance(root, yaml.MappingNode) or root.flow_style:
+            raise _Unsupported("its top level is not a mapping")
+        else:
+            edited = _set_format(lines, root)
+        expected = dict(data) if isinstance(data, dict) else {}
+        expected["about"] = {**(about if isinstance(about, dict) else {}), "version": CONFIG_FORMAT}
+        _verify(edited, expected)
+    return _line_ends(edited, text), True
+
+
+def _about_block(col: int) -> list[str]:
+    return [" " * col + "about:", " " * (col + _STEP) + f"version: {CONFIG_FORMAT}   {_FORMAT_NOTE}"]
+
+
+def _set_format(lines: list[str], root: yaml.MappingNode) -> str:
+    col = root.start_mark.column
+    found = _pair(root, "about")
+    if found is None:
+        first = root.value[0][0].start_mark.line
+        while first > 0 and _is_comment(lines[first - 1], col, col):
+            first -= 1
+        return "\n".join(lines[:first] + _about_block(col) + [""] + lines[first:])
+    key, node = found
+    if _is_empty(node):
+        _clear(lines, key, node)
+        inner = key.start_mark.column + _STEP
+        return _insert_after(lines, key.start_mark.line, [" " * inner + f"version: {CONFIG_FORMAT}"])
+    if not isinstance(node, yaml.MappingNode) or node.flow_style:
+        raise _Unsupported("`about` is not written as an indented block")
+    live = _pair(node, "version")
+    if live is not None:
+        version_key, value = live
+        row = version_key.start_mark.line
+        if not (isinstance(value, yaml.ScalarNode) and value.start_mark.line == value.end_mark.line == row):
+            raise _Unsupported("`version` is not a value on its own line")
+        line = lines[row]
+        lines[row] = line[: value.start_mark.column] + str(CONFIG_FORMAT) + line[value.end_mark.column :]
+        return "\n".join(lines)
+    return _insert_after(
+        lines, key.start_mark.line, [" " * node.start_mark.column + f"version: {CONFIG_FORMAT}"]
+    )
+
+
+RENAMED_SOURCES = {"github": "git"}
+# Top-level sections keyed by source name
+_BY_SOURCE = ("ignore", "versions")
+
+
+def rename_sources(text: str) -> tuple[str, list[str]]:
+    """``text`` with renamed sources listed under their current name, and what moved"""
+    body = text.replace("\r\n", "\n")
+    moved: list[str] = []
+    for old, new in RENAMED_SOURCES.items():
+        by_hand = (
+            f"List the `{old}:` entries under `{new}:` instead, and rename "
+            f"any `{old}:` in `ignore:` and `versions:`"
+        )
+        with _explained(by_hand):
+            try:
+                data = yaml.safe_load(body)
+            except yaml.YAMLError as exc:
+                raise _Unsupported("it doesn't parse") from exc
+            if not isinstance(data, dict):
+                continue
+            edited, changes = _rename_source(body, data, old, new)
+            if changes:
+                body = edited
+                moved += changes
+    return (_line_ends(body, text), moved) if moved else (text, [])
+
+
+def _rename_source(body: str, data: dict[Any, Any], old: str, new: str) -> tuple[str, list[str]]:
+    sources = data.get("sources")
+    in_sources = isinstance(sources, dict) and old in sources
+    sections = [s for s in _BY_SOURCE if isinstance(data.get(s), dict) and old in data[s]]
+    if not in_sources and not sections:
+        return body, []
+    root = yaml.compose(body, Loader=yaml.SafeLoader)
+    if not isinstance(root, yaml.MappingNode) or root.flow_style:
+        raise _Unsupported("its top level is not a mapping")
+    expected = copy.deepcopy(data)
+    changes: list[str] = []
+    merged = in_sources and new in sources
+    for section in sections:
+        if new in data[section]:
+            raise _Unsupported(f"`{section}` has both `{old}` and `{new}`")
+        if merged:
+            raise _Unsupported(
+                f"`sources` has both `{old}` and `{new}`, and `{section}.{old}` would then cover both"
+            )
+    lines = body.split("\n")
+    for section in sections:
+        node = _pair(root, section)
+        assert node is not None
+        if not isinstance(node[1], yaml.MappingNode) or node[1].flow_style:
+            raise _Unsupported(f"`{section}` is not written as an indented block")
+        _rename_key(lines, node[1], old, new)
+        expected[section] = {(new if k == old else k): v for k, v in data[section].items()}
+        changes.append(f"`{section}.{old}` --> `{section}.{new}`")
+    if in_sources:
+        found = _sources_node(root)
+        if found is None:
+            raise _Unsupported("`sources` is not written as an indented block")
+        if merged:
+            lines = _merge_lists(lines, found, old, new)
+            expected["sources"] = {
+                k: v for k, v in sources.items() if k != old
+            }
+            expected["sources"][new] = (sources[new] or []) + (sources[old] or [])
+            changes.append(f"`sources.{old}` entries --> under `sources.{new}`")
+        else:
+            _rename_key(lines, found, old, new)
+            expected["sources"] = {(new if k == old else k): v for k, v in sources.items()}
+            changes.append(f"`sources.{old}` --> `sources.{new}`")
+    edited = "\n".join(lines)
+    _verify(edited, expected)
+    return edited, changes
+
+
+def _rename_key(lines: list[str], mapping: yaml.MappingNode, old: str, new: str) -> None:
+    key, _ = _pair(mapping, old) or (None, None)
+    assert key is not None
+    start, end = key.start_mark, key.end_mark
+    if start.line != end.line:
+        raise _Unsupported(f"`{old}` is not a key on one line")
+    row = lines[start.line]
+    lines[start.line] = row[: start.column] + new + row[end.column :]
+
+
+def _merge_lists(lines: list[str], sources: yaml.MappingNode, old: str, new: str) -> list[str]:
+    """``lines`` with the entries listed under ``old`` moved to the end of ``new``'s list"""
+    old_key, old_list = _pair(sources, old) or (None, None)
+    new_key, new_list = _pair(sources, new) or (None, None)
+    assert old_key is not None and old_list is not None and new_key is not None and new_list is not None
+    first, last = old_key.start_mark.line, _last_line(old_list, lines)
+    if _is_empty(old_list):
+        moved: list[str] = []
+    elif not isinstance(old_list, yaml.SequenceNode) or old_list.flow_style:
+        raise _Unsupported(f"`sources.{old}` is not written as an indented list")
+    elif not isinstance(new_list, yaml.SequenceNode) or new_list.flow_style or not new_list.value:
+        raise _Unsupported(f"`sources.{new}` is not written as an indented list")
+    else:
+        if old_list.start_mark.line == first:
+            raise _Unsupported(f"`sources.{old}` starts on its name's line")
+        shift = new_list.start_mark.column - old_list.start_mark.column
+        moved = [_shifted(line, shift) for line in lines[first + 1 : last + 1]]
+    after = _last_line(new_list, lines) if moved else -1
+    out: list[str] = []
+    for row, line in enumerate(lines):
+        if not first <= row <= last:
+            out.append(line)
+        if row == after:
+            out += moved
+    return out
+
+
+def _shifted(line: str, shift: int) -> str:
+    if not line.strip():
+        return line
+    if shift >= 0:
+        return " " * shift + line
+    if line[:-shift].strip():
+        raise _Unsupported("an entry is indented less than its list")
+    return line[-shift:]
 
 
 def _is_comment(line: str, at_least: int, at_most: int | None) -> bool:
