@@ -30,6 +30,8 @@ Key = tuple[str, str]
 
 # Most targets checked at once; the client still sends at most `privacy.concurrency` requests at a time
 MAX_WORKERS = 64
+# Names the run's worker threads, so the CLI can tell them from any other thread
+WORKER_PREFIX = "youpdated-check"
 # A target listing this many new items or more may have had more than it lists
 GAP_MIN = 5
 
@@ -372,15 +374,16 @@ def run(
     # The client caps requests in flight at `privacy.concurrency`
     workers = max(1, min(len(targets), max(config.privacy.concurrency, MAX_WORKERS)))
     # run_scope: targets that share an upstream document fetch it once between them
-    with client.run_scope(), ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {i: pool.submit(work, targets[i]) for i in _interleaved(targets)}
+    with client.run_scope():
+        pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix=WORKER_PREFIX)
         try:
+            futures = {i: pool.submit(work, targets[i]) for i in _interleaved(targets)}
             outcomes = [futures[i].result() for i in range(len(targets))]
         except BaseException:
-            # targets not started yet send nothing
-            for future in futures.values():
-                future.cancel()
+            client.stop()
+            pool.shutdown(wait=False, cancel_futures=True)
             raise
+        pool.shutdown()
         for target, outcome, dropped, passed, shown, pending, urls in outcomes:
             result.ignored += dropped
             if isinstance(outcome, Exception) and client.test:

@@ -49,6 +49,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- **Ctrl+C stops a check immediately** (#116). It used to wait for every target already started, which kept sending a request each jitter gap. A second Ctrl+C then printed a traceback. Now nothing more is sent, and `check` exits even while a request is still waiting on its answer.
 - **A `modrinth` entry given as a project id with capitals** (`LNytGWDc`) now works. It was asked for in lowercase, and Modrinth's ids are case-sensitive.
 - **MacOS notification settings** now correctly check actual notification access through System Settings.
 
