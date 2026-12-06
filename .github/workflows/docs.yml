@@ -96,6 +96,8 @@ jobs:
           python-version: "3.14"
       - run: pip install -r website/requirements.txt
       - run: python -m zensical build --clean --strict
+      # A release tag from before slim.py publishes unslimmed
+      - run: if [ -f website/slim.py ]; then python website/slim.py; fi
       - run: python website/check_links.py
       - uses: actions/upload-pages-artifact@v5
         with:
