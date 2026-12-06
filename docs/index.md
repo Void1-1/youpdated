@@ -6,9 +6,12 @@
 
 Youpdated keeps track of the games, apps, and packages you follow, and lets you know about updates or changes.
 
-[Get started](#get-started){ .md-button .md-button--primary }
-[Mac app](macos-app.md){ .md-button }
-[Windows app](windows-app.md){ .md-button }
+[Get started :lucide-arrow-right:](#get-started){ .md-button .md-button--primary }
+[:fontawesome-brands-apple: Mac app](macos-app.md){ .md-button }
+[:fontawesome-brands-windows: Windows app](windows-app.md){ .md-button }
+
+[:fontawesome-brands-github: Source on GitHub](https://github.com/Void1-1/youpdated) [:fontawesome-brands-python: Package on PyPI](https://pypi.org/project/youpdated/)
+{ .yp-hero__official }
 
 </div>
 

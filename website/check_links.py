@@ -104,7 +104,9 @@ def check(site: Path) -> list[str]:
             path, anchor = target
             if not path.is_relative_to(site) or not path.exists():
                 problems.append(f"{name}: link to {href}, which isn't on the site")
-            elif anchor and path in pages and anchor not in pages[path].ids:
+            elif anchor and path in pages and anchor not in pages[path].ids and not (
+                path == (site / "add" / "index.html").resolve() and anchor.startswith("url=")
+            ):
                 problems.append(f"{name}: link to {href}, which has no #{anchor} there")
 
     for css in sorted(site.rglob("*.css")):

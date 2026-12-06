@@ -26,6 +26,7 @@ nav = [
   { "Developers" = [
     "library.md",
     { "Adding a source" = "adding-sources.md" },
+    { "Add to Youpdated buttons" = "add-buttons.md" },
     "contributing.md",
   ] },
   { "Project" = [
@@ -33,9 +34,14 @@ nav = [
     "security.md",
   ] },
 ]
-not_in_nav = "tags.md"
+not_in_nav = """
+tags.md
+add.md
+"""
 
 extra_css = ["assets/site.css"]
+# The /add/ page (add.md), and the "CLI" part of split add buttons (website/buttons.py)
+extra_javascript = ["assets/add.js", "assets/buttons.js"]
 
 [project.validation]
 invalid_links = false
@@ -117,6 +123,11 @@ md_in_html = {}
 tables = {}
 toc.permalink = true
 pymdownx.details = {}
+# Icons like :fontawesome-brands-github:, inlined as SVG when the site is built
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+# The site's own icons, like :youpdated-add:, also served for download (add-buttons.md)
+pymdownx.emoji.options.custom_icons = ["docs/assets/icons"]
 pymdownx.highlight.anchor_linenums = true
 pymdownx.highlight.pygments_lang_class = true
 pymdownx.inlinehilite = {}
@@ -125,6 +136,10 @@ pymdownx.tabbed.alternate_style = true
 pymdownx.snippets.base_path = ["."]
 pymdownx.snippets.check_paths = true
 "website.links" = {}
+# site-only and github-only blocks in docs pages
+"website.variants" = {}
+# A youpdated://add link on a line of its own is the Add to Youpdated button
+"website.buttons" = {}
 
 # Page tags and settings. website/pages.py gives these to Zensical
 [project.markdown_extensions."website.pages".pages]
@@ -141,7 +156,9 @@ pymdownx.snippets.check_paths = true
 "troubleshooting.md".tags = ["Troubleshooting", "Uninstall"]
 "library.md".tags = ["Python", "Library", "Developers"]
 "adding-sources.md".tags = ["Python", "Sources", "Plugins", "Developers"]
+"add-buttons.md".tags = ["Developers", "Apps", "Links"]
 "contributing.md".tags = ["Developers", "Tests", "Releases"]
 "changelog.md".tags = ["Releases"]
 "security.md".tags = ["Security"]
 "tags.md".search = { exclude = true }
+"add.md".search = { exclude = true }

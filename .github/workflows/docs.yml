@@ -96,6 +96,8 @@ jobs:
           python-version: "3.14"
       - run: pip install -r website/requirements.txt
       - run: python -m zensical build --clean --strict
+      # Absolute links in news.xml. A release tag from before feed.py keeps relative ones
+      - run: if [ -f website/feed.py ]; then python website/feed.py; fi
       # A release tag from before slim.py publishes unslimmed
       - run: if [ -f website/slim.py ]; then python website/slim.py; fi
       - run: python website/check_links.py
