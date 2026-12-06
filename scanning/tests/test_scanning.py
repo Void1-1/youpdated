@@ -51,6 +51,18 @@ def test_finds_go_into_found_and_come_back(scanners):
     assert installed[0].version == "123"
 
 
+def test_a_find_with_fields(scanners):
+    from types import MappingProxyType
+
+    from youpdated.edit import entry_text
+
+    scanners["fake"] = Fake([Installed("browser", MappingProxyType({"browser": "chrome", "channel": "beta"}), version="158.0.8127.37")])
+    found = Found()
+    (item,) = scan(found)
+    assert found.entries == {"browser": [{"browser": "chrome", "channel": "beta"}]}
+    assert entry_text(item.entry) == entry_text(found.entries["browser"][0]) == "{browser: chrome, channel: beta}"
+
+
 def test_a_find_the_source_rejects_is_skipped(scanners):
     scanners["fake"] = Fake([Installed("steam", "not an app")])
     found = Found()
