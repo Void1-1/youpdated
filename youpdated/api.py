@@ -1014,7 +1014,7 @@ class Engine:
 
         checked_at = stamp()
         problems = [_problem(e) for e in [*result.errors, *failures]]
-        state.cache_set("app", "problems", json.dumps({"checked_at": checked_at, "problems": problems}))
+        state.cache_set("app", "problems", json.dumps({"checked_at": checked_at, "problems": problems}, separators=(",", ":")))
         rows = state.inbox_get([*new_ids, *baseline_ids, *(row["id"] for row in released)])
         return {
             "checked_at": checked_at,
@@ -1504,7 +1504,7 @@ class Engine:
                 raise _bad(f"{name} must be true or false")
         with self._history() as state:
             for name, value in patch.items():
-                state.cache_set("app", name, json.dumps(value))
+                state.cache_set("app", name, json.dumps(value, separators=(",", ":")))
             if patch.get("show_icons") is False:
                 state.clear_icons()
             return {"settings": self._settings(state)}
@@ -1928,7 +1928,7 @@ class Engine:
                 problems += [_problem(e) for e in failures]
                 state.cache_set(
                     "app", "problems",
-                    json.dumps({"checked_at": checked_at or stamp(), "problems": problems}),
+                    json.dumps({"checked_at": checked_at or stamp(), "problems": problems}, separators=(",", ":")),
                 )
             return {
                 "unreachable": False,
@@ -1957,7 +1957,7 @@ class Engine:
                 ],
             }
         try:
-            crypto.write_private(path, json.dumps(snapshot, ensure_ascii=False).encode("utf-8"))
+            crypto.write_private(path, json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         except crypto.EncryptionError as exc:
             raise ApiError("io_error", str(exc)) from exc
         return {"path": str(path), "redacted": redacted, "items": len(rows)}
