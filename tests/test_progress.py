@@ -33,7 +33,7 @@ def _record_reservations(monkeypatch):
         with lock:
             reserved.append(time.monotonic() + wait)
 
-    monkeypatch.setattr(time, "sleep", recording_sleep)
+    monkeypatch.setattr(Client, "_sleep", lambda self, wait: recording_sleep(wait))
     return reserved
 
 

@@ -85,7 +85,7 @@ from .preview import Option
 from .registry import all_aliases, all_sources, canonical_name, get_source
 from .render import json_out, rss_out, terminal
 from .render import targets as targets_out
-from .runner import build_targets, parse_since, record, rule_warnings, run
+from .runner import WORKER_PREFIX, build_targets, parse_since, record, rule_warnings, run
 from .sources.base import ConfigEntryError
 from .state import LAST_RUN_CLIENT, State, StateError, lock_path, stamp, state_lock
 from .versions import newer_than, release
@@ -2206,5 +2206,16 @@ def main(argv: list[str] | None = None) -> int:
         console.print(_error_line(exc))
         return 1
     except KeyboardInterrupt:
+        if threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
         console.print("\n[dim]interrupted[/]")
+        _exit_past_workers(130)
         return 130
+
+
+def _exit_past_workers(code: int) -> None:
+    """Exit now if a check's worker is still waiting on an answer"""
+    if any(t.is_alive() and t.name.startswith(WORKER_PREFIX) for t in threading.enumerate()):
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)

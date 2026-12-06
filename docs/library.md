@@ -111,6 +111,7 @@ for error in result.errors:
 - **Config from a file.** `youpdated.load_config("/etc/myapp/deps.yaml", passphrase=None)` takes the same YAML as the CLI, with `user_agent` defaulting to `youpdated` when unset. Like `parse_config()`, it accepts a config that watches nothing unless given `allow_empty=False`.
 - **Failures.** A failing target doesn't stop the others. Its error is in `result.errors`, and `result.ok` is false. An unreachable proxy is the exception: `run()` raises `ProxyUnavailable` before fetching anything, and records nothing.
 - **Progress.** Pass `progress=` an object with `run_started(total)`, `target_started(target)`, and `target_finished(target, error)`.
+- **Interrupting.** When `run()` is interrupted (Ctrl+C) or a progress callback raises, it raises at once without waiting for the targets in progress, and its `Client` sends nothing more: a later request on it raises `FetchError`. Make a new `Client` to check again.
 - **One run per client at a time.** During a run, a `Client` reuses a document that several targets share and stops asking a host that's down or rate limiting. Runs overlapping on one client share that memory until the last one ends, so give each concurrent `run()` its own `Client`. A source may call `newer()` with the run's client, and it then reuses the run's copies.
 
 ## Your own sources

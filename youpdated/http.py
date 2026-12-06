@@ -133,6 +133,10 @@ class FetchError(YoupdatedError):
     """Network or unexpected-status failure for one URL."""
 
 
+class Stopped(FetchError):
+    """The client was stopped before this request went out. Nothing was sent"""
+
+
 class ProxyUnavailable(FetchError):
     """The configured proxy could not be reached. Raised before any source runs.
 
@@ -323,6 +327,8 @@ class Client:
         self._down: dict[str, str] = {}
         # Per worker thread: send no validators, see :meth:`unconditional`
         self._local = threading.local()
+        # Set by :meth:`stop`; waits for a turn wake on it
+        self._stopped = threading.Event()
 
         self._client = httpx.Client(
             proxy=self.privacy.proxy,
@@ -338,6 +344,31 @@ class Client:
 
     def close(self) -> None:
         self._client.close()
+
+    def stop(self) -> None:
+        """Send no more requests. Requests waiting for their turn raise :class:`Stopped`.
+
+        A request already prepped and started cannot be stopped. Its thread finishes it, or times out
+        """
+        self._stopped.set()
+        with self._registry_lock:
+            hosts = list(self._hosts.values())
+        for state in hosts:
+            with state.cond:
+                state.cond.notify_all()
+
+    @property
+    def stopped(self) -> bool:
+        return self._stopped.is_set()
+
+    def _check_stopped(self) -> None:
+        if self._stopped.is_set():
+            raise Stopped("not sent, the run was stopped")
+
+    def _sleep(self, seconds: float) -> None:
+        """Wait for a turn, waking on :meth:`stop`"""
+        self._stopped.wait(seconds)
+        self._check_stopped()
 
     def __enter__(self) -> "Client":
         return self
@@ -474,20 +505,24 @@ class Client:
         queued = acquired = False
         try:
             while True:
+                self._check_stopped()
                 with state.cond:
                     held = state.holds.get(held_key, 0.0)
                 wait = held - time.monotonic()
                 if wait > 0:
-                    time.sleep(wait)
+                    self._sleep(wait)
                 with state.cond:
-                    while state.busy:
+                    while state.busy and not self._stopped.is_set():
                         state.cond.wait()
+                    self._check_stopped()
                     state.busy = queued = True
                     slot = state.next_at
                 wait = slot - time.monotonic()
                 if wait > 0:
-                    time.sleep(wait)
-                acquired = self._in_flight.acquire()
+                    self._sleep(wait)
+                while not (acquired := self._in_flight.acquire(timeout=0.25)):
+                    self._check_stopped()
+                self._check_stopped()
                 # Shown before the next gap is measured from now, so it can't eat into it
                 announce = getattr(self._local, "announce", None)
                 if announce is not None:
