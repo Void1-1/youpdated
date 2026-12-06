@@ -493,13 +493,17 @@ def test_generic_feed_parses_the_document_only_once(client, monkeypatch):
     from youpdated.sources import feed as feed_module
 
     calls = []
-    real = feed_module.feedparser.parse
 
-    def counting_parse(content, *args, **kwargs):
-        calls.append(content)
-        return real(content, *args, **kwargs)
+    def counting(real):
+        def parse(content, *args, **kwargs):
+            calls.append(content)
+            return real(content, *args, **kwargs)
 
-    monkeypatch.setattr(feed_module.feedparser, "parse", counting_parse)
+        return parse
+
+    # A parse is either fastfeed's, or feedparser's when fastfeed falls back
+    monkeypatch.setattr(feed_module.feedparser, "parse", counting(feed_module.feedparser.parse))
+    monkeypatch.setattr(feed_module.fastfeed, "parse", counting(feed_module.fastfeed.parse))
 
     respx.get("https://blog.rust-lang.org/feed.xml").mock(
         return_value=httpx.Response(200, content=fixture("generic_feed.xml"))
