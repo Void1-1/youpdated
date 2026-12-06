@@ -850,8 +850,8 @@ def _parse_privacy(raw: Any, where: str, default_user_agent: str = "rotate") -> 
 
 # Shown on every check in fast mode
 FAST_MODE_WARNING = (
-    "fast mode: requests to one host are 0.1-0.5s apart instead of `settings.privacy.jitter`, and "
-    "hosts of one site are paced apart. Traffic will look automated, so sites may rate limit or block it, "
+    "fast mode: each host gets several requests at once, a few started together and the rest up to 0.04s "
+    "apart instead of `settings.privacy.jitter`, and hosts of one site are paced apart. Traffic will look automated, so sites may rate limit or block it, "
     "and it's easier to single out and link to you, even through a proxy. See docs/privacy.md."
 )
 

@@ -18,7 +18,7 @@ from .config import (
     parse_title_rules,
     parse_version_rules,
 )
-from .http import Client, Validator
+from .http import FAST_CONCURRENCY, Client, Validator
 from .models import UPCOMING, RunError, Target, TitleRules, Update, is_stale, is_upcoming
 from .registry import all_sources, canonical_name
 from .sources.base import is_versioned, item_noun
@@ -372,7 +372,9 @@ def run(
         progress.run_started(len(targets))
 
     # The client caps requests in flight at `privacy.concurrency`
-    workers = max(1, min(len(targets), max(config.privacy.concurrency, MAX_WORKERS)))
+    # Fast mode allows many more, so it gets FAST_CONCURRENCY more workers than that
+    fast = client.max_in_flight() + FAST_CONCURRENCY if client.privacy.fast_mode else 0
+    workers = max(1, min(len(targets), max(config.privacy.concurrency, MAX_WORKERS, fast)))
     # run_scope: targets that share an upstream document fetch it once between them
     with client.run_scope():
         pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix=WORKER_PREFIX)
