@@ -31,6 +31,14 @@ Youpdated has no Dock icon. Look for the bell in your menu bar.
 - Use the Youpdated actions in Shortcuts.
 - Encrypt your setup, and try **Remember on this computer**.
 
+## Without a connection
+
+When macOS has no network, checks wait, and run once you're back online if one is due. If there's a network but nothing you follow can be reached, the check doesn't count, and the app tries again after 2 minutes, then less often each time after. Both show beside the last check in Updates and on the menu bar icon, not as problems. The app only uses what macOS reports and its own checks to determine its connection.
+
+Anything you follow while offline (**Follow Later** in +) goes under **Pending** at the top of Following, and is added when it can be looked up. Cancel one, or all of them, there. Any that can't be found stay with their errors, to retry or cancel. Files are imported immediately, and checked later.
+
+A daily digest that can't reach any of its webhooks also waits, with its notification and command, and goes out once there's a connection. If other things can be reached but its webhooks still can't, it goes out anyway, and the webhooks are listed as problems. A digest with no webhooks goes out on time.
+
 ## Not in this version
 
 - **Intel Macs** aren't supported.

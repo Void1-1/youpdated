@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Youpdated.Core.Contract;
 using Youpdated.Core.Engine;
+using Youpdated.Core.Scheduling;
 using Youpdated.Core.ViewModels;
 
 namespace Youpdated.Core.Tests;
@@ -148,6 +149,26 @@ public class PresentationCasesTests
     {
         var item = Cases["skip_tag"]![index]!;
         Assert.Equal(item["says"]!.GetValue<string>(), new FilterText().SkipTag(item["tag"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void ConnectionWording()
+    {
+        foreach (var item in Cases["connection"]!.AsArray())
+        {
+            var connection = Enum.Parse<Connection>(item!["connection"]!.GetValue<string>(), ignoreCase: true);
+            Assert.Equal(item["says"]?.GetValue<string>(), new FeedText().ConnectionText(connection));
+        }
+    }
+
+    [Fact]
+    public void PendingWording()
+    {
+        foreach (var item in Cases["pending"]!.AsArray())
+        {
+            var text = new FeedText();
+            Assert.Equal(item!["says"]!.GetValue<string>(), string.Format(text.Culture, text.Pending, item["count"]!.GetValue<int>()));
+        }
     }
 }
 

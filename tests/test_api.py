@@ -1476,3 +1476,258 @@ def test_notify_test_reports_a_failed_command(engine, tmp_path):
 def test_notify_test_takes_one_endpoint(engine, params):
     reply = engine("notify.test", **params)
     assert reply["error"]["code"] == "bad_request" and "one of" in reply["error"]["message"]
+
+
+# no connection
+
+NO_DNS = httpx.ConnectError("[Errno 8] nodename nor servname provided, or not known")
+
+
+def real_config(tmp_path: Path, sources: str, settings: str = "") -> Path:
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        f"settings:\n  privacy:\n    jitter: [0, 0]\n{settings}sources:\n{sources}", encoding="utf-8"
+    )
+    return config
+
+
+@pytest.fixture
+def online(monkeypatch):
+    """No waiting between retries"""
+    made = api.Client
+
+    def client(*args, **kwargs):
+        built = made(*args, **kwargs)
+        built.retry_backoff = 0
+        return built
+
+    monkeypatch.setattr(api, "Client", client)
+    with respx.mock(assert_all_called=False) as router:
+        yield router
+
+
+def npm(name: str, version: str = "1.0.0") -> httpx.Response:
+    return httpx.Response(200, json={
+        "name": name,
+        "dist-tags": {"latest": version},
+        "time": {version: "2026-10-01T12:00:00.000Z"},
+        "versions": {version: {"version": version}},
+    })
+
+
+def _digest(tmp_path, fake, hooks: str) -> Engine:
+    """An engine holding beta 2.1 for the digest"""
+    engine = Engine(make_config(tmp_path, _hooks(hooks), entries=("beta",)), tmp_path / "state.db")
+    engine("check")
+    engine("settings.set", settings={"digest_time": "18:00"})
+    write_items(fake, {"beta": [item("2.1")]})
+    assert engine("check")["held"] == 1
+    return engine
+
+
+def test_a_digest_that_reaches_no_webhook_is_still_held(tmp_path, fake, online, monkeypatch):
+    ran = []
+    monkeypatch.setattr(api.notify, "run_command", lambda argv, *_: ran.append(argv))
+    engine = _digest(tmp_path, fake, "  webhooks: [https://example.com/a]\n  command: [tell, '{title}']\n")
+    hook = online.post("https://example.com/a").mock(side_effect=NO_DNS)
+    before = engine("problems.list")
+
+    for _ in range(2):
+        offline = engine("digest.send", wait=True)
+        assert offline["unreachable"] is True
+        assert offline["items"] == offline["alerts"] == []
+        assert len(offline["notify_failures"]) == 1
+    assert ran == []
+    assert engine("problems.list") == before
+
+    hook.mock(return_value=httpx.Response(204))
+    sent = engine("digest.send", wait=True)
+    assert sent["unreachable"] is False
+    assert [i["target"] for i in sent["items"]] == ["beta"]
+    assert len(sent["alerts"]) == len(ran) == 1
+    assert engine("digest.send", wait=True)["items"] == []
+
+
+@pytest.mark.parametrize("other", [httpx.Response(204), httpx.Response(500), httpx.ReadTimeout("slow")])
+def test_a_digest_one_webhook_may_have_got_counts_as_sent(tmp_path, fake, online, other):
+    engine = _digest(tmp_path, fake, "  webhooks: [https://example.com/a, https://example.org/b]\n")
+    online.post("https://example.com/a").mock(side_effect=NO_DNS)
+    online.post("https://example.org/b").mock(side_effect=[other] * 3)
+    sent = engine("digest.send", wait=True)
+    assert sent["unreachable"] is False
+    assert len(sent["items"]) == len(sent["alerts"]) == 1
+    assert engine("digest.send", wait=True)["items"] == []
+
+
+def test_a_digest_goes_out_without_wait_or_webhooks(tmp_path, fake, online):
+    engine = _digest(tmp_path, fake, "  webhooks: [https://example.com/a]\n")
+    online.post("https://example.com/a").mock(side_effect=NO_DNS)
+    sent = engine("digest.send")
+    assert sent["unreachable"] is False
+    assert len(sent["items"]) == len(sent["notify_failures"]) == 1
+
+    write_items(fake, {"beta": [item("2.1"), item("2.2")]})
+    engine("notify.set", webhooks=[])
+    assert engine("check")["held"] == 1
+    sent = engine("digest.send", wait=True)
+    assert sent["unreachable"] is False
+    assert len(sent["items"]) == len(sent["alerts"]) == 1
+
+
+def test_a_preview_without_retry_asks_once(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  npm: [react]\n"), tmp_path / "state.db")
+    route = online.get(url__regex=r".*/vue").mock(side_effect=NO_DNS)
+    assert engine("targets.preview", value="vue", source="npm", retry=False)["unreachable"] is True
+    assert route.call_count == 1
+    assert engine("targets.preview", value="vue", source="npm")["unreachable"] is True
+    assert route.call_count == 4
+    route.mock(side_effect=[httpx.Response(503), npm("vue")])
+    assert engine("targets.preview", value="vue", source="npm", retry=False)["newest"]["version"] == "1.0.0"
+
+
+def test_a_check_that_reaches_nothing_isnt_recorded(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  npm: [react, vue]\n"), tmp_path / "state.db")
+    react = online.get(url__regex=r".*/react").mock(return_value=npm("react"))
+    online.get(url__regex=r".*/vue").mock(return_value=httpx.Response(404))
+    first = engine("check")
+    assert first["unreachable"] is False
+    assert len(first["errors"]) == 1
+    before = engine("status")["last_run"], engine("problems.list")
+    assert before[0] is not None
+
+    online.get(url__regex=r".*/vue").mock(side_effect=NO_DNS)
+    react.mock(side_effect=NO_DNS)
+    with State(tmp_path / "state.db") as state:
+        state.set_last_run(by="cli")
+        ran = state.last_run()
+    offline = engine("check")
+    assert offline["unreachable"] is True
+    assert {e["key"] for e in offline["errors"]} == {"react", "vue"}
+    with State(tmp_path / "state.db") as state:
+        assert state.last_run() == ran
+    assert engine("status")["last_run_by"] == "cli"
+    assert engine("problems.list") == before[1]
+
+
+def test_one_answer_makes_it_an_ordinary_check(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  npm: [react]\n  pypi: [httpx]\n"), tmp_path / "state.db")
+    online.get(url__regex=r".*pypi.*").mock(side_effect=NO_DNS)
+    # including error statuses
+    online.get(url__regex=r".*/react").mock(return_value=httpx.Response(404))
+    reply = engine("check")
+    assert reply["unreachable"] is False
+    assert len(reply["errors"]) == 2
+    assert engine("status")["last_run"] is not None
+
+
+def test_a_server_that_hangs_isnt_a_missing_connection(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  npm: [react]\n"), tmp_path / "state.db")
+    online.get(url__regex=r".*/react").mock(side_effect=httpx.ReadTimeout("timed out"))
+    assert engine("check")["unreachable"] is False
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("timed out"), httpx.RemoteProtocolError("closed")])
+def test_a_server_that_hangs_is_still_a_connection_when_others_fail(tmp_path, online, error):
+    engine = Engine(real_config(tmp_path, "  npm: [react]\n  pypi: [httpx]\n"), tmp_path / "state.db")
+    online.get(url__regex=r".*pypi.*").mock(side_effect=NO_DNS)
+    online.get(url__regex=r".*/react").mock(side_effect=error)
+    reply = engine("check")
+    assert reply["unreachable"] is False
+    assert len(reply["errors"]) == 2
+    assert engine("status")["last_run"] is not None
+
+
+def test_a_check_with_the_proxy_down_says_so(tmp_path, fake, unreachable):
+    config = make_config(tmp_path)
+    text = config.read_text(encoding="utf-8")
+    config.write_text(text.replace("    jitter", f"    proxy: {unreachable}\n    jitter"), encoding="utf-8")
+    reply = Engine(config, tmp_path / "state.db")("check")
+    assert reply["error"]["code"] == "proxy_unreachable"
+
+
+def test_preview_tells_no_connection_from_nothing_there(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  {}\n"), tmp_path / "state.db")
+    online.get(url__regex=r".*/wget.*").mock(side_effect=NO_DNS)
+    offline = engine("targets.preview", value="wget", source="npm")
+    assert offline["unreachable"] is True
+    assert offline["fetch_error"]
+    online.get(url__regex=r".*/wget.*").mock(return_value=httpx.Response(404))
+    assert engine("targets.preview", value="wget", source="npm")["unreachable"] is False
+
+    video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    online.get(url__regex=r".*youtube.*").mock(side_effect=NO_DNS)
+    assert engine("targets.preview", value=video)["error"]["code"] == "unreachable"
+    held = engine("pending.add", value=video)["items"]
+    assert [(i["source"], i["value"]) for i in held] == [(None, video)]
+
+
+def test_pending_additions_are_added_once_connected(tmp_path, online):
+    config = real_config(tmp_path, "  npm: [vue]\n")
+    engine = Engine(config, tmp_path / "state.db")
+    written = config.read_text(encoding="utf-8")
+    engine("pending.add", value="react", source="npm", priority="high", installed="0.9.0")
+    items = engine("pending.add", value="left-pad", source="npm")["items"]
+    assert [i["display"] for i in items] == ["react", "left-pad"]
+    # nothing was sent, or written to the config
+    assert not online.calls
+    assert config.read_text(encoding="utf-8") == written
+
+    online.get(url__regex=r".*/react").mock(side_effect=NO_DNS)
+    waiting = engine("pending.resolve", item=items[0]["id"])
+    assert waiting["unreachable"] is True
+    assert waiting["items"] == items
+
+    online.get(url__regex=r".*/react").mock(return_value=npm("react"))
+    online.get(url__regex=r".*/left-pad").mock(return_value=httpx.Response(404))
+    added = engine("pending.resolve", item=items[0]["id"])
+    assert [t["key"] for t in added["targets"]] == ["react"]
+    assert [i["display"] for i in added["items"]] == ["left-pad"]
+    listed = {t["key"]: t for t in engine("targets.list")["targets"]}
+    assert listed["react"]["priority"] == "high"
+    assert listed["react"]["installed"] == "0.9.0"
+
+    missing = engine("pending.resolve", item=items[1]["id"])
+    assert missing["targets"] == [] and missing["unreachable"] is False
+    assert missing["items"][0]["error"]
+    assert "left-pad" not in config.read_text(encoding="utf-8")
+    assert engine("pending.add", value="left-pad", source="npm")["items"][0]["error"] is None
+
+
+def test_a_pending_addition_watched_since_is_dropped(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  npm: [react]\n"), tmp_path / "state.db")
+    online.get(url__regex=r".*/react").mock(return_value=npm("react"))
+    item = engine("pending.add", value="react", source="npm")["items"][0]
+    reply = engine("pending.resolve", item=item["id"])
+    assert reply["targets"] == [] and reply["items"] == []
+
+
+def test_pending_additions_can_be_canceled(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  {}\n"), tmp_path / "state.db")
+    for name in ("a1", "b1", "c1"):
+        items = engine("pending.add", value=name, source="npm")["items"]
+    left = engine("pending.remove", ids=[items[1]["id"]])["items"]
+    assert [i["display"] for i in left] == ["a1", "c1"]
+    assert engine("pending.resolve", item=items[1]["id"])["error"]["code"] == "not_found"
+    assert engine("pending.remove")["items"] == []
+    assert engine("pending.list")["items"] == []
+
+
+def test_pending_add_refuses_what_preview_would(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  {}\n"), tmp_path / "state.db")
+    assert engine("pending.add", value="express")["error"]["code"] == "ambiguous"
+    assert engine("pending.add", value=" ")["error"]["code"] == "bad_request"
+    assert engine("pending.add", value="x", source="nope")["error"]["code"] == "bad_request"
+    assert engine("pending.add", value="x", source="npm", priority="max")["error"]["code"] == "bad_request"
+
+
+@encryption
+def test_pending_additions_are_encrypted_with_the_history(tmp_path, online):
+    config = real_config(tmp_path, "  npm: [vue]\n")
+    crypto.write_private(config, crypto.encrypt(config.read_bytes(), "hunter2"))
+    engine = Engine(config, tmp_path / "state.db")
+    assert engine("pending.list")["error"]["code"] == "locked"
+    engine("unlock", passphrase="hunter2")
+    assert engine("pending.add", value="secret-package", source="npm")["items"]
+    for path in tmp_path.rglob("*"):
+        if path.is_file():
+            assert b"secret-package" not in path.read_bytes()

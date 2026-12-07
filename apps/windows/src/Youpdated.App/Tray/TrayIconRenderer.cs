@@ -21,8 +21,8 @@ internal static class TrayIconRenderer
             g.Clear(Color.Transparent);
             var s = size / 32f;
 
-            // Checking dims the bell
-            DrawBell(g, Color.FromArgb(state == TrayState.Checking ? 150 : 255, ink), s);
+            // Checking and being offline dim the bell
+            DrawBell(g, Color.FromArgb(state is TrayState.Checking or TrayState.Offline ? 150 : 255, ink), s);
 
             switch (state)
             {
@@ -34,6 +34,9 @@ internal static class TrayIconRenderer
                     break;
                 case TrayState.Paused:
                     DrawPause(g, ink, s);
+                    break;
+                case TrayState.Offline:
+                    DrawOffline(g, ink, s);
                     break;
                 case TrayState.Problems:
                     DrawWarning(g, light, s);
@@ -130,6 +133,14 @@ internal static class TrayIconRenderer
         using var brush = new SolidBrush(ink);
         g.FillRectangle(brush, 20.5f * s, 20.5f * s, 3.5f * s, 9 * s);
         g.FillRectangle(brush, 26 * s, 20.5f * s, 3.5f * s, 9 * s);
+    }
+
+    private static void DrawOffline(Graphics g, Color ink, float s)
+    {
+        Knockout(g, Corner(s));
+        using var pen = new Pen(ink, 2.6f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(pen, 21 * s, 21 * s, 29.5f * s, 29.5f * s);
+        g.DrawLine(pen, 29.5f * s, 21 * s, 21 * s, 29.5f * s);
     }
 
     private static void DrawWarning(Graphics g, bool lightTaskbar, float s)

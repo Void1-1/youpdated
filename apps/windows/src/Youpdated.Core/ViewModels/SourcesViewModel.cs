@@ -17,7 +17,15 @@ public sealed partial class SourcesViewModel : ObservableObject
         Import = new ImportViewModel(engine);
         Add.Added += targets => Added?.Invoke(targets);
         Import.Added += targets => Added?.Invoke(targets);
+        Add.Pended += items =>
+        {
+            PendingAdded?.Invoke();
+            Pending = items;
+        };
     }
+
+    /// <summary>Followed without a connection; raised before <see cref="Pending"/> has it</summary>
+    public event Action? PendingAdded;
 
     /// <summary>Targets added; the app checks them immeditately</summary>
     public event Action<IReadOnlyList<TargetRef>>? Added;
@@ -39,6 +47,7 @@ public sealed partial class SourcesViewModel : ObservableObject
         CanFilter = hello.Ops.Contains("filters.get");
         CanSetInstalled = hello.Ops.Contains("installed.set");
         Add.CanSetInstalled = CanSetInstalled;
+        Add.CanAddPending = hello.Ops.Contains("pending.add");
     }
 
     /// <summary>The Filters dialog of <paramref name="target"/></summary>
@@ -56,6 +65,16 @@ public sealed partial class SourcesViewModel : ObservableObject
     /// <summary>Youpdated's entry, then by name</summary>
     [ObservableProperty]
     public partial IReadOnlyList<Target> Targets { get; private set; } = [];
+
+    /// <summary>Additions made without a connection, oldest first</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<PendingItem> Pending { get; private set; } = [];
+
+    /// <summary>The id of the one being looked up</summary>
+    [ObservableProperty]
+    public partial string? Resolving { get; private set; }
+
+    public bool HasWaiting => Pending.Any(item => item.Error is null);
 
     /// <summary>If Youpdated's entry is watched</summary>
     public bool WatchingSelf => Targets.Any(target => target.Starred);
@@ -127,6 +146,101 @@ public sealed partial class SourcesViewModel : ObservableObject
         }
     }
 
+    public async Task RefreshPendingAsync()
+    {
+        if (!Add.CanAddPending)
+        {
+            return;
+        }
+        try
+        {
+            Pending = (await _engine.PendingListAsync()).Items;
+        }
+        catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
+        {
+            // Still in the history for the next launch
+        }
+    }
+
+    /// <summary>Cancels one, or all</summary>
+    public async Task CancelPendingAsync(PendingItem? item)
+    {
+        try
+        {
+            Pending = (await _engine.PendingRemoveAsync(item is null ? null : [item.Id])).Items;
+        }
+        catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
+        {
+            Error = exc.Message;
+        }
+    }
+
+    /// <param name="Added">What's now followed</param>
+    /// <param name="Connected">Something answered</param>
+    internal sealed record Resolved(IReadOnlyList<TargetKey> Added, bool Connected);
+
+    // When each was last looked up, so one that can't be reached doesn't keep the others waiting
+    private readonly Dictionary<string, int> _tried = [];
+    private int _tries;
+
+    /// <summary>Looks up the waiting additions, or just <paramref name="only"/></summary>
+    internal async Task<Resolved> ResolvePendingAsync(PendingItem? only = null)
+    {
+        var added = new List<TargetKey>();
+        var connected = false;
+        var missed = 0;
+        IReadOnlyList<string> queue = only is not null
+            ? [only.Id]
+            : [.. Pending.Where(item => item.Error is null).Select(item => item.Id).OrderBy(id => _tried.GetValueOrDefault(id))];
+        try
+        {
+            foreach (var id in queue)
+            {
+                if (!connected && missed >= 2)
+                {
+                    break;
+                }
+                if (Pending.All(item => item.Id != id))
+                {
+                    continue;
+                }
+                Resolving = id;
+                _tried[id] = ++_tries;
+                try
+                {
+                    var reply = await _engine.PendingResolveAsync(id);
+                    Pending = reply.Items;
+                    if (reply.Unreachable)
+                    {
+                        missed++;
+                    }
+                    else
+                    {
+                        connected = true;
+                        added.AddRange(reply.Targets.Select(target => target.AsKey()));
+                    }
+                }
+                catch (EngineException exc) when (exc.Is(ErrorCodes.NotFound))
+                {
+                    await RefreshPendingAsync();
+                }
+            }
+        }
+        catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
+        {
+            Error = exc.Message;
+        }
+        finally
+        {
+            Resolving = null;
+        }
+        if (connected)
+        {
+            await RefreshAsync();
+        }
+        return new Resolved(added, connected);
+    }
+
     [RelayCommand]
     private Task Refresh() => RefreshAsync();
 
@@ -143,6 +257,7 @@ public enum AddStage
     Choosing,
     /// <summary>The preview is shown</summary>
     Ready,
+    Unplaced,
     Adding,
     Added,
     Failed,
@@ -159,6 +274,9 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
     private bool _starting;
 
     public event Action<IReadOnlyList<TargetRef>>? Added;
+
+    /// <summary>It's in the pending additions, which are now these</summary>
+    public event Action<IReadOnlyList<PendingItem>>? Pended;
 
     [ObservableProperty]
     public partial string Value { get; set; } = "";
@@ -190,8 +308,18 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
     /// <summary>The engine has <c>installed.set</c></summary>
     public bool CanSetInstalled { get; set; }
 
-    /// <summary>Follow: a preview that isn't already watched</summary>
-    public bool CanAdd => Stage == AddStage.Ready && Preview is { AlreadyWatching: false };
+    /// <summary>The engine keeps additions made without a connection</summary>
+    public bool CanAddPending { get; set; }
+
+    public bool ExpectsNoConnection { get; set; }
+
+    /// <summary>Follow: a preview that isn't already watched, or what waits for a connection</summary>
+    public bool CanAdd => Stage == AddStage.Unplaced || (Stage == AddStage.Ready && Preview is { AlreadyWatching: false });
+
+    /// <summary>It couldn't be looked up for want of a connection: Follow puts it in the pending additions</summary>
+    public bool WaitsForConnection =>
+        Stage == AddStage.Unplaced
+        || (CanAddPending && Stage is AddStage.Ready or AddStage.Adding && Preview is { Unreachable: true, AlreadyWatching: false });
 
     /// <summary>The engine takes the version you have with the add, and the newest release has a version to compare it with</summary>
     public bool TakesInstalled =>
@@ -219,7 +347,8 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
         Chosen = source;
         try
         {
-            var preview = await engine.TargetsPreviewAsync(value, source);
+            var preview = await engine.TargetsPreviewAsync(value, source, retry: !(CanAddPending && ExpectsNoConnection));
+            ExpectsNoConnection = preview.Unreachable;
             if (generation != _generation)
             {
                 return;
@@ -239,6 +368,15 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
             }
             Choices = exc.Choices;
             Stage = AddStage.Choosing;
+        }
+        catch (EngineException exc) when (CanAddPending && exc.Is(ErrorCodes.Unreachable))
+        {
+            ExpectsNoConnection = true;
+            if (generation != _generation)
+            {
+                return;
+            }
+            Stage = AddStage.Unplaced;
         }
         catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
         {
@@ -260,15 +398,25 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
     [RelayCommand]
     public async Task AddAsync()
     {
-        if (!CanAdd || Preview is not { } preview)
+        if (!CanAdd)
         {
             return;
         }
         // before Adding
         var installed = TakesInstalled ? Installed.Trim() : "";
+        var later = WaitsForConnection;
         Stage = AddStage.Adding;
         try
         {
+            if (later || Preview is not { } preview)
+            {
+                var pending = await engine.PendingAddAsync(
+                    Preview?.Entry ?? Value.Trim(), Preview?.Source, Priority, installed.Length > 0 ? installed : null);
+                Stage = AddStage.Added;
+                Pended?.Invoke(pending.Items);
+                Changed();
+                return;
+            }
             var reply = await engine.TargetsAddAsync(preview.Source, [preview.Entry], installed.Length > 0 ? installed : null);
             if (Priority != Priority.Normal)
             {
@@ -340,6 +488,7 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
         OnPropertyChanged(nameof(CanAdd));
         OnPropertyChanged(nameof(AlreadyWatching));
         OnPropertyChanged(nameof(TakesInstalled));
+        OnPropertyChanged(nameof(WaitsForConnection));
     }
 }
 

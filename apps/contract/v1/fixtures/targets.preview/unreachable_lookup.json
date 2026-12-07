@@ -1,0 +1,18 @@
+{
+  "description": "A video's channel can't be looked up without a connection",
+  "request": {
+    "id": 68,
+    "op": "targets.preview",
+    "value": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "retry": false
+  },
+  "events": [],
+  "reply": {
+    "id": 68,
+    "ok": false,
+    "error": {
+      "code": "unreachable",
+      "message": "couldn't connect to look up `https://www.youtube.com/watch?v=dQw4w9WgXcQ`: https://www.youtube.com/watch?v=dQw4w9WgXcQ: ConnectError: [Errno 8] nodename nor servname provided, or not known"
+    }
+  }
+}

@@ -179,10 +179,16 @@ public sealed class EngineClient(IEngineChannel channel)
     public Task<TargetsListReply> TargetsListAsync(CancellationToken cancellationToken = default) =>
         channel.SendAsync("targets.list", null, ContractJson.Default.TargetsListReply, cancellationToken);
 
+    /// <summary>Without <paramref name="retry"/>, a connection that fails isn't tried again.
+    /// Like a digest's <c>wait</c>, only when <c>hello.ops</c> has <c>pending.add</c></summary>
     public Task<PreviewReply> TargetsPreviewAsync(
-        string value, string? source = null, CancellationToken cancellationToken = default)
+        string value, string? source = null, bool retry = true, CancellationToken cancellationToken = default)
     {
         var parameters = new JsonObject { ["value"] = value };
+        if (!retry)
+        {
+            parameters["retry"] = false;
+        }
         if (source is not null)
         {
             parameters["source"] = source;
@@ -216,6 +222,40 @@ public sealed class EngineClient(IEngineChannel channel)
         }
         return channel.SendAsync("targets.remove", parameters, ContractJson.Default.TargetsRemoveReply, cancellationToken);
     }
+
+    /// <summary>The additions made without a connection. Only when <c>hello.ops</c> has <c>pending.add</c></summary>
+    public Task<PendingReply> PendingListAsync(CancellationToken cancellationToken = default) =>
+        channel.SendAsync("pending.list", null, ContractJson.Default.PendingReply, cancellationToken);
+
+    public Task<PendingReply> PendingAddAsync(
+        string value, string? source, Priority priority, string? installed = null, CancellationToken cancellationToken = default)
+    {
+        var parameters = new JsonObject
+        {
+            ["value"] = value,
+            ["priority"] = JsonSerializer.SerializeToNode(priority, ContractJson.Default.Priority),
+        };
+        if (source is not null)
+        {
+            parameters["source"] = source;
+        }
+        if (installed is not null)
+        {
+            parameters["installed"] = installed;
+        }
+        return channel.SendAsync("pending.add", parameters, ContractJson.Default.PendingReply, cancellationToken);
+    }
+
+    /// <summary>Null for all</summary>
+    public Task<PendingReply> PendingRemoveAsync(IReadOnlyList<string>? ids = null, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("pending.remove",
+            ids is null ? null : new JsonObject { ["ids"] = new JsonArray([.. ids.Select(id => (JsonNode?)id)]) },
+            ContractJson.Default.PendingReply, cancellationToken);
+
+    /// <summary>Looks one up and adds it</summary>
+    public Task<PendingResolveReply> PendingResolveAsync(string id, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("pending.resolve", new JsonObject { ["item"] = id },
+            ContractJson.Default.PendingResolveReply, cancellationToken);
 
     public Task<ImportPreviewReply> ImportPreviewAsync(ImportSource source, CancellationToken cancellationToken = default) =>
         channel.SendAsync("import.preview", source.ToJson(), ContractJson.Default.ImportPreviewReply, cancellationToken);
@@ -345,8 +385,9 @@ public sealed class EngineClient(IEngineChannel channel)
     public Task<ProblemsListReply> ProblemsListAsync(CancellationToken cancellationToken = default) =>
         channel.SendAsync("problems.list", null, ContractJson.Default.ProblemsListReply, cancellationToken);
 
-    public Task<DigestReply> DigestSendAsync(CancellationToken cancellationToken = default) =>
-        channel.SendAsync("digest.send", null, ContractJson.Default.DigestReply, cancellationToken);
+    /// <summary>With <paramref name="wait"/>, it stays held when no webhook it goes to can be connected to</summary>
+    public Task<DigestReply> DigestSendAsync(bool wait = false, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("digest.send", wait ? new JsonObject { ["wait"] = true } : null, ContractJson.Default.DigestReply, cancellationToken);
 
     public Task<SnapshotReply> SnapshotWriteAsync(string path, CancellationToken cancellationToken = default) =>
         channel.SendAsync("snapshot.write", new JsonObject { ["path"] = path },

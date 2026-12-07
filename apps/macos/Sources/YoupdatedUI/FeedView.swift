@@ -103,6 +103,17 @@ struct FeedView: View {
 struct FeedHeadingView: View {
     let heading: FeedHeading
     @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
+
+    private var connectionHelp: String {
+        guard model.connection == .unreachable else {
+            return String(localized: "Youpdated will check when you're back online.")
+        }
+        guard let next = model.nextCheck, next > model.currentDate else {
+            return String(localized: "Nothing you follow could be reached.")
+        }
+        return String(localized: "Nothing you follow could be reached. Trying again at \(next.formatted(date: .omitted, time: .shortened)).")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -120,6 +131,14 @@ struct FeedHeadingView: View {
                             Button(text) { Task { await model.resume() } }
                                 .buttonStyle(.link)
                                 .help(String(localized: "Resume Checks"))
+                        case .connection(let text):
+                            Label(text, systemImage: "wifi.slash")
+                                .labelStyle(.titleAndIcon)
+                                .help(connectionHelp)
+                        case .pending(let text):
+                            Button(text) { window.showPending(model: model) }
+                                .buttonStyle(.link)
+                                .help(String(localized: "Show in Following"))
                         }
                     }
                 }

@@ -1,0 +1,28 @@
+{
+  "description": "Follow without a connection",
+  "request": {
+    "id": 61,
+    "op": "pending.add",
+    "value": "formula/wget",
+    "source": "homebrew",
+    "priority": "high",
+    "installed": "1.25.0"
+  },
+  "events": [],
+  "reply": {
+    "id": 61,
+    "ok": true,
+    "items": [
+      {
+        "id": "5f1c0a9be27d4e83",
+        "value": "formula/wget",
+        "source": "homebrew",
+        "display": "wget",
+        "priority": "high",
+        "installed": "1.25.0",
+        "added_at": "2026-10-29T13:05:00Z",
+        "error": null
+      }
+    ]
+  }
+}

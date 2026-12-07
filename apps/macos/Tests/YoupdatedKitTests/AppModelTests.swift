@@ -9,7 +9,7 @@ import Testing
         await harness.model.launch()
         let model = harness.model
         #expect(model.engineState == .ready)
-        #expect(harness.engine.ops == ["hello", "status", "settings.get", "privacy.get", "notify.get", "problems.list", "inbox.list", "upcoming.list", "targets.list"])
+        #expect(harness.engine.ops == ["hello", "status", "settings.get", "privacy.get", "notify.get", "problems.list", "inbox.list", "upcoming.list", "targets.list", "pending.list"])
         #expect(model.engineVersion == "1.0.0")
         #expect(model.inbox.items.count == 6)
         #expect(model.inbox.upcoming.map(\.display) == ["Some Channel", "NASA"])

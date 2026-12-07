@@ -39,7 +39,9 @@ struct GeneralSettings: View {
                     Text(hours == 1 ? String(localized: "Every hour") : String(localized: "Every \(hours) hours")).tag(hours)
                 }
             }
-            if let next = model.nextCheck {
+            if model.connection == .offline && model.nextCheck != nil {
+                LabeledContent(String(localized: "Next check"), value: String(localized: "When you're back online"))
+            } else if let next = model.nextCheck {
                 LabeledContent(String(localized: "Next check"),
                                value: next <= model.currentDate ? String(localized: "Now") : next.formatted(date: .omitted, time: .shortened))
             } else {

@@ -465,7 +465,7 @@ def cmd_add(args: argparse.Namespace, console: Console) -> int:
     if not items:
         return 0
     checked = [item for item in items if item.check]
-    plain = [(i.source, i.entry) for i in items if not i.check]
+    plain = [(i.source, i.entry) for i in items if not i.check and i.entry is not None]
     if not checked:
         return cmd_edit(args, console, _grouped(plain))
     interactive = sys.stdin.isatty()
@@ -784,9 +784,9 @@ def cmd_edit(
                 console.print(
                     f"[yellow]Not watching {escape(entry)}[/] under {escape(change.section)}"
                 )
-    for change in changes if adding and labels else ():
+    for change in changes if adding else ():
         for entry in change.applied:
-            name = labels.get((change.section, entry))
+            name = (labels or {}).get((change.section, entry))
             if name:
                 console.print(f"[dim]{escape(change.section)} {escape(entry)} is[/] {escape(name)}")
     applied = [c for c in changes if c.applied]
@@ -970,7 +970,7 @@ SCANNING_HINT = (
 def cmd_scan(args: argparse.Namespace, console: Console) -> int:
     # The scanners live in their own package. This hands their findings to the config editor, like `import`.
     try:
-        import youpdated_scanning
+        import youpdated_scanning  # type: ignore[import-not-found]
     except ImportError:
         console.print(f"[red]Error:[/] {escape(SCANNING_HINT)}")
         return 1
@@ -1037,7 +1037,9 @@ def _unaliased(
         left = []
         for entry in entries:
             listed = None
-            for alias in aliases.get((source, entry_text(entry)), ()) if handler else ():
+            for alias in aliases.get((source, entry_text(entry)), ()):
+                if handler is None:
+                    break
                 try:
                     keys = [target.key for target in handler.targets([alias])]
                 except ConfigEntryError:
@@ -1492,7 +1494,7 @@ def cmd_decrypt(args: argparse.Namespace, console: Console) -> int:
 def _config_row(name: str, path: Path | None, state_path: Path, selected: str | None) -> dict[str, Any]:
     """One config for `youpdated configs`. An encrypted config is counted only once unlocked"""
     exists = path is not None and path.is_file()
-    encrypted = exists and crypto.is_encrypted_file(path)
+    encrypted = path is not None and exists and crypto.is_encrypted_file(path)
     targets = error = None
     if exists and not encrypted:
         try:

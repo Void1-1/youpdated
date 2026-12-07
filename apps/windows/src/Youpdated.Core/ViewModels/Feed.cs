@@ -1,4 +1,5 @@
 using System.Globalization;
+using Youpdated.Core.Scheduling;
 using Youpdated.Core.Contract;
 
 namespace Youpdated.Core.ViewModels;
@@ -291,6 +292,10 @@ public enum HeadingPartKind
     Checked,
     Checking,
     Paused,
+    /// <summary>"Offline"</summary>
+    Connection,
+    /// <summary>"2 pending"</summary>
+    Pending,
 }
 
 public sealed record HeadingPart(HeadingPartKind Kind, string Text);
@@ -304,19 +309,23 @@ public sealed record FeedHeading(
     TimeZoneInfo Zone,
     DateTimeOffset Now,
     CheckProgress? Checking = null,
-    DateTimeOffset? PausedUntil = null)
+    DateTimeOffset? PausedUntil = null,
+    Connection Connection = Connection.Online,
+    int Pending = 0)
 {
     public bool UpToDate => Unread == 0;
 
     public static FeedHeading For(
         FeedLayout layout, DateTimeOffset? lastCheck, DateTimeOffset now, TimeZoneInfo zone,
-        CheckProgress? checking = null, DateTimeOffset? pausedUntil = null)
+        CheckProgress? checking = null, DateTimeOffset? pausedUntil = null,
+        Connection connection = Connection.Online, int pending = 0)
     {
         if (layout.Unread == 0 || layout.OldestUnreadFoundAt is not { } oldest)
         {
-            return new FeedHeading(0, null, null, lastCheck, zone, now, checking, pausedUntil);
+            return new FeedHeading(0, null, null, lastCheck, zone, now, checking, pausedUntil, connection, pending);
         }
-        return new FeedHeading(layout.Unread, SinceOf(oldest, now, zone), oldest, lastCheck, zone, now, checking, pausedUntil);
+        return new FeedHeading(
+            layout.Unread, SinceOf(oldest, now, zone), oldest, lastCheck, zone, now, checking, pausedUntil, connection, pending);
     }
 
     /// <summary>The "Since ..." phrase for <paramref name="found"/>, as of <paramref name="now"/></summary>
@@ -366,6 +375,10 @@ public sealed record FeedHeading(
         {
             parts.Add(new HeadingPart(HeadingPartKind.Since, since));
         }
+        if (Checking is null && text.ConnectionText(Connection) is { } connection)
+        {
+            parts.Add(new HeadingPart(HeadingPartKind.Connection, connection));
+        }
         if (Checking is { } checking)
         {
             parts.Add(new HeadingPart(HeadingPartKind.Checking, checking.Of > 0
@@ -388,6 +401,10 @@ public sealed record FeedHeading(
             parts.Add(new HeadingPart(HeadingPartKind.Paused, until == DateTimeOffset.MaxValue
                 ? text.Paused
                 : string.Format(text.Culture, text.PausedUntil, TimeZoneInfo.ConvertTime(until, Zone).ToString("t", text.Culture))));
+        }
+        if (Pending > 0)
+        {
+            parts.Add(new HeadingPart(HeadingPartKind.Pending, string.Format(text.Culture, text.Pending, Pending)));
         }
         return parts;
     }
@@ -428,7 +445,20 @@ public sealed record FeedText
 
     public string Paused { get; init; } = "Paused";
 
+    public string Offline { get; init; } = "Offline";
+
+    public string NoConnection { get; init; } = "No connection";
+
+    public string Pending { get; init; } = "{0} pending";
+
     public string Separator { get; init; } = " · ";
+
+    public string? ConnectionText(Connection connection) => connection switch
+    {
+        Connection.Offline => Offline,
+        Connection.Unreachable => NoConnection,
+        _ => null,
+    };
 
     public string DueUnknown { get; init; } = "Date not known";
 

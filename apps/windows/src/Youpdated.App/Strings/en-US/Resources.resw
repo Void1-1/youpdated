@@ -1042,4 +1042,64 @@
   <data name="NotifySave" xml:space="preserve">
     <value>Save</value>
   </data>
+  <data name="Offline" xml:space="preserve">
+    <value>Offline</value>
+  </data>
+  <data name="NoConnection" xml:space="preserve">
+    <value>No connection</value>
+  </data>
+  <data name="PendingCount" xml:space="preserve">
+    <value>{0} pending</value>
+  </data>
+  <data name="OfflineTip" xml:space="preserve">
+    <value>Youpdated will check when you're back online.</value>
+  </data>
+  <data name="NoConnectionTip" xml:space="preserve">
+    <value>Nothing you follow could be reached.</value>
+  </data>
+  <data name="NoConnectionRetryTip" xml:space="preserve">
+    <value>Nothing you follow could be reached. Trying again at {0}.</value>
+  </data>
+  <data name="TrayOffline" xml:space="preserve">
+    <value>Youpdated: offline</value>
+  </data>
+  <data name="TrayNoConnection" xml:space="preserve">
+    <value>Youpdated: no connection</value>
+  </data>
+  <data name="AddFollowLater" xml:space="preserve">
+    <value>Follow later</value>
+  </data>
+  <data name="AddOffline" xml:space="preserve">
+    <value>You're offline. It will be added when you're back online.</value>
+  </data>
+  <data name="AddNoConnection" xml:space="preserve">
+    <value>Couldn't connect to look this up. It will be added once properly connected.</value>
+  </data>
+  <data name="PendingTitle" xml:space="preserve">
+    <value>Pending</value>
+  </data>
+  <data name="PendingCancelAll.Content" xml:space="preserve">
+    <value>Cancel all</value>
+  </data>
+  <data name="PendingCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="PendingCancelNamed" xml:space="preserve">
+    <value>Cancel adding {0}</value>
+  </data>
+  <data name="PendingAdding" xml:space="preserve">
+    <value>Adding…</value>
+  </data>
+  <data name="PendingWaiting" xml:space="preserve">
+    <value>Waiting for a connection</value>
+  </data>
+  <data name="PendingWaitingToConnect" xml:space="preserve">
+    <value>Waiting to connect</value>
+  </data>
+  <data name="ProblemCheckUnfinished" xml:space="preserve">
+    <value>The check didn't finish.</value>
+  </data>
+  <data name="FiltersOffline" xml:space="preserve">
+    <value>Versions can't be listed while you're offline.</value>
+  </data>
 </root>

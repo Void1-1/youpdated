@@ -4,6 +4,7 @@ using H.NotifyIcon;
 using H.NotifyIcon.Core;
 using Microsoft.UI.Xaml.Controls;
 using Windows.UI.ViewManagement;
+using Youpdated.Core.Scheduling;
 using Youpdated.Core.ViewModels;
 
 namespace Youpdated.App.Tray;
@@ -55,6 +56,7 @@ internal sealed class TrayIcon : IDisposable
             case nameof(AppViewModel.TrayState):
             case nameof(AppViewModel.Unread):
             case nameof(AppViewModel.IsLocked):
+            case nameof(AppViewModel.Connection):
                 Redraw();
                 RebuildMenu();
                 break;
@@ -78,6 +80,7 @@ internal sealed class TrayIcon : IDisposable
             TrayState.Checking => Text.Get("TrayChecking"),
             TrayState.Locked => Text.Get("TrayLocked"),
             TrayState.Paused => Text.Get("TrayPaused"),
+            TrayState.Offline => Text.Get(_app.Connection == Connection.Offline ? "TrayOffline" : "TrayNoConnection"),
             TrayState.Problems when _app.NeedsUserAgentConfirmation => Text.Get("TrayUserAgent"),
             TrayState.Problems => Text.Get("TrayProblems"),
             _ when _app.Unread > 0 => Text.NewUpdates(_app.Unread),
@@ -89,6 +92,10 @@ internal sealed class TrayIcon : IDisposable
     private void RebuildMenu()
     {
         var menu = new MenuFlyout();
+        if (!_app.IsLocked && _app.Feed.Text.ConnectionText(_app.Connection) is { } connection)
+        {
+            menu.Items.Add(new MenuFlyoutItem { Text = connection, IsEnabled = false });
+        }
         if (_app.IsLocked)
         {
             menu.Items.Add(new MenuFlyoutItem { Text = Text.Get("TrayLocked"), IsEnabled = false });

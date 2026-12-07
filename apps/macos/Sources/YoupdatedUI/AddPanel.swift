@@ -26,16 +26,9 @@ public struct AddPanel: View {
                 .onSubmit { follow() }
 
             if !add.choices.isEmpty {
-                Picker(String(localized: "Source"), selection: Binding(
-                    get: { add.chosen },
-                    set: { source in if let source { Task { await add.pick(source) } } }
-                )) {
-                    ForEach(add.choices, id: \.self) { source in
-                        Text(SourceStyle.name(source)).tag(String?.some(source))
-                    }
+                SourceChoices(choices: add.choices, chosen: add.chosen) { source in
+                    Task { await add.pick(source) }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
                 .transition(.opacity)
             }
 
@@ -52,11 +45,19 @@ public struct AddPanel: View {
             }
 
             HStack(spacing: 12) {
-                if add.preview.map({ !$0.alreadyWatching }) == true {
+                if !large {
+                    Button(String(localized: "Import a File…")) {
+                        window.showsAdd = false
+                        window.choosesImport = true
+                    }
+                    .buttonStyle(.link)
+                    .fixedSize()
+                }
+                Spacer(minLength: 0)
+                if add.preview.map({ !$0.alreadyWatching }) == true || add.waitsForConnection {
                     PriorityMenu(priority: add.priority, showsName: true) { add.priority = $0 }
                         .transition(.opacity)
                 }
-                Spacer()
                 if let preview = add.preview, preview.alreadyWatching {
                     Button(String(localized: "Show in Following")) {
                         window.showsAdd = false
@@ -64,19 +65,11 @@ public struct AddPanel: View {
                     }
                     .keyboardShortcut(.defaultAction)
                 } else {
-                    Button(String(localized: "Follow")) { follow() }
+                    Button(add.waitsForConnection ? String(localized: "Follow Later") : String(localized: "Follow")) { follow() }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                         .disabled(!add.canFollow)
                 }
-            }
-
-            if !large {
-                Button(String(localized: "Import a File…")) {
-                    window.showsAdd = false
-                    window.choosesImport = true
-                }
-                .buttonStyle(.link)
             }
         }
         .padding(large ? 20 : 16)
@@ -97,18 +90,32 @@ public struct AddPanel: View {
         Task { await model.add.follow() }
     }
 
+    private var waiting: some View {
+        Label(model.connection == .offline
+              ? String(localized: "You're offline. It will be added when you're back online.")
+              : String(localized: "Couldn't connect to look this up. It will be added once properly connected."),
+              systemImage: "wifi.slash")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     @ViewBuilder private func preview(_ add: AddModel) -> some View {
         switch add.flow {
         case .ready(_, let preview), .adding(_, let preview):
             VStack(alignment: .leading, spacing: 6) {
                 PreviewCard(preview: preview)
-                if let error = preview.fetchError {
+                if add.waitsForConnection {
+                    waiting
+                } else if let error = preview.fetchError {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .lineLimit(2)
                 }
             }
+        case .unplaced:
+            waiting
         case .failed(_, let message):
             Label(message, systemImage: "questionmark.circle")
                 .font(.callout)
@@ -124,6 +131,78 @@ public struct AddPanel: View {
                 .frame(height: 64)
             }
         }
+    }
+}
+
+private struct SourceChoices: View {
+    let choices: [String]
+    let chosen: String?
+    let pick: (String) -> Void
+    @State private var redraws = 0
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Picker(String(localized: "Source"), selection: Binding(
+                get: { chosen },
+                set: { source in if let source { pick(source) } }
+            )) {
+                ForEach(choices, id: \.self) { source in
+                    Text(SourceStyle.name(source)).tag(String?.some(source))
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            WrappingRows(spacing: 6) {
+                ForEach(choices, id: \.self) { source in
+                    Toggle(SourceStyle.name(source), isOn: Binding(
+                        get: { chosen == source },
+                        set: { isOn in if isOn { pick(source) } else { redraws += 1 } }
+                    ))
+                    .toggleStyle(.button)
+                }
+            }
+            .id(redraws)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(String(localized: "Source"))
+        }
+    }
+}
+
+private struct WrappingRows: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(subviews, width: proposal.width ?? .infinity).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = arrange(subviews, width: bounds.width).frames
+        for (subview, frame) in zip(subviews, frames) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
+        var size = CGSize.zero
+        var origin = CGPoint.zero
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            var fitted = subview.sizeThatFits(.unspecified)
+            fitted.width = min(fitted.width, width)
+            if origin.x > 0, origin.x + fitted.width > width + 0.5 {
+                origin = CGPoint(x: 0, y: origin.y + rowHeight + spacing)
+                rowHeight = 0
+            }
+            frames.append(CGRect(origin: origin, size: fitted))
+            size.width = max(size.width, origin.x + fitted.width)
+            rowHeight = max(rowHeight, fitted.height)
+            size.height = origin.y + rowHeight
+            origin.x += fitted.width + spacing
+        }
+        return (frames, size)
     }
 }
 

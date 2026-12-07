@@ -364,5 +364,29 @@
     { "tag": "upcoming", "says": "Hide upcoming items" },
     { "tag": "live", "says": "Skip live streams" },
     { "tag": "news", "says": "Skip “news”" }
+  ],
+  "connection": [
+    {
+      "connection": "online",
+      "says": null
+    },
+    {
+      "connection": "offline",
+      "says": "Offline"
+    },
+    {
+      "connection": "unreachable",
+      "says": "No connection"
+    }
+  ],
+  "pending": [
+    {
+      "count": 1,
+      "says": "1 pending"
+    },
+    {
+      "count": 12,
+      "says": "12 pending"
+    }
   ]
 }

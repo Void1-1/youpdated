@@ -49,6 +49,18 @@ import Testing
             let says: String
         }
 
+        struct ConnectionCase: Decodable {
+            let connection: String
+            let says: String?
+        }
+
+        struct PendingCase: Decodable {
+            let count: Int
+            let says: String
+        }
+
+        let connection: [ConnectionCase]
+        let pending: [PendingCase]
         let latestTitle: [LatestTitleCase]
         let upcomingDue: [UpcomingDueCase]
         let skipTag: [SkipTagCase]
@@ -120,6 +132,19 @@ import Testing
         target.latest = Target.Latest(version: item.version, title: item.title, published: nil)
         let row = try #require(Following.build(targets: [target], items: []).groups.first?.rows.first)
         #expect(row.latestTitle == item.says)
+    }
+
+    @Test func connection() {
+        let all: [String: Connection] = ["online": .online, "offline": .offline, "unreachable": .unreachable]
+        for item in Self.cases.connection {
+            #expect(Wording.connection(all[item.connection]!) == item.says)
+        }
+    }
+
+    @Test func pending() {
+        for item in Self.cases.pending {
+            #expect(Wording.pending(item.count) == item.says)
+        }
     }
 
     @Test(arguments: cases.skipTag.indices)

@@ -95,8 +95,9 @@ public struct Engine: Sendable {
         try await client.call("targets.list")
     }
 
-    public func preview(value: String, source: String? = nil) async throws -> PreviewReply {
-        try await client.call("targets.preview", Params.Preview(value: value, source: source))
+    /// Without `retry`, a connection that fails isn't tried again. Like `wait`, only when `hello.ops` has `pending.add`
+    public func preview(value: String, source: String? = nil, retry: Bool = true) async throws -> PreviewReply {
+        try await client.call("targets.preview", Params.Preview(value: value, source: source, retry: retry ? nil : false))
     }
 
     /// `installed` is the version you have of the one entry, written with it
@@ -106,6 +107,28 @@ public struct Engine: Sendable {
 
     public func remove(source: String, key: String, wipe: Bool) async throws -> RemoveReply {
         try await client.call("targets.remove", Params.Remove(source: source, key: key, wipe: wipe ? true : nil))
+    }
+
+    /// The additions made without a connection. Only when `hello.ops` has `pending.add`
+    public func pending() async throws -> PendingReply {
+        try await client.call("pending.list")
+    }
+
+    public func addPending(
+        value: String, source: String?, priority: Priority, installed: String?
+    ) async throws -> PendingReply {
+        try await client.call(
+            "pending.add", Params.AddPending(value: value, source: source, priority: priority, installed: installed))
+    }
+
+    /// nil for all of them
+    public func removePending(ids: [String]?) async throws -> PendingReply {
+        try await client.call("pending.remove", Params.RemovePending(ids: ids))
+    }
+
+    /// Looks one up and adds it
+    public func resolvePending(_ id: String) async throws -> PendingResolveReply {
+        try await client.call("pending.resolve", Params.ResolvePending(item: id))
     }
 
     public func importPreview(_ input: ImportInput) async throws -> ImportPreviewReply {
@@ -206,8 +229,9 @@ public struct Engine: Sendable {
         try await client.call("problems.list")
     }
 
-    public func sendDigest() async throws -> DigestReply {
-        try await client.call("digest.send")
+    /// With `wait`, it stays held when no webhook it goes to can be connected to
+    public func sendDigest(wait: Bool = false) async throws -> DigestReply {
+        try await client.call("digest.send", Params.Digest(wait: wait ? true : nil))
     }
 
     public func writeSnapshot(to path: String) async throws -> SnapshotReply {
@@ -260,7 +284,17 @@ enum Params {
     struct Preview: Encodable, Sendable {
         let value: String
         let source: String?
+        var retry: Bool? = nil
     }
+    struct Digest: Encodable, Sendable { let wait: Bool? }
+    struct AddPending: Encodable, Sendable {
+        let value: String
+        let source: String?
+        let priority: Priority
+        let installed: String?
+    }
+    struct RemovePending: Encodable, Sendable { let ids: [String]? }
+    struct ResolvePending: Encodable, Sendable { let item: String }
     struct Add: Encodable, Sendable {
         let source: String
         let entries: [String]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import importlib
 import json
 import os
@@ -91,6 +92,10 @@ OPS = (
     "targets.preview",
     "targets.add",
     "targets.remove",
+    "pending.list",
+    "pending.add",
+    "pending.remove",
+    "pending.resolve",
     "import.preview",
     "import.apply",
     "settings.get",
@@ -512,7 +517,9 @@ class Engine:
             )
         except StateBusy as exc:
             error = ApiError("history_busy", str(exc))
-        except (StateError, ProxyUnavailable, OSError) as exc:
+        except ProxyUnavailable as exc:
+            error = ApiError("proxy_unreachable", str(exc))
+        except (StateError, OSError) as exc:
             error = ApiError("io_error", str(exc))
         except Exception as exc:
             traceback.print_exc(file=sys.stderr)
@@ -867,14 +874,18 @@ class Engine:
                 save=False,
                 progress=_Progress(self.emit),
             )
-            record(state, result, by="app")
-            if self._client is not None:
-                state.cache_set(*LAST_RUN_CLIENT, self._client)
+            failed = {(e.source, e.key) for e in result.errors}
+            if client.unreachable and all((t.source, t.key) in failed for t in result.targets):
+                reply = self._unreachable(state, result)
             else:
-                state.cache_delete(LAST_RUN_CLIENT[0], [LAST_RUN_CLIENT[1]])
-            reply = self._file(state, config, client, result, send, full=not (sources or only))
-            if self._settings(state)["show_icons"]:
-                due = self._icons_due(state, result.targets)
+                record(state, result, by="app")
+                if self._client is not None:
+                    state.cache_set(*LAST_RUN_CLIENT, self._client)
+                else:
+                    state.cache_delete(LAST_RUN_CLIENT[0], [LAST_RUN_CLIENT[1]])
+                reply = self._file(state, config, client, result, send, full=not (sources or only))
+                if self._settings(state)["show_icons"]:
+                    due = self._icons_due(state, result.targets)
         except BaseException:
             client.close()
             raise
@@ -894,6 +905,22 @@ class Engine:
             lambda: self._fetch_icons(config, client, due),
         )
         return reply
+
+    def _unreachable(self, state: State, result: RunResult) -> dict[str, Any]:
+        """Reply to a check that couldn't connect to anything"""
+        return {
+            "checked_at": stamp(),
+            "unreachable": True,
+            "new": 0,
+            "items": [],
+            "baselined": [],
+            "errors": [_problem(e) for e in result.errors],
+            "warnings": list(result.warnings),
+            "notify_failures": [],
+            "alerts": [],
+            "held": 0,
+            "unread": state.inbox_unread(),
+        }
 
     def _file(
         self,
@@ -991,6 +1018,7 @@ class Engine:
         rows = state.inbox_get([*new_ids, *baseline_ids, *(row["id"] for row in released)])
         return {
             "checked_at": checked_at,
+            "unreachable": False,
             "new": len(added),
             "items": self._items(state, rows),
             "baselined": [_ref(t) for t in result.baselined],
@@ -1097,46 +1125,13 @@ class Engine:
     def op_targets_preview(self, p: _Params) -> dict[str, Any]:
         value = p.get("value", "str", required=True).strip()
         picked = p.get("source", "str")
+        retry = p.get("retry", "bool", True)
         p.done()
         if not value:
             raise _bad("`value` must not be empty")
         if picked is not None and get_source(picked) is None:
             raise _bad(f"unknown source `{picked}`")
-        resolving = preview.resolver(value, picked)
-        name, entry = (resolving, value) if resolving else self._placed(value, picked)
-        if resolving is None:
-            try:
-                preview.target(name, entry)
-            except Exception as exc:
-                raise ApiError("bad_entry", str(exc)) from exc
-
-        # a bad config might name a proxy
-        config = self._config() if self.config_path().is_file() else None
-        if config is not None:
-            self._require_named_ua_confirmed(config)
-        # With no config yet, the engine still defaults to `rotate`, like a parsed config
-        with Client(config.privacy if config else PrivacyConfig(user_agent="rotate")) as client:
-            why = None
-            if resolving is not None:
-                try:
-                    entry, why = preview.resolve(resolving, value, client)
-                except Exception as exc:
-                    raise ApiError("bad_entry", f"couldn't look up `{value}`: {exc}") from exc
-            try:
-                found = preview.options(
-                    name,
-                    entry,
-                    client,
-                    why=why,
-                    track_latest=config.track_latest if config is not None else False,
-                )
-            except Exception as exc:
-                raise ApiError("bad_entry", str(exc)) from exc
-        best = found[0]
-        watching = False
-        if config is not None:
-            configured, _ = build_targets(config)
-            watching = any((t.source, t.key) == (best.source, best.target.key) for t in configured)
+        best, watching, unreachable = self._look_up(value, picked, retry=retry)
         top = best.newest
         newest = None
         if top is not None:
@@ -1154,8 +1149,58 @@ class Engine:
             "already_watching": watching,
             "newest": newest,
             "fetch_error": best.error,
+            "unreachable": unreachable,
             "versioned": is_versioned(get_source(best.source)),
         }
+
+    def _look_up(
+        self, value: str, picked: str | None, *, retry: bool = True
+    ) -> tuple[preview.Option, bool, bool]:
+        """The best thing to watch for ``value``, if it's already watched, and if nothing could be connected to
+
+        Without ``retry``, a connection that fails isn't tried again
+        """
+        resolving = preview.resolver(value, picked)
+        name, entry = (resolving, value) if resolving else self._placed(value, picked)
+        if resolving is None:
+            try:
+                preview.target(name, entry)
+            except Exception as exc:
+                raise ApiError("bad_entry", str(exc)) from exc
+
+        # a bad config might name a proxy
+        config = self._config() if self.config_path().is_file() else None
+        if config is not None:
+            self._require_named_ua_confirmed(config)
+        # With no config yet, the engine still defaults to `rotate`, like a parsed config
+        with Client(config.privacy if config else PrivacyConfig(user_agent="rotate")) as client:
+            client.retry_unsent = retry
+            why = None
+            if resolving is not None:
+                try:
+                    entry, why = preview.resolve(resolving, value, client)
+                except Exception as exc:
+                    if client.unreachable:
+                        raise ApiError(
+                            "unreachable", f"couldn't connect to look up `{value}`: {exc}"
+                        ) from exc
+                    raise ApiError("bad_entry", f"couldn't look up `{value}`: {exc}") from exc
+            try:
+                found = preview.options(
+                    name,
+                    entry,
+                    client,
+                    why=why,
+                    track_latest=config.track_latest if config is not None else False,
+                )
+            except Exception as exc:
+                raise ApiError("bad_entry", str(exc)) from exc
+        best = found[0]
+        watching = False
+        if config is not None:
+            configured, _ = build_targets(config)
+            watching = any((t.source, t.key) == (best.source, best.target.key) for t in configured)
+        return best, watching, best.error is not None and client.unreachable
 
     def _placed(self, value: str, picked: str | None) -> tuple[str, str]:
         """``(source, entry)`` for ``value``, as ``picked`` or else the only source it can be"""
@@ -1189,12 +1234,16 @@ class Engine:
         p.done()
         if not entries:
             raise _bad("`entries` must not be empty")
-        handler = get_source(source)
-        if handler is None:
+        if get_source(source) is None:
             raise _bad(f"unknown source `{source}`")
         installed = installed.strip() if installed is not None else None
         if installed and len(entries) != 1:
             raise _bad("`installed` is the version of one entry; add the others separately")
+        return self._add(source, entries, installed)
+
+    def _add(self, source: str, entries: list[str], installed: str | None) -> dict[str, Any]:
+        handler = get_source(source)
+        assert handler is not None
         refs = []
         for entry in entries:
             try:
@@ -1283,6 +1332,106 @@ class Engine:
         except ConfigError as exc:
             raise _bad(str(exc)) from exc
         return found
+
+    # Additions made without a connection
+
+    def _pending(self, state: State) -> list[dict[str, Any]]:
+        try:
+            return json.loads(state.cache_get("app", "pending") or "[]")
+        except ValueError:
+            return []
+
+    def _set_pending(self, state: State, items: list[dict[str, Any]]) -> None:
+        if items:
+            state.cache_set("app", "pending", json.dumps(items))
+        else:
+            state.cache_delete("app", ["pending"])
+
+    def op_pending_list(self, p: _Params) -> dict[str, Any]:
+        p.done()
+        with self._history() as state:
+            return {"items": self._pending(state)}
+
+    def op_pending_add(self, p: _Params) -> dict[str, Any]:
+        value = p.get("value", "str", required=True).strip()
+        picked = p.get("source", "str")
+        priority = p.get("priority", "str", "normal")
+        installed = (p.get("installed", "str?") or "").strip() or None
+        p.done()
+        if not value:
+            raise _bad("`value` must not be empty")
+        if picked is not None and get_source(picked) is None:
+            raise _bad(f"unknown source `{picked}`")
+        if priority not in PRIORITIES:
+            raise _bad(f"priority must be one of {', '.join(PRIORITIES)}")
+        source, display = picked, value
+        # What can be refused without asking the source is refused now
+        if preview.resolver(value, picked) is None:
+            source, value = self._placed(value, picked)
+            try:
+                display = preview.target(source, value).display
+            except Exception as exc:
+                raise ApiError("bad_entry", str(exc)) from exc
+        item = {
+            "id": hashlib.sha256(f"{source}\0{value}".encode()).hexdigest()[:16],
+            "value": value,
+            "source": source,
+            "display": display,
+            "priority": priority,
+            "installed": installed,
+            "added_at": stamp(),
+            "error": None,
+        }
+        with self._history() as state:
+            items = [i for i in self._pending(state) if i["id"] != item["id"]] + [item]
+            self._set_pending(state, items)
+        return {"items": items}
+
+    def op_pending_remove(self, p: _Params) -> dict[str, Any]:
+        ids = p.get("ids", "strings")
+        p.done()
+        with self._history() as state:
+            items = [] if ids is None else [i for i in self._pending(state) if i["id"] not in ids]
+            self._set_pending(state, items)
+        return {"items": items}
+
+    def op_pending_resolve(self, p: _Params) -> dict[str, Any]:
+        """Look one up and add it. One at a time"""
+        wanted = p.get("item", "str", required=True)
+        p.done()
+        with self._history() as state:
+            item = next((i for i in self._pending(state) if i["id"] == wanted), None)
+        if item is None:
+            raise ApiError("not_found", "this addition isn't pending anymore")
+        targets: list[dict[str, Any]] = []
+        error = None
+        unreachable = False
+        try:
+            best, _, unreachable = self._look_up(item["value"], item["source"])
+            error = best.error
+            if error is None:
+                targets = self._add(best.source, [str(best.entry)], item["installed"])["targets"]
+        except ApiError as exc:
+            if exc.code == "unreachable":
+                unreachable = True
+            elif exc.code in ("ambiguous", "bad_entry", "bad_request", "unrecognized"):
+                error = str(exc)
+            else:
+                raise
+        with self._history() as state:
+            items = self._pending(state)
+            if not unreachable:
+                if error is None:
+                    items = [i for i in items if i["id"] != wanted]
+                    if item["priority"] != "normal":
+                        for target in targets:
+                            state.set_priority(target["source"], target["key"], item["priority"])
+                else:
+                    for held in items:
+                        if held["id"] == wanted:
+                            held["error"] = error
+                self._set_pending(state, items)
+        return {"targets": targets, "unreachable": unreachable, "items": items}
 
     def op_import_preview(self, p: _Params) -> dict[str, Any]:
         found = self._found(p)
@@ -1734,6 +1883,7 @@ class Engine:
         return {"problems": problems, "checked_at": checked_at}
 
     def op_digest_send(self, p: _Params) -> dict[str, Any]:
+        wait = p.get("wait", "bool", False)
         p.done()
         config = self._config()
         # before anything is marked sent
@@ -1743,7 +1893,7 @@ class Engine:
             upcoming = state.upcoming_held()
             state.upcoming_release_held()
             if not rows and not upcoming:
-                return {"items": [], "alerts": [], "notify_failures": []}
+                return {"unreachable": False, "items": [], "alerts": [], "notify_failures": []}
             settings = self._settings(state)
             priorities = state.priorities()
             updates = [_update(row) for row in [*rows, *upcoming]]
@@ -1761,8 +1911,18 @@ class Engine:
             with Client(config.privacy, state) as client:
                 failures = notify.send(
                     updates, labels, config.notify, client, priorities, digest="send",
-                    installed=installed,
+                    installed=installed, wait=wait,
                 )
+                unreachable = wait and client.unreachable
+            if unreachable:
+                state.inbox_set_notified((row["id"] for row in rows), notified=False)
+                state.upcoming_hold(row["id"] for row in upcoming)
+                return {
+                    "unreachable": True,
+                    "items": [],
+                    "alerts": [],
+                    "notify_failures": [_problem(e) for e in failures],
+                }
             if failures:
                 problems, checked_at = self._problems(state)
                 problems += [_problem(e) for e in failures]
@@ -1771,6 +1931,7 @@ class Engine:
                     json.dumps({"checked_at": checked_at or stamp(), "problems": problems}),
                 )
             return {
+                "unreachable": False,
                 "items": self._items(state, rows),
                 "alerts": alerts,
                 "notify_failures": [_problem(e) for e in failures],
