@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let removal = Removal()
     let model: AppModel
     private let configWatcher = ConfigWatcher()
+    private let network = NetworkMonitor()
     private var statusItem: StatusItemController?
     private var shareInbox: ShareInbox?
 
@@ -58,6 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { await self.model.didWake() }
             }
         }
+
+        // Before the launch's check, which waits when there's no network
+        network.start { [weak self] available in self?.model.networkChanged(available: available) }
 
         firstLaunch()
         Task {

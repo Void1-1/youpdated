@@ -106,8 +106,12 @@ def send(
     *,
     digest: str | None = None,
     installed: Installed | None = None,
+    wait: bool = False,
 ) -> list[RunError]:
-    """Notify every configured endpoint about ``updates``. Failures returned. ``installed`` gives the version you have when set per target"""
+    """Notify every configured endpoint about ``updates``. Failures returned. ``installed`` gives the version you have when set per target
+
+    With ``wait``, commands aren't run when ``client`` is ``unreachable`` after the webhooks
+    """
     if not updates or not notify.enabled:
         return []
     errors = []
@@ -118,6 +122,8 @@ def send(
         error = post_webhook(hook, wanted, labels, client, installed)
         if error is not None:
             errors.append(error)
+    if wait and client.unreachable:
+        return errors
     for command in notify.commands:
         wanted = takes(command, updates, priorities, digest)
         if not wanted:

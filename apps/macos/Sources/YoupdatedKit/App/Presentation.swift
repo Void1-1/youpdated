@@ -1,7 +1,7 @@
 import Foundation
 
 public enum MenuBarState: Hashable, Sendable {
-    case idle, checking, locked, paused, problems
+    case idle, checking, locked, paused, offline, problems
 
     public func symbolName(unread: Int) -> String {
         switch self {
@@ -9,6 +9,7 @@ public enum MenuBarState: Hashable, Sendable {
         case .checking: "arrow.triangle.2.circlepath"
         case .locked: "lock"
         case .paused: "bell.slash"
+        case .offline: "wifi.slash"
         case .problems: "exclamationmark.triangle"
         }
     }
@@ -19,6 +20,7 @@ public enum MenuBarState: Hashable, Sendable {
         case .checking: String(localized: "Youpdated, checking")
         case .locked: String(localized: "Youpdated, locked")
         case .paused: String(localized: "Youpdated, paused")
+        case .offline: String(localized: "Youpdated, offline")
         case .problems: String(localized: "Youpdated, problems")
         }
     }
@@ -129,6 +131,20 @@ public enum Wording {
     public static func updates(_ count: Int) -> String {
         let attributed = AttributedString(localized: "^[\(count) update](inflect: true)")
         return String(attributed.characters)
+    }
+
+    /// nil when there's nothing to say
+    public static func connection(_ connection: Connection) -> String? {
+        switch connection {
+        case .online: nil
+        case .offline: String(localized: "Offline")
+        case .unreachable: String(localized: "No connection")
+        }
+    }
+
+    /// "2 pending": additions waiting for a connection, or for you
+    public static func pending(_ count: Int) -> String {
+        String(localized: "\(count) pending")
     }
 
     public static func appUpdate(_ version: String) -> String {

@@ -25,6 +25,14 @@ public sealed partial class FollowingView : UserControl
         _app = app;
         app.Following.BrowsersLabel = Text.Get("SourceBrowsers");
         app.Following.PropertyChanged += OnFollowingChanged;
+        app.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(AppViewModel.Connection))
+            {
+                DispatcherQueue.TryEnqueue(FillPending);
+            }
+        };
+        PendingTitle.Text = Text.Get("PendingTitle").ToUpper(System.Globalization.CultureInfo.CurrentCulture);
         Refresh();
     }
 
@@ -41,6 +49,32 @@ public sealed partial class FollowingView : UserControl
         {
             DispatcherQueue.TryEnqueue(Refresh);
         }
+        else if (args.PropertyName is nameof(FollowingViewModel.Pending) or nameof(FollowingViewModel.Resolving))
+        {
+            DispatcherQueue.TryEnqueue(FillPending);
+        }
+    }
+
+    private void FillPending()
+    {
+        if (_app is not { } app)
+        {
+            return;
+        }
+        PendingRows.Children.Clear();
+        foreach (var item in app.Following.Pending)
+        {
+            PendingRows.Children.Add(new PendingRowView(app, item));
+        }
+        PendingPanel.Visibility = Bind.Show(app.Following.Pending.Count > 0 && string.IsNullOrWhiteSpace(app.Following.Filter));
+    }
+
+    private async void OnCancelAll(object sender, RoutedEventArgs e)
+    {
+        if (_app is { } app)
+        {
+            await app.Following.CancelPendingAsync(null);
+        }
     }
 
     private void Refresh()
@@ -55,6 +89,7 @@ public sealed partial class FollowingView : UserControl
             FilterBox.Text = following.Filter;
             _syncing = false;
         }
+        FillPending();
         var layout = following.Layout;
         StarredRow.Row = layout.Starred;
         StarredRow.Visibility = Bind.ShowIf(layout.Starred);

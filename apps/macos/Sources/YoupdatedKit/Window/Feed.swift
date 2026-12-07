@@ -79,6 +79,10 @@ public struct FeedHeading: Hashable, Sendable {
         case text(String)
         /// "Paused until 15:00"
         case paused(String)
+        /// "Offline"
+        case connection(String)
+        /// "2 pending"
+        case pending(String)
     }
 
     public var title: String
@@ -89,7 +93,7 @@ public struct FeedHeading: Hashable, Sendable {
     public var line: String {
         parts.map { part in
             switch part {
-            case .text(let text), .paused(let text): text
+            case .text(let text), .paused(let text), .connection(let text), .pending(let text): text
             }
         }.joined(separator: " · ")
     }
@@ -114,12 +118,20 @@ public struct FeedStatus: Hashable, Sendable {
     public var checking = false
     public var progress: ProgressEvent?
     public var pause: Pause = .none
+    public var connection: Connection = .online
+    /// Additions waiting for a connection
+    public var pending = 0
 
-    public init(lastCheck: Date? = nil, checking: Bool = false, progress: ProgressEvent? = nil, pause: Pause = .none) {
+    public init(
+        lastCheck: Date? = nil, checking: Bool = false, progress: ProgressEvent? = nil, pause: Pause = .none,
+        connection: Connection = .online, pending: Int = 0
+    ) {
         self.lastCheck = lastCheck
         self.checking = checking
         self.progress = progress
         self.pause = pause
+        self.connection = connection
+        self.pending = pending
     }
 }
 
@@ -239,8 +251,13 @@ public enum Feed {
             } else {
                 parts.append(.text(String(localized: "Checking…")))
             }
-        } else if let last = status.lastCheck {
-            parts.append(.text(checked(last, now: now, calendar: calendar)))
+        } else {
+            if let text = Wording.connection(status.connection) {
+                parts.append(.connection(text))
+            }
+            if let last = status.lastCheck {
+                parts.append(.text(checked(last, now: now, calendar: calendar)))
+            }
         }
         switch status.pause.settled(at: now) {
             case .until(let end):
@@ -249,6 +266,9 @@ public enum Feed {
                 parts.append(.paused(String(localized: "Paused")))
             case .none:
                 break
+        }
+        if status.pending > 0 {
+            parts.append(.pending(Wording.pending(status.pending)))
         }
         let title = unread.isEmpty ? String(localized: "You're up to date") : Wording.newUpdates(unread.count)
         return FeedHeading(title: title, parts: parts, upToDate: unread.isEmpty)

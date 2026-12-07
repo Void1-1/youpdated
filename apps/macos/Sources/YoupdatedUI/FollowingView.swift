@@ -15,6 +15,9 @@ struct FollowingView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
+                    if !model.sources.pending.isEmpty && model.feed.filter.isEmpty {
+                        PendingSection()
+                    }
                     if let own = layout.own {
                         row(own, starred: true)
                     } else if model.feed.filter.isEmpty && model.sources.loaded && model.sources.selfTarget == nil
@@ -183,6 +186,83 @@ struct FollowingRowView: View {
                 .help(String(localized: "Not checked yet"))
                 .accessibilityLabel(String(localized: "Not checked yet"))
         }
+    }
+}
+
+/// Additions made without a connection, until they're looked up
+struct PendingSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let items = model.sources.pending
+        HStack(alignment: .firstTextBaseline) {
+            SectionTitle(text: String(localized: "Pending"))
+            Spacer()
+            Button(String(localized: "Cancel All")) { Task { await model.sources.cancelPending(nil) } }
+                .buttonStyle(.link)
+                .font(.callout)
+                .padding(.trailing, 10)
+        }
+        ForEach(items) { PendingRow(item: $0) }
+        Divider().padding(.vertical, 8)
+    }
+}
+
+struct PendingRow: View {
+    let item: PendingItem
+    @Environment(AppModel.self) private var model
+    @State private var hovering = false
+
+    private var isResolving: Bool { model.sources.resolving == item.id }
+
+    private var detail: String {
+        if isResolving { return String(localized: "Adding…") }
+        if let error = item.error { return error }
+        let waiting = model.connection == .online
+            ? String(localized: "Waiting to connect") : String(localized: "Waiting for a connection")
+        return [item.source.map(SourceStyle.name), waiting].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            IconView(source: item.source ?? "", key: item.value, name: item.display, size: 28)
+                .opacity(0.6)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.display).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 4) {
+                    if item.error != nil && !isResolving {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    Text(detail).lineLimit(1).help(detail)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if isResolving {
+                ProgressView().controlSize(.small)
+            } else {
+                if item.error != nil {
+                    Button(String(localized: "Retry")) { Task { await model.addPending(item) } }
+                        .controlSize(.small)
+                        .disabled(model.sources.resolving != nil)
+                }
+                Button {
+                    Task { await model.sources.cancelPending(item) }
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "Cancel"))
+                .accessibilityLabel(String(localized: "Cancel adding \(item.display)"))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(hovering ? 0.06 : 0))
+        }
+        .onHover { inside in withAnimation(Motion.hover) { hovering = inside } }
     }
 }
 

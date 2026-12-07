@@ -1,0 +1,25 @@
+{
+  "description": "No webhook could be connected to: still held",
+  "request": {
+    "id": 71,
+    "op": "digest.send",
+    "wait": true
+  },
+  "events": [],
+  "reply": {
+    "id": 71,
+    "ok": true,
+    "unreachable": true,
+    "items": [],
+    "alerts": [],
+    "notify_failures": [
+      {
+        "kind": "notify",
+        "source": "notify",
+        "target": "https://ntfy.sh/…",
+        "key": null,
+        "message": "ConnectError"
+      }
+    ]
+  }
+}

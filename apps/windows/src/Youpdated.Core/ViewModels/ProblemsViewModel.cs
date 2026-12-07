@@ -9,6 +9,8 @@ public sealed partial class ProblemsViewModel(EngineClient engine) : ObservableO
 {
     private IReadOnlyList<Problem> _fromCheck = [];
     private readonly List<Problem> _engine = [];
+    private IReadOnlyList<Problem> _unrecorded = [];
+    private Problem? _proxy;
 
     [ObservableProperty]
     public partial IReadOnlyList<Problem> Problems { get; private set; } = [];
@@ -17,6 +19,9 @@ public sealed partial class ProblemsViewModel(EngineClient engine) : ObservableO
     public partial DateTimeOffset? CheckedAt { get; private set; }
 
     public bool Any => Problems.Count > 0;
+
+    /// <summary>The engine crashed or couldn't start</summary>
+    public bool AnyEngine => _engine.Count > 0;
 
     /// <summary>Copy Details</summary>
     public string Details(Func<Problem, string>? describe = null)
@@ -69,9 +74,44 @@ public sealed partial class ProblemsViewModel(EngineClient engine) : ObservableO
         }
     }
 
+    /// <summary>A check couldn't connect to the proxy</summary>
+    public void SetProxyProblem(string? message)
+    {
+        var problem = message is null ? null : new Problem(Problem.ProxyKind, "proxy", "-", message, null);
+        if (_proxy != problem)
+        {
+            _proxy = problem;
+            Update();
+        }
+    }
+
+    /// <summary>One target's server couldn't be connected to</summary>
+    public void AddUnreachable(IReadOnlyList<Problem> errors)
+    {
+        _unrecorded = [.. _unrecorded.Where(old => !errors.Any(error => Same(old, error))), .. errors];
+        Update();
+    }
+
+    /// <summary>A check of <paramref name="targets"/>, or of everything for null</summary>
+    public void Checked(IReadOnlyList<TargetKey>? targets)
+    {
+        _unrecorded = targets is null
+            ? []
+            : [.. _unrecorded.Where(old => !targets.Any(target => target.Source == old.Source && target.Key == old.Key))];
+        Update();
+    }
+
+    private static bool Same(Problem one, Problem other) => one.Source == other.Source && one.Key == other.Key;
+
     private void Update()
     {
-        Problems = [.. _engine, .. _fromCheck];
+        Problems =
+        [
+            .. _engine,
+            .. _proxy is { } proxy ? [proxy] : Array.Empty<Problem>(),
+            .. _fromCheck.Where(old => !_unrecorded.Any(problem => Same(old, problem))),
+            .. _unrecorded,
+        ];
         OnPropertyChanged(nameof(Any));
     }
 }

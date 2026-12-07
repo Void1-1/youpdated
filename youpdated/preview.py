@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Any
 
 from .http import Client
 from .models import Target, Update
@@ -42,7 +43,9 @@ def resolver(value: str, picked: str | None = None) -> str | None:
 
 def resolve(name: str, value: str, client: Client) -> tuple[str, str]:
     """``(entry, why)`` the source ``name`` fetched for ``value``"""
-    return all_sources()[name].resolve(value, client)
+    # Optional, so not in the `Source` protocol: `resolver` named one that has it
+    source: Any = all_sources()[name]
+    return source.resolve(value, client)
 
 
 def target(name: str, entry: str) -> Target:

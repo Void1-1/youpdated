@@ -94,7 +94,9 @@ internal static class Text
         }
         if (preview.FetchError is { } error)
         {
-            return Format("FiltersFetchFailed", error);
+            return AppController.Current?.App.Connection == Core.Scheduling.Connection.Offline
+                ? Get("FiltersOffline")
+                : Format("FiltersFetchFailed", error);
         }
         if (filters.LimitsNothing)
         {

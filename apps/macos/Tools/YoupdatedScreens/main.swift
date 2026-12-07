@@ -58,12 +58,13 @@ func inboxWithNotes() -> [String: Any] {
 }
 
 @MainActor
-func makeModel(replies: [String: [String: Any]] = [:]) async -> (AppModel, ReplayTransport) {
+func makeModel(replies: [String: [String: Any]] = [:], network: Bool = true) async -> (AppModel, ReplayTransport) {
     let transport = ReplayTransport(fixtures: fixtures, replies: replies)
     // by path, in a folder removed on exit, as a named suite would stay in ~/Library/Preferences
     let defaults = AppDefaults(UserDefaults(suiteName: scratch.appending(path: UUID().uuidString).path)!)
     let model = AppModel(launch: { transport }, platform: QuietPlatform(), defaults: defaults,
                          appVersion: "1.0.0", now: { now })
+    model.networkChanged(available: network)
     await model.launch()
     return (model, transport)
 }
@@ -197,6 +198,46 @@ func run() async throws {
     await choiceModel.add.pick("npm")
     try await render("add-ambiguous", size: CGSize(width: 360, height: 360), toolbar: false) {
         AddPanel().environment(choiceModel).environment(WindowState()).environment(downloader)
+            .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    // the Add popover with more sources than fit on one row
+    let many: [String: Any] = ["ok": false, "error": [
+        "code": "ambiguous", "message": "`com.foo.bar` could be many",
+        "choices": ["appstore", "fdroid", "flathub", "homebrew", "modrinth", "npm", "nuget", "pypi", "rubygems", "winget"],
+    ]]
+    let (manyModel, manyEngine) = await makeModel(replies: ["targets.preview": many])
+    manyModel.add.fill("com.foo.bar")
+    try await Task.sleep(for: .milliseconds(300))
+    try await render("add-many-choices", size: CGSize(width: 360, height: 260), toolbar: false) {
+        AddPanel().environment(manyModel).environment(WindowState()).environment(downloader)
+            .background(Color(nsColor: .windowBackgroundColor))
+    }
+    manyEngine.answer("targets.preview", with: fixtureReply("targets.preview/picked"))
+    await manyModel.add.pick("npm")
+    try await render("add-many-picked", size: CGSize(width: 360, height: 400), toolbar: false) {
+        AddPanel().environment(manyModel).environment(WindowState()).environment(downloader)
+            .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    // offline: the status line, Follow Later, and the pending additions, one of which couldn't be added
+    let failed = fixtureReply("pending.resolve/failed")
+    let (offlineModel, _) = await makeModel(replies: [
+        "pending.list": ["ok": true, "items": failed["items"]!],
+        "targets.preview": fixtureReply("targets.preview/unreachable"),
+    ], network: false)
+    try await render("offline", size: CGSize(width: 600, height: 420)) {
+        AppWindowView().environment(offlineModel).environment(WindowState()).environment(downloader)
+    }
+    let pendingWindow = WindowState()
+    pendingWindow.mode = .following
+    try await render("offline-pending", size: CGSize(width: 600, height: 420)) {
+        AppWindowView().environment(offlineModel).environment(pendingWindow).environment(downloader)
+    }
+    offlineModel.add.fill("wget")
+    try await Task.sleep(for: .milliseconds(300))
+    try await render("offline-add", size: CGSize(width: 360, height: 330), toolbar: false) {
+        AddPanel().environment(offlineModel).environment(WindowState()).environment(downloader)
             .background(Color(nsColor: .windowBackgroundColor))
     }
 

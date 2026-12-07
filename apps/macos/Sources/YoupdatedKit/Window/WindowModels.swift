@@ -28,7 +28,9 @@ public final class FeedModel {
         return Feed.build(
             items: app.inbox.items, upcoming: app.inbox.upcoming, options: app.viewOptions, source: app.inbox.sourceFilter,
             target: targetFilter?.targetKey, text: filter, pinned: pinned, update: app.appUpdate,
-            status: FeedStatus(lastCheck: app.lastCheck, checking: app.isChecking, progress: app.progress, pause: app.pause),
+            status: FeedStatus(
+                lastCheck: app.lastCheck, checking: app.isChecking, progress: app.progress, pause: app.pause,
+                connection: app.connection, pending: app.sources.pending.count),
             now: app.currentDate, calendar: app.calendar)
     }
 
@@ -141,8 +143,18 @@ public final class AddModel {
     }
 
     public var canFollow: Bool {
+        if case .unplaced = flow { return true }
         guard case .ready(_, let preview) = flow else { return false }
         return !preview.alreadyWatching
+    }
+
+    public var waitsForConnection: Bool {
+        switch flow {
+        case .unplaced: true
+        case .ready(_, let preview), .adding(_, let preview):
+            preview.unreachable == true && !preview.alreadyWatching && app?.sources.canAddPending == true
+        default: false
+        }
     }
 
     /// The engine takes the version you have with the add, and the newest release has a version to compare it with

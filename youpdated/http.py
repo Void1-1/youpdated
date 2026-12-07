@@ -294,6 +294,11 @@ class Client:
         self.verbose = verbose
         # Conditional GETs save requests, but a 304 doesn't return items
         self.use_conditional = use_conditional
+        # See `unreachable`
+        self._answered = False
+        self._unsent = False
+        # False: a request that couldn't connect isn't tried again
+        self.retry_unsent = True
         # Seconds multiplied by the attempt number between retries. Tests set
         # this to 0 so a retry path costs no time.
         self.retry_backoff = 1.5
@@ -586,9 +591,16 @@ class Client:
 
     def _retries_after(self, exc: Exception, retries: int) -> int:
         """How many tries ``exc`` leaves of ``retries``"""
+        if not self.retry_unsent and isinstance(exc, UNSENT_ERRORS):
+            return 0
         if isinstance(exc, httpx.ConnectTimeout) and not self.privacy.proxy:
             return min(retries, CONNECT_TIMEOUT_RETRIES)
         return retries
+
+    @property
+    def unreachable(self) -> bool:
+        """Nothing this client asked could be connected to: offline, or something is blocking connections"""
+        return self._unsent and not self._answered
 
     def note(self, message: str) -> None:
         if self._log is None:
@@ -691,6 +703,10 @@ class Client:
                     )
             except NETWORK_ERRORS as exc:
                 last_error = exc
+                if isinstance(exc, UNSENT_ERRORS):
+                    self._unsent = True
+                else:
+                    self._answered = True
                 self.note(f"GET {url} -> {type(exc).__name__}: {exc}")
                 if attempt < self._retries_after(exc, retries):
                     # Every request to the host waits, not just this one
@@ -782,6 +798,10 @@ class Client:
                     )
             except NETWORK_ERRORS as exc:
                 self.note(f"POST {shown} -> {type(exc).__name__}")
+                if isinstance(exc, UNSENT_ERRORS):
+                    self._unsent = True
+                else:
+                    self._answered = True
                 # A read timeout or dropped connection can come after a delivered notification
                 if attempt < retries and isinstance(exc, UNSENT_ERRORS):
                     self._hold_host(host, self.retry_backoff * (attempt + 1))
@@ -818,6 +838,7 @@ class Client:
         request = self._client.build_request(method, url, headers=headers, **kwargs)
         origin = request.url
         response = self._client.send(request)
+        self._answered = True
         if not follow:
             return response
         for _ in range(MAX_REDIRECTS):

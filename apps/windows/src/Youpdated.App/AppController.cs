@@ -46,6 +46,7 @@ internal sealed class AppController
     private TrayIcon? _tray;
     private ToastPresenter? _toasts;
     private PowerEvents? _power;
+    private NetworkEvents? _network;
     private IMainWindow? _window;
     private DispatcherQueue? _queue;
     private bool _quitting;
@@ -116,6 +117,8 @@ internal sealed class AppController
 
         _tray = new TrayIcon(app, Show, () => _ = QuitAsync());
         _power = new PowerEvents(() => ui.Post(app.SystemResumed));
+        // Before the launch's check, which waits when there's no network
+        _network = new NetworkEvents(available => ui.Post(() => app.NetworkChanged(available)));
 
         var background = Environment.GetCommandLineArgs().Contains(StartupRegistration.BackgroundArgument);
         if (!background && activation.Kind != ExtendedActivationKind.AppNotification)
@@ -181,6 +184,7 @@ internal sealed class AppController
         }
         _quitting = true;
         _power?.Dispose();
+        _network?.Dispose();
         _tray?.Dispose();
         _window?.Close();
         if (_app is not null)

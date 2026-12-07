@@ -113,6 +113,15 @@ public sealed partial class FollowingViewModel : ObservableObject
             {
                 Rebuild();
             }
+            else if (args.PropertyName == nameof(SourcesViewModel.Pending))
+            {
+                OnPropertyChanged(nameof(Pending));
+                OnPropertyChanged(nameof(NothingFollowed));
+            }
+            else if (args.PropertyName == nameof(SourcesViewModel.Resolving))
+            {
+                OnPropertyChanged(nameof(Resolving));
+            }
         };
     }
 
@@ -126,7 +135,16 @@ public sealed partial class FollowingViewModel : ObservableObject
     [ObservableProperty]
     public partial FollowingLayout Layout { get; private set; } = new(null, false, []);
 
-    public bool NothingFollowed => _sources.Targets.All(target => target.Starred);
+    public bool NothingFollowed => _sources.Targets.All(target => target.Starred) && _sources.Pending.Count == 0;
+
+    /// <inheritdoc cref="SourcesViewModel.Pending"/>
+    public IReadOnlyList<PendingItem> Pending => _sources.Pending;
+
+    /// <inheritdoc cref="SourcesViewModel.Resolving"/>
+    public string? Resolving => _sources.Resolving;
+
+    /// <inheritdoc cref="SourcesViewModel.CancelPendingAsync"/>
+    public Task CancelPendingAsync(PendingItem? item) => _sources.CancelPendingAsync(item);
 
     public string? Error => _sources.Error;
 

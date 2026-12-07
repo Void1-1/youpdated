@@ -1,0 +1,37 @@
+{
+  "description": "Still no connection: it keeps waiting",
+  "request": {
+    "id": 65,
+    "op": "pending.resolve",
+    "item": "5f1c0a9be27d4e83"
+  },
+  "events": [],
+  "reply": {
+    "id": 65,
+    "ok": true,
+    "targets": [],
+    "unreachable": true,
+    "items": [
+      {
+        "id": "5f1c0a9be27d4e83",
+        "value": "formula/wget",
+        "source": "homebrew",
+        "display": "wget",
+        "priority": "high",
+        "installed": "1.25.0",
+        "added_at": "2026-10-29T13:05:00Z",
+        "error": null
+      },
+      {
+        "id": "c2d90b7714fa6e05",
+        "value": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "source": null,
+        "display": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "priority": "normal",
+        "installed": null,
+        "added_at": "2026-10-29T13:06:00Z",
+        "error": null
+      }
+    ]
+  }
+}

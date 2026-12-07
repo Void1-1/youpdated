@@ -18,7 +18,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path, PureWindowsPath
-from typing import Protocol
+from typing import Any, Protocol
 
 from . import config
 from .cleanup import Trace
@@ -183,6 +183,7 @@ class Credentials(Protocol):
 
 class _WinRegistry:
     def value(self, key: str, name: str) -> object | None:
+        assert sys.platform == "win32"
         import winreg
 
         try:
@@ -192,6 +193,7 @@ class _WinRegistry:
             return None
 
     def has_key(self, key: str) -> bool:
+        assert sys.platform == "win32"
         import winreg
 
         try:
@@ -201,6 +203,7 @@ class _WinRegistry:
         return True
 
     def delete_value(self, key: str, name: str) -> None:
+        assert sys.platform == "win32"
         import winreg
 
         try:
@@ -210,6 +213,7 @@ class _WinRegistry:
             pass
 
     def delete_tree(self, key: str) -> None:
+        assert sys.platform == "win32"
         import winreg
 
         try:
@@ -233,7 +237,8 @@ class _WinCredentials:
     _GENERIC = 1
     _NOT_FOUND = 1168
 
-    def _advapi(self):
+    def _advapi(self) -> tuple[Any, Any]:
+        assert sys.platform == "win32"
         import ctypes
         from ctypes import wintypes
 

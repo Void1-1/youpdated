@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Youpdated.Core.Contract;
 using Youpdated.Core.Engine;
 using Youpdated.Core.Platform;
+using Youpdated.Core.Scheduling;
 
 namespace Youpdated.Core.ViewModels;
 
@@ -171,6 +172,13 @@ public sealed partial class FeedViewModel : ObservableObject
     /// <summary>Checks paused until then (MaxValue: until resumed)</summary>
     [ObservableProperty]
     public partial DateTimeOffset? PausedUntil { get; set; }
+
+    [ObservableProperty]
+    public partial Connection Connection { get; set; }
+
+    /// <summary>How many additions are pending</summary>
+    [ObservableProperty]
+    public partial int Pending { get; set; }
 
     [ObservableProperty]
     public partial FeedText Text { get; set; } = new();
@@ -349,6 +357,10 @@ public sealed partial class FeedViewModel : ObservableObject
 
     partial void OnPausedUntilChanged(DateTimeOffset? value) => UpdateHeading(Layout());
 
+    partial void OnConnectionChanged(Connection value) => UpdateHeading(Layout());
+
+    partial void OnPendingChanged(int value) => UpdateHeading(Layout());
+
     partial void OnSourceFilterChanged(string? value) => Rebuild();
 
     partial void OnTargetFilterChanged(TargetRef? value) => Rebuild();
@@ -476,7 +488,8 @@ public sealed partial class FeedViewModel : ObservableObject
 
     private void UpdateHeading(FeedLayout layout)
     {
-        Heading = FeedHeading.For(layout, LastCheck, _time.GetUtcNow(), _time.LocalTimeZone, Checking, PausedUntil);
+        Heading = FeedHeading.For(
+            layout, LastCheck, _time.GetUtcNow(), _time.LocalTimeZone, Checking, PausedUntil, Connection, Pending);
         OnPropertyChanged(nameof(HeadingTitle));
         OnPropertyChanged(nameof(HeadingLine));
         OnPropertyChanged(nameof(HeadingLineText));

@@ -37,7 +37,7 @@ public static class Bind
     {
         Problem.NotifyKind => "\uEA8F", // Ringer
         Problem.ConfigKind => "\uE713", // Setting
-        Problem.EngineKind => "\uE7BA", // Warning
+        Problem.EngineKind or Problem.ProxyKind => "\uE7BA", // Warning
         _ => "\uE783", // Error
     };
 
@@ -45,6 +45,7 @@ public static class Bind
     public static string ProblemTitle(Problem problem) => problem switch
     {
         { Kind: Problem.EngineKind } => "Youpdated",
+        { Kind: Problem.ProxyKind } => Text.Get("ProblemCheckUnfinished"),
         { Kind: Problem.NotifyKind } => problem.Target,
         { Target: "-" or "" } => Text.Label(problem.Source, problem.Key),
         _ => $"{problem.Target}  ·  {Text.Label(problem.Source, problem.Key)}",

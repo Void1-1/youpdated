@@ -160,12 +160,15 @@ private struct FiltersForm: View {
 /// "4 of the last 20 versions fit: ..."
 private struct FiltersPreviewLine: View {
     let filters: FiltersModel
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             if let preview = filters.preview {
                 if let error = preview.fetchError {
-                    Text(String(localized: "Couldn't list versions: \(error)"))
+                    Text(model.connection == .offline
+                         ? String(localized: "Versions can't be listed while you're offline.")
+                         : String(localized: "Couldn't list versions: \(error)"))
                         .help(error)
                 } else if filters.limitsNothing {
                     Text(String(localized: "Select or enter patterns."))

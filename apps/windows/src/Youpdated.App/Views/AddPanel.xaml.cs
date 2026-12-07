@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
 using Youpdated.Core.Contract;
+using Youpdated.Core.Scheduling;
 using Youpdated.Core.ViewModels;
 
 namespace Youpdated.App.Views;
@@ -77,6 +78,8 @@ public sealed partial class AddPanel : UserControl
             Box.Text = add.Value;
         }
         PriorityPicker.Priority = add.Priority;
+        // Nothing to set it on, and Show in Following needs the room
+        PriorityPicker.Visibility = Bind.Show(!add.AlreadyWatching);
         if (InstalledBox.Text != add.Installed)
         {
             InstalledBox.Text = add.Installed;
@@ -95,11 +98,14 @@ public sealed partial class AddPanel : UserControl
             PreviewName.Text = preview.Display;
             PreviewLine.Text = PreviewText(preview);
         }
-        var error = add.Error ?? preview?.FetchError;
+        WaitingText.Visibility = Bind.Show(add.WaitsForConnection);
+        WaitingText.Text = Text.Get(_app?.Connection == Connection.Offline ? "AddOffline" : "AddNoConnection");
+        var error = add.WaitsForConnection ? null : add.Error ?? preview?.FetchError;
         ErrorText.Text = error ?? "";
         ErrorText.Visibility = Bind.ShowText(error);
 
-        FollowButton.Content = Text.Get(add.AlreadyWatching ? "AddShowInFollowing" : "AddFollow");
+        FollowButton.Content = Text.Get(
+            add.AlreadyWatching ? "AddShowInFollowing" : add.WaitsForConnection ? "AddFollowLater" : "AddFollow");
         FollowButton.IsEnabled = add.CanAdd || add.AlreadyWatching;
         if (add.Stage == AddStage.Added)
         {
