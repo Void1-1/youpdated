@@ -11,7 +11,7 @@ import pytest
 
 from youpdated import http
 from youpdated.config import PrivacyConfig
-from youpdated.http import Client
+from youpdated.http import Client, Stopped
 
 
 class _Host:
@@ -58,6 +58,35 @@ def test_a_host_gets_several_requests_at_once_but_no_more_than_its_window():
         took = time.monotonic() - started
     assert 2 <= net.peak["one.example"] <= http.FAST_WINDOW_MAX
     assert took < 24 * net.delay
+
+
+def test_a_stopped_client_sends_nothing_that_was_waiting_for_the_hosts_window():
+    """Ctrl+C while a host's whole window is taken by slow answers"""
+    sent = []
+    full = threading.Event()
+    release = threading.Event()
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.path)
+        if len(sent) == http.FAST_WINDOW_START:
+            full.set()
+        release.wait(timeout=10)
+        return httpx.Response(200, text="ok")
+
+    client = Client(PrivacyConfig(fast_mode=True), transport=httpx.MockTransport(answer))
+    with client, ThreadPoolExecutor(max_workers=http.FAST_WINDOW_START + 2) as pool:
+        try:
+            for i in range(http.FAST_WINDOW_START):
+                pool.submit(client.get, f"https://one.example/{i}")
+            assert full.wait(timeout=5)
+            waiting = [pool.submit(client.get, f"https://one.example/late{i}") for i in range(2)]
+            time.sleep(0.2)
+            client.stop()
+            for future in waiting:
+                assert isinstance(future.exception(timeout=2), Stopped)
+        finally:
+            release.set()
+    assert len(sent) == http.FAST_WINDOW_START
 
 
 def test_fast_mode_lets_more_hosts_than_concurrency_be_fetched_at_once():
