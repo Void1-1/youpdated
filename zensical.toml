@@ -5,6 +5,7 @@ site_name = "Youpdated"
 site_url = "https://void1-1.github.io/youpdated/"
 site_description = "Keeps track of the games, apps, and packages you follow, and lets you know about updates or changes."
 site_dir = "build/site"
+copyright = '<a href="/youpdated/privacy/#this-website">Privacy</a>'
 
 # repo_url is left out on purpose for privacy and to limit requests
 
@@ -40,8 +41,8 @@ add.md
 """
 
 extra_css = ["assets/site.css"]
-# The /add/ page (add.md), and the "CLI" part of split add buttons (website/buttons.py)
-extra_javascript = ["assets/add.js", "assets/buttons.js"]
+# The /add/ page (add.md), the "CLI" part of split add buttons (website/buttons.py), and the categories in the search filters
+extra_javascript = ["assets/add.js", "assets/buttons.js", "assets/tags.js"]
 
 [project.validation]
 invalid_links = false
@@ -113,6 +114,39 @@ icon = "fontawesome/brands/python"
 link = "https://pypi.org/project/youpdated/"
 name = "Youpdated on PyPI"
 
+# Tag categories, in the order the search filters (assets/tags.js) and tags.md show them
+[[project.extra.tag_categories]]
+name = "Getting started"
+tags = ["Install", "Troubleshooting", "Uninstall"]
+
+[[project.extra.tag_categories]]
+name = "Desktop apps"
+tags = ["Apps", "Mac app", "Windows app"]
+
+[[project.extra.tag_categories]]
+name = "Setup"
+tags = ["Config", "Sources", "Versions", "Filtering"]
+
+[[project.extra.tag_categories]]
+name = "Usage"
+tags = ["Commands", "Scheduling", "JSON output", "RSS"]
+
+[[project.extra.tag_categories]]
+name = "Alerts"
+tags = ["Notifications", "Webhooks", "Discord", "Slack", "ntfy"]
+
+[[project.extra.tag_categories]]
+name = "Privacy and security"
+tags = ["Privacy", "Proxy and Tor", "Network", "Security", "Encryption", "Passphrase"]
+
+[[project.extra.tag_categories]]
+name = "Development"
+tags = ["Developers", "Python", "Library", "Plugins", "Links", "Tests"]
+
+[[project.extra.tag_categories]]
+name = "Project"
+tags = ["News", "Releases"]
+
 [project.markdown_extensions]
 abbr = {}
 admonition = {}
@@ -133,11 +167,14 @@ pymdownx.highlight.pygments_lang_class = true
 pymdownx.inlinehilite = {}
 pymdownx.superfences = {}
 pymdownx.tabbed.alternate_style = true
+pymdownx.tasklist.custom_checkbox = true
 pymdownx.snippets.base_path = ["."]
 pymdownx.snippets.check_paths = true
 "website.links" = {}
 # site-only and github-only blocks in docs pages
 "website.variants" = {}
+# The apps' newest stable versions, for their download buttons
+"website.versions" = {}
 # A youpdated://add link on a line of its own is the Add to Youpdated button
 "website.buttons" = {}
 

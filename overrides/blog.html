@@ -1,0 +1,24 @@
+{#-
+  The theme's News page and the page's tags. They go above the "Posts" heading (docs/blog/index.md).
+-#}
+{% extends "main.html" %}
+{% block container %}
+  {%- set posts_heading = '<h2 class="yp-news__posts"' -%}
+  {%- set page_tags %}{% include "partials/tags.html" %}{% endset -%}
+  <div class="md-content" data-md-component="content">
+    <div class="md-content__inner">
+      <header class="md-typeset">
+        <a id="__skip" tabindex="-1"></a>
+        {{ page.content | replace(posts_heading, page_tags ~ posts_heading) | safe }}
+      </header>
+      {% for post in posts %}
+        {% include "partials/post.html" %}
+      {% endfor %}
+      {% if pagination %}
+        {% block pagination %}
+          {% include "partials/pagination.html" %}
+        {% endblock %}
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

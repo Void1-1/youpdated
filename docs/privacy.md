@@ -83,3 +83,11 @@ settings:
 or `youpdated check --fast` for one check. Requests to one host are 0.1–0.5s apart instead of `jitter`, and each host is paced on its own instead of each site, though platforms that rate limit their subdomains together, like itch.io, still share one gap.
 
 > **Fast mode trades privacy for speed.** Requests with it look automated. Sites are more likely to rate limit or block the IP, and they're easier to single out from other traffic and link together, even through `settings.privacy.proxy` or Tor. Every check run in fast mode warns about this.
+
+<!-- site-only
+## This website
+
+The site has no analytics, ads, or cookies, and loads nothing from other hosts. Your browser stores your theme choice, which tab you picked in code examples, and whether you closed the banner. None of it is sent anywhere. What's in an "Add to Youpdated" link stays in your browser too, unless you open it in Youpdated.
+
+The site is hosted on GitHub Pages, and [GitHub logs visitors' IP addresses](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection) for security. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+-->

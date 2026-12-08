@@ -1,4 +1,7 @@
-{#- The banner at the top of every page comes from announcement.html -#}
+{#-
+  The banner at the top of every page comes from announcement.html, and the search
+  filters' categories (assets/tags.js) come from zensical.toml
+-#}
 {% extends "base.html" %}
 {% block announce %}
   {%- set text %}{% filter trim %}{% include "announcement.html" %}{% endfilter %}{% endset -%}
@@ -6,4 +9,8 @@
     <span class="yp-banner__icon">{% include ".icons/lucide/megaphone.svg" %}</span>
     <p class="yp-banner__text">{{ text }}</p>
   {%- endif -%}
+{% endblock %}
+{% block scripts %}
+  <script id="yp-tag-categories" type="application/json">{{ config.extra.tag_categories | tojson }}</script>
+  {{ super() }}
 {% endblock %}

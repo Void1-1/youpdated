@@ -1,4 +1,5 @@
 ---
+title: Add to Youpdated
 hide:
   - navigation
   - toc
@@ -6,9 +7,9 @@ hide:
 
 <!--
   /add/#url=<what to follow>: an https link to "Add to Youpdated", for READMEs and other places that drop youpdated:// links. See add-buttons.md. assets/add.js fills it in.
--->
 
-# Add to Youpdated
+  No Markdown headings here: with a table of contents, the theme replaces #url=... in the address with the heading scrolled to, and a reload or going back loses what to follow. The theme shows the title above.
+-->
 
 <div class="yp-add" markdown>
 
@@ -22,9 +23,9 @@ Follow the item below in Youpdated:
 
 Youpdated is not affiliated with the link above, and is not responsible for content connected to that link.
 
-## With the command-line tool
-
 <div data-yp-add="command" markdown>
+
+<p class="yp-add__heading" role="heading" aria-level="2">With the command-line tool</p>
 
 ```sh
 youpdated add
@@ -32,7 +33,7 @@ youpdated add
 
 </div>
 
-## Don't have Youpdated?
+<p class="yp-add__heading" role="heading" aria-level="2">Don't have Youpdated?</p>
 
 Get [Youpdated for Mac](macos-app.md) or [Youpdated for Windows](windows-app.md), or [install the command-line tool](index.md#get-started).
 

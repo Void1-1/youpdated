@@ -1,2 +1,4 @@
 # The docs site generator
 zensical==0.1.5
+# Youpdated from this checkout, for website/versions.py. Run pip from the repo root
+.

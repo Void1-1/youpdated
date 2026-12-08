@@ -137,7 +137,9 @@ class _Buttons(Treeprocessor):
             a.insert(0, icon)
         if not split:
             return a
-        run = command(a.get("href", "")) or ""
+        run = command(a.get("href", ""))
+        if run is None:
+            raise ValueError(f"{a.get('href')} can't have {{ .cli }}: its value isn't safe to paste in every shell")
         group = Element("span", {"class": "yp-split"})
         group.append(a)
         copy = Element("button", {

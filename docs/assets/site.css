@@ -92,9 +92,15 @@
 }
 
 .md-header__inner,
-.md-main__inner {
+.md-main__inner,
+.md-footer__inner,
+.md-footer-meta__inner {
   max-width: none;
   padding-inline: 1rem;
+}
+
+.md-social {
+  margin-inline: 0.2rem;
 }
 
 .md-content {
@@ -259,6 +265,19 @@
   overflow-wrap: anywhere;
 }
 
+/* The same as the theme's h2, which this page can't use (add.md for why) */
+.md-typeset .yp-add__heading {
+  margin: 1.6em 0 0.64em;
+  font-size: 1.5em;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.4;
+}
+
+[data-md-color-scheme="slate"] .yp-add__heading {
+  color: #fff;
+}
+
 .yp-add .md-button {
   font-size: 0.95em;
   margin: 0.4em 0;
@@ -363,6 +382,10 @@
   margin: 2.4rem 0 -0.4rem;
   padding-top: 1.6rem;
   border-top: 0.05rem solid var(--md-default-fg-color--lighter);
+}
+
+.md-typeset .md-tags + .yp-news__posts {
+  margin-top: 1.2rem;
 }
 
 .md-post--excerpt {

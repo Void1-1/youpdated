@@ -4,9 +4,16 @@ Youpdated for Windows lives in your notification area (system tray), and tells y
 
 It needs Windows 10 22H2 or Windows 11. It's built for x64 PCs, and Arm PCs run it through Windows' x64 emulation. Python isn't required.
 
+<!-- site-only
+[:fontawesome-brands-windows: Download Latest (v{windows-version})](https://github.com/Void1-1/youpdated/releases/download/app-windows-v{windows-version}/Youpdated-{windows-version}-Windows-x64.zip){ .md-button .md-button--primary }
+-->
+
 ## Install
 
 1. Download `Youpdated-<version>-Windows-x64.zip` from the newest Windows release on the [releases page](https://github.com/Void1-1/youpdated/releases). The newest release listed may be for the command-line tool, so look for a tag starting with `app-windows-v`.
+   <!-- site-only
+   Or use the download button above.
+   -->
 2. Right-click the zip, choose **Extract All**, and move the `Youpdated` folder somewhere it can stay, such as `%LOCALAPPDATA%\Programs`. Starting when you sign in and `youpdated://` links point at this copy, so don't run it from inside the zip or from Downloads.
 3. Open `Youpdated.exe` in that folder. Windows might say it protected your PC, because the app isn't signed. Click **More info**, then **Run anyway**.
 

@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
-import shlex
+import re
+import unicodedata
 from urllib.parse import quote, unquote
 
 SCHEME = "youpdated://add?"
+# Needs no quotes in any shell
+PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_%+=:./@-]*")
+# Safe inside double quotes in any shell
+QUOTED = set("-._~:/?#[]@&'()*+,;=")
 
 
 def add_link(href: str) -> str | None:
@@ -28,4 +33,31 @@ def command(href: str) -> str | None:
     link = add_link(href)
     if link is None:
         return None
-    return "youpdated add " + shlex.quote(unquote(link.split("url=", 1)[1]))
+    quoted = shell_quote(unquote(link.split("url=", 1)[1]))
+    return None if quoted is None else f"youpdated add {quoted}"
+
+
+def shell_quote(value: str) -> str | None:
+    """``value`` as one argument in sh, PowerShell, and Command Prompt"""
+    if value.startswith("-"):
+        return None
+    is_url = re.match(r"https?://", value, re.IGNORECASE) is not None
+    if "%" in value:
+        if not is_url or re.search(r"%(?![0-9A-Fa-f]{2})", value):
+            return None
+        try:
+            unquote(value, errors="strict")
+        except UnicodeDecodeError:
+            return None
+    out = []
+    for char in value:
+        if char in QUOTED or char == "%" or unicodedata.category(char)[0] in "LMN":
+            out.append(char)
+        elif is_url:
+            out.append(quote(char, safe=""))
+        elif char == " ":
+            out.append(char)
+        else:
+            return None
+    text = "".join(out)
+    return text if PLAIN.fullmatch(text) else f'"{text}"'
