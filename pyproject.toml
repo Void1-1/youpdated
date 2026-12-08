@@ -64,6 +64,7 @@ publish = ["build>=1.2", "twine>=5.0"]
 
 [project.urls]
 Homepage = "https://github.com/Void1-1/youpdated"
+Documentation = "https://void1-1.github.io/youpdated/"
 Repository = "https://github.com/Void1-1/youpdated"
 Issues = "https://github.com/Void1-1/youpdated/issues"
 Changelog = "https://github.com/Void1-1/youpdated/blob/main/CHANGELOG.md"

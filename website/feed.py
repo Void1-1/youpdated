@@ -1,4 +1,4 @@
-"""Makes news feed links work in feed readers
+"""Makes news feed links work in feed readers, and deletes the rss plugin's second feed
 
     python website/feed.py [build/site]
 """
@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from addlink import add_link  # noqa: E402
 
 FEED = "news.xml"
+UPDATED_FEED = "feed_rss_updated.xml"
 _ITEM = re.compile(r"<item>.*?</item>", re.S)
 _LINK = re.compile(r"<link>([^<]*)</link>")
 _DESCRIPTION = re.compile(r"(<description>)(.*?)(</description>)", re.S)
@@ -72,6 +73,7 @@ def main(argv: list[str]) -> int:
         print(f"{path} not found: build the site first", file=sys.stderr)
         return 1
     path.write_text(fix(path.read_text(encoding="utf-8"), _site_url()), encoding="utf-8")
+    (site / UPDATED_FEED).unlink(missing_ok=True)
     return 0
 
 

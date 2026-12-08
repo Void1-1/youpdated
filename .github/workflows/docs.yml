@@ -3,9 +3,15 @@ name: docs
 # Builds the docs site (zensical.toml) and checks it on every change to the
 # docs. It's published to GitHub Pages only when a CLI release is published,
 # so the site describes what `pipx install youpdated` gets, not main: main's
-# docs cover features that aren't released yet. To publish a fix between
-# releases, run this by hand and pick the release's tag under "Use workflow
-# from".
+# docs cover features that aren't released yet. Pre-releases don't count, since
+# pipx skips them. To publish a fix between releases, run this by hand and pick
+# the release's tag under "Use workflow from".
+#
+# An app release publishes the latest CLI release's docs again, so the app
+# pages' download buttons (website/versions.py) get its version.
+#
+# Releases deploy from their tags, so the github-pages environment has to allow
+# the tags v* and app-*, not only main.
 #
 # News (docs/blog/) and the banner (overrides/announcement.html) are the
 # exception: they're always published from main, on top of whatever release's
@@ -44,14 +50,22 @@ on:
 permissions:
   contents: read
 
+# Releases that publish share a group: the Mac and Windows apps are released
+# moments apart, and the older run could otherwise finish last
 concurrency:
-  group: docs-${{ github.event.pull_request.number || github.ref }}
+  group: >-
+    docs-${{ github.event.pull_request.number
+    || (github.event_name == 'release' && !github.event.release.prerelease
+    && !startsWith(github.event.release.tag_name, 'scanning-') && 'release')
+    || github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: build and check
-    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    if: >-
+      github.event_name != 'release' || (!github.event.release.prerelease
+      && (startsWith(github.event.release.tag_name, 'v') || startsWith(github.event.release.tag_name, 'app-')))
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.publish.outputs.deploy }}
@@ -64,28 +78,32 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          RELEASE: ${{ github.event.release.tag_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
           news="docs/blog overrides/announcement.html"
           deploy=false
-          case "$EVENT" in
-            release|workflow_dispatch) deploy=true ;;
-            push)
+          latest=false
+          case "$EVENT:$RELEASE" in
+            release:app-*) latest=true ;;
+            release:*|workflow_dispatch:*) deploy=true ;;
+            push:*)
               # Exits 1 for a change, and also if BEFORE is unknown
-              if ! git diff --quiet "$BEFORE" HEAD -- $news; then
-                # Releases list newest first. App releases' tags don't start with v
-                tag=$(gh release list --exclude-drafts --limit 100 --json tagName \
-                  --jq '[.[].tagName | select(startswith("v"))][0] // empty')
-                # Releases from before the banner can't carry news
-                if [ -z "$tag" ] || ! git cat-file -e "$tag:overrides/main.html" 2>/dev/null; then
-                  echo "No release has the news page yet, so this only checks main"
-                else
-                  echo "Publishing $tag's docs with main's news"
-                  git checkout --quiet "$tag"
-                  deploy=true
-                fi
-              fi ;;
+              git diff --quiet "$BEFORE" HEAD -- $news || latest=true ;;
           esac
+          if [ "$latest" = true ]; then
+            # Releases list newest first. App releases' tags don't start with v
+            tag=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName \
+              --jq '[.[].tagName | select(startswith("v"))][0] // empty')
+            # Releases from before the banner can't carry news
+            if [ -z "$tag" ] || ! git cat-file -e "$tag:overrides/main.html" 2>/dev/null; then
+              echo "No release has the news page yet, so this only checks the site"
+            else
+              echo "Publishing $tag's docs with main's news"
+              git checkout --quiet "$tag"
+              deploy=true
+            fi
+          fi
           if [ "$deploy" = true ]; then
             rm -rf docs/blog
             git checkout --quiet origin/main -- $news

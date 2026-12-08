@@ -19,7 +19,7 @@ Several add links in one paragraph, with nothing else in it, are a row of button
     [Add to Youpdated](youpdated://add?url=https://github.com/owner/repo){ .cli }
     [RSS feed](feed.xml){ .md-button }
 
-Inside a sentence either type of button is a smaller and inline.
+Inside a sentence, either type of button is smaller and inline.
 
     I found this project, and you should all follow it youpdated://add?url=https://github.com/owner/repo
 """

@@ -45,6 +45,9 @@ class _Page(HTMLParser):
             self.links.append(values["href"])
         if tag == "link" and set(values.get("rel", "").split()) & LINK_LOADS:
             self.loads.append(values.get("href", ""))
+        # The news feed
+        if tag == "link" and "alternate" in values.get("rel", "").split() and values.get("href"):
+            self.links.append(values["href"])
         for wanted_tag, attribute in LOADS:
             if tag == wanted_tag and values.get(attribute):
                 self.loads += [part.split()[0] for part in values[attribute].split(",") if part.strip()]

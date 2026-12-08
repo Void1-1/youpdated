@@ -78,9 +78,9 @@ python3 -m venv .venv-docs
 .venv-docs/bin/python -m zensical serve      # http://localhost:8000/youpdated/
 ```
 
-Before sending a change, build it and check every link: `.venv-docs/bin/python -m zensical build --strict && python3 website/check_links.py`. CI runs this, and the check also fails if a page loads anything from another host. The site is published when a CLI release is.
+Before sending a change, build it and check every link: `.venv-docs/bin/python -m zensical build --strict && python3 website/check_links.py`. CI runs this, and the check also fails if a page loads anything from another host. The site is published when a CLI release is, and again when an app release is, for the download buttons. Pre-releases don't publish it.
 
-News posts (docs/blog/posts/, one file each) and the banner at the top of every page (overrides/announcement.html) are published from main as soon as they are pushed, on top of the released docs. Posts are the only page with front matter: a `date:` and a `title:`. [docs/blog/index.md](docs/blog/index.md) has an example.
+News posts (docs/blog/posts/, one file each) and the banner at the top of every page (overrides/announcement.html) are published from main as soon as they are pushed, on top of the released docs. Posts have front matter, unlike other pages (except docs/add.md, which is only for the site): a `date:` and a `title:`. [docs/blog/index.md](docs/blog/index.md) has an example.
 
 ## Adding a source
 
