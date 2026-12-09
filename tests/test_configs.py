@@ -446,7 +446,8 @@ def test_migrate_moves_encrypted_files_with_the_passphrase(app, monkeypatch):
     assert crypto.is_encrypted_file(app / "configs" / "default.yaml")
 
 
-def test_migrate_leaves_an_old_default_a_new_one_shadows(app):
+def test_migrate_leaves_an_old_default_a_new_one_shadows(app, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "500")
     write_config(app / "config.yaml", "alpha")
     new = named_config(app, "default", "beta")
 

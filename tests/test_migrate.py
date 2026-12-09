@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import sqlite3
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 
 import pytest
@@ -74,7 +74,7 @@ def old_history(path: Path) -> None:
 
 
 def user_version(path: Path) -> int:
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn:
         return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
@@ -221,7 +221,7 @@ def test_opening_history_marks_its_format(tmp_path):
     with State(path):
         pass
     assert user_version(path) == SCHEMA_VERSION
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn:
         assert conn.execute("SELECT source, target FROM seen").fetchall() == [
             ("git", "github.com/python/cpython")
         ]
