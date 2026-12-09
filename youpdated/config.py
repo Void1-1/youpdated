@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import subprocess
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -399,7 +400,8 @@ ABOUT_KEYS = ("version",)
 def migrate_warning(path: Path) -> str:
     """For a config `youpdated migrate` hasn't updated"""
     named = path.parent == configs_dir() or path == legacy_config_path()
-    command = "youpdated migrate" if named else f"youpdated migrate -c {shlex.quote(str(path))}"
+    quote = subprocess.list2cmdline if os.name == "nt" else shlex.join
+    command = "youpdated migrate" if named else f"youpdated migrate -c {quote([str(path)])}"
     return (
         f"this config is from before Youpdated v1, which v1.0.0 won't read. "
         f"Run `{command}` to update it"

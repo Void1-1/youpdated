@@ -451,7 +451,7 @@ def test_migrate_leaves_an_old_default_a_new_one_shadows(app):
     new = named_config(app, "default", "beta")
 
     code, out = run("migrate", "--yes")
-    assert code == 0 and "config.yaml is ignored" in out
+    assert code == 0 and "config.yaml is ignored" in " ".join(out.split())
     assert "beta" in new.read_text(encoding="utf-8")
     assert "alpha" in (app / "config.yaml").read_text(encoding="utf-8")
 
