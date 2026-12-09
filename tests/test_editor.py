@@ -452,7 +452,7 @@ def test_vscode_keeps_no_history_of_a_decrypted_config(locked, tmp_path, monkeyp
     assert seen["settings"] == {"workbench.localHistory.enabled": False}
     assert seen["args"][:-2] == ["--wait", "--new-window"]
     assert draft == folder / locked.name and not folder.exists()
-    assert "keeps a history of saved files, which is off for this one" in capsys.readouterr().out
+    assert "keeps a history of saved files, which is turned off in this instance" in capsys.readouterr().out
 
 
 def test_vscode_opens_a_plain_config_as_usual(config, tmp_path, monkeypatch, capsys):

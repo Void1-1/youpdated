@@ -68,7 +68,8 @@ def test_the_real_configs_read():
     assert read_update_config(FIXTURES / "curseforge-gitlab.yml") == {
         "provider": "gitlab", "updaterCacheDirName": "curseforge-updater",
     }
-    assert read_update_config(FIXTURES / "vernier-generic.yml")["provider"] == "generic"
+    vernier = read_update_config(FIXTURES / "vernier-generic.yml")
+    assert vernier is not None and vernier["provider"] == "generic"
 
 
 def test_windows_and_linux_install_folders(tmp_path):

@@ -28,6 +28,13 @@ def _plain(value):
     return value
 
 
+def _fast(data: bytes) -> fastfeed.Parsed:
+    """``fastfeed.parse`` for a feed it takes"""
+    parsed = fastfeed.parse(data)
+    assert parsed is not None
+    return parsed
+
+
 def compare(data: bytes) -> bool:
     """Whether fastfeed took ``data``; fails if what it gave differs from feedparser"""
     fast = fastfeed.parse(data)
@@ -126,19 +133,19 @@ def test_a_body_whose_text_sanitizing_changes_is_sanitized():
         b"</description></item></channel></rss>"
     )
     assert compare(data)
-    entry = fastfeed.parse(data).entries[0]
+    entry = _fast(data).entries[0]
     assert entry.body_text(html_to_text) == "ok &foo"
 
 
 def test_lazy_values_read_like_plain_ones():
     data = (FIXTURES / "steam_news.xml").read_bytes()
-    fast, full = fastfeed.parse(data), feedparser.parse(data)
+    fast, full = _fast(data), feedparser.parse(data)
     entry, theirs = fast.entries[0], full.entries[0]
     assert entry.summary == theirs.summary
     assert entry["description"] == theirs["description"]
     assert "summary" in entry and entry.get("summary_detail") == theirs.get("summary_detail")
-    assert dict(fastfeed.parse(data).entries[0]) == dict(theirs)
-    assert not (fastfeed.parse(data).entries[0] != dict(theirs))
+    assert dict(_fast(data).entries[0]) == dict(theirs)
+    assert not (_fast(data).entries[0] != dict(theirs))
 
 
 BODIES = [
@@ -335,7 +342,7 @@ def test_generated_feeds_match_feedparser(chunk):
     assert taken > 125
 
 
-def _full_html_to_text(html, limit=400):
+def _full_html_to_text(html: str | None, limit: int | None = 400) -> str | None:
     """html_to_text as it used to function, parsing everything"""
     import re
 

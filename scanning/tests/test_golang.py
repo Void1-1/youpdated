@@ -28,14 +28,18 @@ def program(directory: Path, name: str, fixture: str) -> Path:
 
 
 def test_build_info_as_go_version_m_prints_it():
-    version, modinfo = build_info((FIXTURES / "hello-v1.2.3.bin").read_bytes())
+    info = build_info((FIXTURES / "hello-v1.2.3.bin").read_bytes())
+    assert info is not None
+    version, modinfo = info
     assert version == "go1.27.3"
     assert modinfo.startswith("path\texample.com/hello\nmod\texample.com/hello\tv1.2.3\t\n")
     assert main_module(modinfo) == ("example.com/hello", "v1.2.3")
 
 
 def test_a_checkout_build_is_devel():
-    version, modinfo = build_info((FIXTURES / "gh-devel.bin").read_bytes())
+    info = build_info((FIXTURES / "gh-devel.bin").read_bytes())
+    assert info is not None
+    version, modinfo = info
     assert version == "go1.27.4"
     assert main_module(modinfo) == ("github.com/cli/cli/v2", "(devel)")
     # all of it, as `go version -m` printed it: 153 dependencies, then the build settings

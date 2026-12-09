@@ -77,5 +77,8 @@ include = ["youpdated*"]
 [tool.setuptools.package-data]
 youpdated = ["py.typed"]
 
+[tool.pyright]
+exclude = ["**/build", "**/node_modules", "**/__pycache__", "**/.*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

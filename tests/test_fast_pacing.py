@@ -287,7 +287,9 @@ def test_fast_mode_runs_more_workers_than_requests_in_flight(monkeypatch, fast, 
 def test_the_connection_pool_has_room_for_every_request_in_flight():
     for fast, concurrency in [(False, 4), (True, 1), (True, 4), (False, 300), (True, 300)]:
         client = Client(PrivacyConfig(concurrency=concurrency, fast_mode=fast))
-        pool = client._client._transport._pool
+        transport = client._client._transport
+        assert isinstance(transport, httpx.HTTPTransport)
+        pool = transport._pool
         assert pool._max_connections >= client.max_in_flight()
         assert pool._max_keepalive_connections == (max(20, client.max_in_flight()) if fast else 20)
         client.close()

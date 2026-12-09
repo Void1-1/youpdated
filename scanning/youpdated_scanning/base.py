@@ -48,6 +48,14 @@ class Scanner(Protocol):
         ...
 
 
+class AsksFirst(Scanner, Protocol):
+    """A scanner with places the OS asks the user about, read only when the scanner is named with ``--only``"""
+
+    asks_first: ClassVar[bool]
+
+    def scan(self, *, guarded_too: bool = False) -> Iterable[Installed]: ...
+
+
 def neutral_directory() -> Path:
     """Where programs are run from: the root of the home folder's drive"""
     return Path(Path.home().anchor or os.sep)

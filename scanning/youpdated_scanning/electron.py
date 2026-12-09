@@ -92,8 +92,9 @@ class ElectronScanner:
     def scan(self) -> Iterable[Installed]:
         seen: set[str] = set()
         for item in self._finds():
-            if item.entry.lower() not in seen:
-                seen.add(item.entry.lower())
+            key = str(item.entry).lower()
+            if key not in seen:
+                seen.add(key)
                 yield item
 
     def _finds(self) -> Iterator[Installed]:

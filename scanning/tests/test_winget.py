@@ -172,6 +172,7 @@ def test_pythons_share_a_name_so_the_version_decides():
 
 def test_package_families_and_full_names(root, scan):
     package = parse_package_full_name("Microsoft.OutlookForWindows_1.2026.1026.100_arm64__8wekyb3d8bbwe")
+    assert package is not None
     assert (package.family, package.version) == ("Microsoft.OutlookForWindows_8wekyb3d8bbwe", "1.2026.1026.100")
     assert parse_package_full_name("not a package") is None
     assert scan(root, [], ["Microsoft.Unknown_1.0.0.0_x64__8wekyb3d8bbwe", "junk"]) == []

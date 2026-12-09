@@ -265,6 +265,7 @@ def test_removes_what_the_windows_app_left_and_nothing_else(windows):
         APPROVED_KEY: {},
         rf"{CLSID_KEY}\{{OTHER}}\LocalServer32": {"": "other.exe"},
     }
+    assert isinstance(apptraces.credentials, FakeCredentials)
     assert apptraces.credentials.targets == {"git:https://github.com"}
 
 
@@ -392,6 +393,7 @@ def test_uninstall_with_only_the_app_installed_points_at_it(app_dir, monkeypatch
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the real registry")
 def test_the_real_registry_reads_and_deletes_a_tree():
+    assert sys.platform == "win32"
     import winreg
 
     key = r"Software\YoupdatedTests\apptraces"

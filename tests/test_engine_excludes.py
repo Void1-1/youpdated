@@ -21,7 +21,7 @@ LAZY = re.compile(
 def excluded() -> list[str]:
     for node in ast.walk(ast.parse(SPEC.read_text())):
         if isinstance(node, ast.keyword) and node.arg == "excludes":
-            return [ast.literal_eval(item) for item in node.value.elts]
+            return ast.literal_eval(node.value)
     raise AssertionError(f"{SPEC} has no excludes=[...]")
 
 

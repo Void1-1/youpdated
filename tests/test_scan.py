@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-import types
 from types import SimpleNamespace
 
 import pytest
@@ -23,10 +22,9 @@ def config(tmp_path):
 def scanning(monkeypatch):
     """A stand-in youpdated_scanning whose scan adds what ``finds`` lists: (source, entry), (source, entry, name),
     (source, entry, name, aliases), or (source, entry, name, aliases, version)"""
-    module = types.ModuleType("youpdated_scanning")
-    module.SCANNERS = dict.fromkeys(["steam", "homebrew", "winget", "flatpak", "apps"])
-    module.finds = []
-    module.calls = []
+    module = SimpleNamespace(
+        SCANNERS=dict.fromkeys(["steam", "homebrew", "winget", "flatpak", "apps"]), finds=[], calls=[]
+    )
 
     def scan(found, only=None):
         module.calls.append(only)

@@ -188,7 +188,9 @@ class BrowsersScanner:
         for directory in app_dirs() if self.dirs is None else self.dirs:
             for app in bundles(directory):
                 info = read_plist(app / "Contents" / "Info.plist")
-                known = BUNDLE_IDS.get(_text(info, "CFBundleIdentifier") or "") if info else None
+                if not info:
+                    continue
+                known = BUNDLE_IDS.get(_text(info, "CFBundleIdentifier") or "")
                 if known is None:
                     continue
                 browser, channel = known

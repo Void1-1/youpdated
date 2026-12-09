@@ -22,7 +22,7 @@ import html.entities
 import logging
 import re
 import xml.parsers.expat
-from typing import Any, Callable, ItemsView, Iterator, Sequence, ValuesView
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
 
 try:
     import feedparser
@@ -32,10 +32,27 @@ try:
     from feedparser.api import StrictFeedParser
     from feedparser.sanitizer import _HTMLSanitizer, _sanitize_html
     from feedparser.urls import _urljoin, make_safe_absolute_uri, resolve_relative_uris
-    from feedparser.util import FeedParserDict
 except ImportError:  # pragma: no cover
-    feedparser = None  # type: ignore[assignment]
-    FeedParserDict = dict  # type: ignore[assignment,misc]
+    if TYPE_CHECKING:
+        raise
+    feedparser = None
+
+if TYPE_CHECKING:
+    from _collections_abc import dict_items, dict_values
+
+    class FeedParserDict(dict[Any, Any]):
+        """feedparser's has no annotations, and type checkers guess its values wrong"""
+
+        keymap: dict[str, Any]
+
+        def __getattr__(self, key: str) -> Any: ...
+        def __hash__(self) -> int: ...  # type: ignore[override]
+else:
+    try:
+        from feedparser.util import FeedParserDict
+    except ImportError:  # pragma: no cover
+        feedparser = None
+        FeedParserDict = dict
 
 
 _LOG = logging.getLogger("youpdated")
@@ -50,6 +67,8 @@ class _Unsupported(Exception):
 
 ATOM10 = "http://www.w3.org/2005/Atom"
 
+_FEEDPARSER_START: frozenset[str] = frozenset()
+_FEEDPARSER_END: frozenset[str] = frozenset()
 if feedparser is not None:
     # feedparser's internals, any failure has all default back to feedparser
     try:
@@ -62,7 +81,9 @@ if feedparser is not None:
         _FEEDPARSER_START = frozenset(n[len("_start_"):] for n in dir(StrictFeedParser) if n.startswith("_start_"))
         _FEEDPARSER_END = frozenset(n[len("_end_"):] for n in dir(StrictFeedParser) if n.startswith("_end_"))
     except Exception:  # pragma: no cover
-        feedparser = None  # type: ignore[assignment]
+        if TYPE_CHECKING:
+            raise
+        feedparser = None
 
 
 def _mojibake_fixed(output: str) -> str:
@@ -147,11 +168,11 @@ class _LazyDict(FeedParserDict):
             if type(value) is _Markup:
                 dict.__setitem__(self, key, value.value())
 
-    def items(self) -> ItemsView[Any, Any]:
+    def items(self) -> dict_items[Any, Any]:
         self._resolved()
         return super().items()
 
-    def values(self) -> ValuesView[Any]:
+    def values(self) -> dict_values[Any, Any]:
         self._resolved()
         return super().values()
 
@@ -247,7 +268,9 @@ if feedparser is not None:
     try:
         _SAFE_TAGS = _SAFE_TAG_NAMES & _HTMLSanitizer.acceptable_elements
     except Exception:  # pragma: no cover
-        feedparser = None  # type: ignore[assignment]
+        if TYPE_CHECKING:
+            raise
+        feedparser = None
 _KNOWN_ENTITIES = frozenset(html.entities.name2codepoint) | {"apos"}
 # HTML5 names read without a `;`
 _BARE_ENTITIES = frozenset(name for name in html.entities.html5 if not name.endswith(";"))
@@ -805,7 +828,7 @@ class _Machine:
         self.infeed = 1
         versionmap = {"0.1": "atom01", "0.2": "atom02", "0.3": "atom03"}
         if not self.version:
-            version = versionmap.get(attrs_d.get("version"))
+            version = versionmap.get(attrs_d.get("version", ""))
             self.version = version or "atom"
 
     def _end_channel(self) -> None:
@@ -1464,4 +1487,5 @@ _AUTHORITATIVE_GENERIC = frozenset({
 
 if feedparser is not None and not (set(_START) <= _FEEDPARSER_START and set(_END) <= _FEEDPARSER_END):
     # pragma: no cover
-    feedparser = None
+    if not TYPE_CHECKING:
+        feedparser = None
