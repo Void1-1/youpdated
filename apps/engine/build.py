@@ -11,13 +11,14 @@ import subprocess
 import sys
 import venv
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 XCCONFIG = REPO / "apps/macos/Config/Youpdated.xcconfig"
 
 
-def run(*command: object, **options: object) -> None:
+def run(*command: object, **options: Any) -> None:
     subprocess.run([str(part) for part in command], check=True, **options)
 
 

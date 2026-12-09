@@ -13,6 +13,7 @@ public enum TrayState
     Checking,
     Locked,
     Paused,
+    Offline,
     Problems,
 }
 
@@ -71,7 +72,8 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         _host = host;
         _services = services;
         _engine = new EngineClient(host);
-        Scheduler = new CheckScheduler(services.Time, services.Ui, services.LocalState, ScheduledCheckAsync, DigestAsync);
+        Scheduler = new CheckScheduler(services.Time, services.Ui, services.LocalState, ScheduledCheckAsync, DigestAsync,
+            () => ResolvePendingAsync());
         Inbox = new InboxViewModel(_engine, services.Shell, services.Notifications);
         Sources = new SourcesViewModel(_engine, services.Time, services.Ui);
         Feed = new FeedViewModel(Inbox, services.Shell, services.Time, services.Ui, services.AppVersion);
@@ -102,6 +104,15 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Inbox.ShowRequested += () => ShowRequested?.Invoke(AppPage.Updates);
         Inbox.ItemsChanged += _ => UpdateWindowState();
         Sources.Added += targets => _ = AddedAsync(targets);
+        Sources.PendingAdded += Scheduler.PendingAdded;
+        Sources.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(SourcesViewModel.Pending))
+            {
+                Scheduler.HasPending = Sources.HasWaiting;
+                Feed.Pending = Sources.Pending.Count;
+            }
+        };
         Sources.FiltersSaved += target => _ = CheckAsync([target.AsKey()]);
         Sources.Removed += () => _ = Inbox.RefreshAsync();
         Following.PropertyChanged += (_, args) =>
@@ -126,6 +137,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             Feed.LastCheck = Scheduler.LastCheck;
             UpdateTray();
         });
+        Scheduler.ConnectionKnown += () => Sources.Add.ExpectsNoConnection = Scheduler.Connection != Connection.Online;
         Problems.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(ProblemsViewModel.Problems))
@@ -224,6 +236,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     public partial DateTimeOffset? PausedUntil { get; private set; }
 
+    /// <summary>From what Windows says and how the last check went</summary>
+    [ObservableProperty]
+    public partial Connection Connection { get; private set; }
+
     /// <summary>"Checks are also running from the command line" notice</summary>
     [ObservableProperty]
     public partial bool ShowCliNotice { get; private set; }
@@ -307,11 +323,34 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         try
         {
             var reply = await _engine.CheckAsync(targets, sources: sources);
-            if (targets is null && sources is null)
+            var everything = targets is null && sources is null;
+            Problems.ClearEngineProblems();
+            Problems.SetProxyProblem(null);
+            if (reply.Unreachable)
+            {
+                // The engine recorded nothing, so the last check and its problems are unchanged
+                if (!everything && Scheduler.Connection == Connection.Online)
+                {
+                    Problems.AddUnreachable(reply.Errors);
+                }
+                else
+                {
+                    Scheduler.CouldNotConnect();
+                }
+                return false;
+            }
+            if (everything)
             {
                 Scheduler.Checked(reply.CheckedAt);
             }
-            Problems.ClearEngineProblems();
+            else
+            {
+                Scheduler.Connected();
+            }
+            if (sources is null)
+            {
+                Problems.Checked(targets);
+            }
             PostAlerts(reply.Alerts, reply.Items);
             await RefreshAsync();
             return true;
@@ -329,6 +368,15 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         catch (EngineException exc) when (exc.Is(ErrorCodes.UserAgentUnconfirmed))
         {
             await RefreshStatusAsync();
+            return false;
+        }
+        catch (EngineException exc) when (exc.Is(ErrorCodes.ProxyUnreachable))
+        {
+            if (Scheduler.HasNetwork)
+            {
+                Problems.SetProxyProblem(exc.Message);
+            }
+            Scheduler.ProxyCouldNotConnect();
             return false;
         }
         catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
@@ -356,6 +404,34 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public void Resume() => Scheduler.Resume();
 
     public void SystemResumed() => Scheduler.SystemResumed();
+
+    /// <summary>Windows gained, lost, or changed networks</summary>
+    public void NetworkChanged(bool available) => Scheduler.NetworkChanged(available);
+
+    /// <summary>Retry a pending addition that couldn't be added</summary>
+    public Task RetryPendingAsync(PendingItem item) => Scheduler.RunPendingAsync(() => ResolvePendingAsync(item));
+
+    /// <summary>The additions at the top of Following</summary>
+    public void ShowPending()
+    {
+        Following.Filter = "";
+        ShowRequested?.Invoke(AppPage.Following);
+    }
+
+    /// <summary>True when some still wait for a connection</summary>
+    private async Task<bool> ResolvePendingAsync(PendingItem? only = null)
+    {
+        var resolved = await Sources.ResolvePendingAsync(only);
+        if (resolved.Connected)
+        {
+            Scheduler.Connected();
+        }
+        if (resolved.Added.Count > 0)
+        {
+            await CheckAsync(resolved.Added);
+        }
+        return Sources.HasWaiting;
+    }
 
     /// <summary>A notification or its buttons</summary>
     public async Task HandleNotificationAsync(NotificationAction action, IReadOnlyList<string> ids)
@@ -442,6 +518,8 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             case Problem.EngineKind:
                 await _host.StartAsync();
                 return _host.State == EngineState.Running;
+            case Problem.ProxyKind:
+                return await CheckAsync();
             case Problem.NotifyKind:
                 return false;
         }
@@ -712,6 +790,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         }
 
         await RefreshAsync();
+        await Sources.RefreshPendingAsync();
         IsReady = true;
         UpdateWindowState();
         if (!NeedsUserAgentConfirmation)
@@ -811,7 +890,12 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         try
         {
-            var reply = await _engine.DigestSendAsync();
+            var reply = await _engine.DigestSendAsync(wait: Sources.Add.CanAddPending && !Scheduler.DigestLastTry);
+            if (reply.Unreachable)
+            {
+                Scheduler.DigestCouldNotConnect();
+                return false;
+            }
             PostAlerts(reply.Alerts, reply.Items);
             await Problems.RefreshAsync();
             return true;
@@ -903,13 +987,17 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         PausedUntil = Scheduler.PausedUntil;
         Feed.PausedUntil = PausedUntil;
+        Connection = Scheduler.Connection;
+        Feed.Connection = Connection;
         Unread = Inbox.Unread;
         RecentUnread = Inbox.NewestUnread(TrayItems);
         AvailableUpdate = AppUpdate.Newest(Inbox.Items, _services.AppVersion);
         TrayState = IsLocked ? TrayState.Locked
             : IsChecking ? TrayState.Checking
             : Scheduler.IsPaused ? TrayState.Paused
-            : Problems.Any || NeedsUserAgentConfirmation ? TrayState.Problems
+            : Problems.AnyEngine || NeedsUserAgentConfirmation ? TrayState.Problems
+            : Connection != Connection.Online ? TrayState.Offline
+            : Problems.Any ? TrayState.Problems
             : TrayState.Idle;
     }
 }

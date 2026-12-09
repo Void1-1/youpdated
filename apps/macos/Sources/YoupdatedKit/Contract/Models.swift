@@ -345,6 +345,7 @@ public struct StatusReply: Codable, Sendable {
 
 public struct CheckReply: Codable, Sendable {
     public var checkedAt: Date
+    public var unreachable: Bool?
     public var new: Int
     public var items: [InboxItem]
     public var baselined: [TargetRef]
@@ -389,8 +390,34 @@ public struct PreviewReply: Codable, Sendable, Hashable {
     public var alreadyWatching: Bool
     public var newest: PreviewItem?
     public var fetchError: String?
+    /// The fetch's connection failed. Missing from older engines
+    public var unreachable: Bool?
     /// Its items can have versions
     public var versioned: Bool?
+}
+
+/// An addition made without a connection
+public struct PendingItem: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var value: String
+    /// nil when only looking it up can tell
+    public var source: String?
+    public var display: String
+    public var priority: Priority
+    public var installed: String?
+    public var addedAt: Date
+    /// Why it wasn't added when it was looked up
+    public var error: String?
+}
+
+public struct PendingReply: Codable, Sendable {
+    public var items: [PendingItem]
+}
+
+public struct PendingResolveReply: Codable, Sendable {
+    public var targets: [TargetRef]
+    public var unreachable: Bool
+    public var items: [PendingItem]
 }
 
 public struct AddReply: Codable, Sendable {
@@ -656,6 +683,8 @@ public struct ProblemsReply: Codable, Sendable {
 }
 
 public struct DigestReply: Codable, Sendable {
+    /// No webhook could be connected to, and it's all still held. Missing from older engines
+    public var unreachable: Bool?
     public var items: [InboxItem]
     public var alerts: [Alert]
     public var notifyFailures: [Problem]
@@ -709,7 +738,7 @@ public struct EngineError: Error, Sendable, Hashable, Codable, LocalizedError {
     public enum Code: Sendable, Hashable {
         case badRequest, unknownOp, locked, wrongPassphrase, encryptionUnavailable, noConfig
         case configError, historyBusy, busy, ambiguous, unrecognized, badEntry, notFound
-        case ioError, proxyUnreachable, userAgentUnconfirmed, notifyFailed, `internal`
+        case ioError, unreachable, proxyUnreachable, userAgentUnconfirmed, notifyFailed, `internal`
         case other(String)
 
         static let wire: [String: Code] = [
@@ -718,6 +747,7 @@ public struct EngineError: Error, Sendable, Hashable, Codable, LocalizedError {
             "no_config": .noConfig, "config_error": .configError, "history_busy": .historyBusy,
             "busy": .busy, "ambiguous": .ambiguous, "unrecognized": .unrecognized,
             "bad_entry": .badEntry, "not_found": .notFound, "io_error": .ioError,
+            "unreachable": .unreachable,
             "proxy_unreachable": .proxyUnreachable, "user_agent_unconfirmed": .userAgentUnconfirmed,
             "notify_failed": .notifyFailed, "internal": .internal,
         ]

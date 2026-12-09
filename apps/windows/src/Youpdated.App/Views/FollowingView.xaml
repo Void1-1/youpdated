@@ -24,6 +24,18 @@
             <StackPanel MaxWidth="640" Padding="20,12,20,24" Spacing="4">
                 <TextBox x:Name="FilterBox" x:Uid="FollowingFilter" Margin="0,4,0,8" TextChanged="OnFilterChanged" />
 
+                <!-- Additions made without a connection, until they're looked up -->
+                <StackPanel x:Name="PendingPanel" Visibility="Collapsed" Margin="0,0,0,8">
+                    <Grid>
+                        <TextBlock x:Name="PendingTitle" Margin="4,0,0,0" CharacterSpacing="60" VerticalAlignment="Center"
+                                   Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <HyperlinkButton x:Uid="PendingCancelAll" HorizontalAlignment="Right" Padding="8,4" Click="OnCancelAll" />
+                    </Grid>
+                    <StackPanel x:Name="PendingRows" />
+                    <Border Height="1" Margin="4,8,4,0" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                </StackPanel>
+
                 <!-- Youpdated's entry -->
                 <local:FollowingRowView x:Name="StarredRow" Visibility="Collapsed" />
                 <Grid x:Name="SelfMissingRow" Visibility="Collapsed" Padding="12,8" ColumnSpacing="10"

@@ -48,6 +48,9 @@ public sealed partial class FeedView : UserControl
         CheckingProgress = Text.Get("CheckingProgress"),
         PausedUntil = Text.Get("PausedUntil"),
         Paused = Text.Get("PausedIndefinitely"),
+        Offline = Text.Get("Offline"),
+        NoConnection = Text.Get("NoConnection"),
+        Pending = Text.Get("PendingCount"),
         Separator = " · ",
         DueUnknown = Text.Get("DueUnknown"),
         DueNow = Text.Get("DueNow"),
@@ -182,11 +185,35 @@ public sealed partial class FeedView : UserControl
                 resume.Click += (_, _) => _app?.Resume();
                 HeadingLine.Children.Add(resume);
             }
+            else if (part.Kind == HeadingPartKind.Pending)
+            {
+                var show = new HyperlinkButton { Content = part.Text, Padding = new Thickness(0) };
+                ToolTipService.SetToolTip(show, Text.Get("AddShowInFollowing"));
+                show.Click += (_, _) => _app?.ShowPending();
+                HeadingLine.Children.Add(show);
+            }
+            else if (part.Kind == HeadingPartKind.Connection)
+            {
+                var connection = Secondary(part.Text);
+                ToolTipService.SetToolTip(connection, ConnectionTip());
+                HeadingLine.Children.Add(connection);
+            }
             else
             {
                 HeadingLine.Children.Add(Secondary(part.Text));
             }
         }
+    }
+
+    private string ConnectionTip()
+    {
+        if (_app?.Connection != Core.Scheduling.Connection.Unreachable)
+        {
+            return Text.Get("OfflineTip");
+        }
+        return _app.Scheduler.NextCheck is { } next
+            ? Text.Format("NoConnectionRetryTip", next.ToLocalTime().ToString("t", System.Globalization.CultureInfo.CurrentCulture))
+            : Text.Get("NoConnectionTip");
     }
 
     private static TextBlock Secondary(string text)

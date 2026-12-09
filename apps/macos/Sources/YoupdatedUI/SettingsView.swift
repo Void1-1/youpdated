@@ -39,7 +39,9 @@ struct GeneralSettings: View {
                     Text(hours == 1 ? String(localized: "Every hour") : String(localized: "Every \(hours) hours")).tag(hours)
                 }
             }
-            if let next = model.nextCheck {
+            if model.connection == .offline && model.nextCheck != nil {
+                LabeledContent(String(localized: "Next check"), value: String(localized: "When you're back online"))
+            } else if let next = model.nextCheck {
                 LabeledContent(String(localized: "Next check"),
                                value: next <= model.currentDate ? String(localized: "Now") : next.formatted(date: .omitted, time: .shortened))
             } else {
@@ -357,7 +359,7 @@ struct PrivacySettings: View {
 
     /// "0.5-3 s", "20 s"
     static func seconds(_ values: [Double]) -> String {
-        let style = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...1))
+        let style = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...2))
         let parts = (values.first == values.last ? Array(values.prefix(1)) : values).map { $0.formatted(style) }
         return String(localized: "\(parts.joined(separator: "-")) s")
     }

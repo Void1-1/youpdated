@@ -54,6 +54,7 @@
             "bad_entry",
             "not_found",
             "io_error",
+            "unreachable",
             "proxy_unreachable",
             "user_agent_unconfirmed",
             "notify_failed",
@@ -451,6 +452,7 @@
       "required": ["checked_at", "new", "items", "baselined", "errors", "warnings", "notify_failures", "alerts", "held", "unread"],
       "properties": {
         "checked_at": { "$ref": "#/$defs/Timestamp" },
+        "unreachable": { "type": "boolean", "description": "Every target's connection failed. Nothing was recorded, so `status.last_run` and `problems.list` are unchanged. Missing from older engines" },
         "new": { "type": "integer", "minimum": 0, "description": "Unread items this check added to the inbox" },
         "items": { "type": "array", "items": { "$ref": "#/$defs/InboxItem" }, "description": "Every item this check added, with baselines" },
         "baselined": { "type": "array", "items": { "$ref": "#/$defs/TargetRef" } },
@@ -572,7 +574,8 @@
       "required": ["value"],
       "properties": {
         "value": { "type": "string", "minLength": 1, "description": "A link or name, as pasted" },
-        "source": { "type": "string", "description": "Set once the user has picked after `ambiguous`" }
+        "source": { "type": "string", "description": "Set once the user has picked after `ambiguous`" },
+        "retry": { "type": "boolean", "default": true, "description": "false: a connection that fails isn't tried again, for an app that knows there's none" }
       }
     },
     "targets.preview.reply": {
@@ -587,6 +590,7 @@
         "already_watching": { "type": "boolean" },
         "newest": { "oneOf": [{ "$ref": "#/$defs/PreviewItem" }, { "type": "null" }] },
         "fetch_error": { "type": ["string", "null"], "description": "Why the fetch failed" },
+        "unreachable": { "type": "boolean", "description": "The fetch failed for want of a connection: offer `pending.add`. Missing from older engines" },
         "versioned": { "type": "boolean", "description": "Its items can have versions, as on `targets.list`. False: offer no installed version" }
       }
     },
@@ -647,6 +651,71 @@
       }
     },
 
+    "PendingItem": {
+      "description": "An addition made without a connection, waiting to be looked up and added",
+      "type": "object",
+      "required": ["id", "value", "source", "display", "priority", "installed", "added_at", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "value": { "type": "string", "description": "The entry, or the value as given when `source` is null" },
+        "source": { "type": ["string", "null"], "description": "null when only looking it up can tell" },
+        "display": { "type": "string" },
+        "priority": { "$ref": "#/$defs/Priority" },
+        "installed": { "type": ["string", "null"], "description": "The version you have" },
+        "added_at": { "$ref": "#/$defs/Timestamp" },
+        "error": { "type": ["string", "null"], "description": "Why it wasn't added when it was looked up. It waits for the user: `pending.resolve` again, or `pending.remove`" }
+      }
+    },
+    "PendingItems": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/PendingItem" }, "description": "Every pending addition, oldest first" }
+      }
+    },
+    "pending.list.request": { "type": "object", "additionalProperties": false },
+    "pending.list.reply": { "$ref": "#/$defs/PendingItems" },
+    "pending.add.request": {
+      "description": "Sends nothing. Fails like `targets.preview` for a value no source, or more than one, could take. Adding one again replaces it",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value"],
+      "properties": {
+        "value": { "type": "string" },
+        "source": { "type": "string" },
+        "priority": { "$ref": "#/$defs/Priority", "default": "normal" },
+        "installed": { "type": ["string", "null"] }
+      }
+    },
+    "pending.add.reply": { "$ref": "#/$defs/PendingItems" },
+    "pending.remove.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ids": { "type": "array", "items": { "type": "string" }, "description": "Without it, all of them" }
+      }
+    },
+    "pending.remove.reply": { "$ref": "#/$defs/PendingItems" },
+    "pending.resolve.request": {
+      "description": "Looks one up and adds it",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item"],
+      "properties": { "item": { "type": "string", "description": "A pending addition's `id`" } }
+    },
+    "pending.resolve.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["targets", "unreachable", "items"],
+      "properties": {
+        "targets": { "type": "array", "items": { "$ref": "#/$defs/TargetRef" }, "description": "The targets added, to `check` now. Empty if it was already watched" },
+        "unreachable": { "type": "boolean", "description": "Still no connection; it stays as it was" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/PendingItem" }, "description": "What's still pending" }
+      }
+    },
+
     "import.preview.request": { "$ref": "#/$defs/ImportSource" },
     "import.preview.reply": {
       "type": "object",
@@ -688,7 +757,7 @@
     "settings.set.reply": { "$ref": "#/$defs/settings.get.reply" },
 
     "Privacy": {
-      "description": "The config's `settings.privacy`. The apps can only change `proxy` and `fast_mode`",
+      "description": "The config's `settings.privacy`, with the `jitter` and `concurrency` checks use: fast mode changes both. The apps can only change `proxy` and `fast_mode`",
       "type": "object",
       "required": ["proxy", "fast_mode", "user_agent", "jitter", "concurrency", "timeout"],
       "additionalProperties": false,
@@ -703,7 +772,7 @@
           "minItems": 2,
           "maxItems": 2
         },
-        "concurrency": { "type": "integer", "minimum": 1 },
+        "concurrency": { "type": "integer", "minimum": 1, "description": "Most requests in flight at once" },
         "timeout": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
@@ -1045,12 +1114,19 @@
       }
     },
 
-    "digest.send.request": { "type": "object", "additionalProperties": false },
+    "digest.send.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wait": { "type": "boolean", "default": false, "description": "Keep holding the digest when no webhook it goes to could be connected to" }
+      }
+    },
     "digest.send.reply": {
       "type": "object",
       "additionalProperties": false,
       "required": ["items", "alerts", "notify_failures"],
       "properties": {
+        "unreachable": { "type": "boolean", "description": "Only with `wait`: nothing was sent, and it's all still held. Missing from older engines: read as false" },
         "items": { "type": "array", "items": { "$ref": "#/$defs/InboxItem" } },
         "alerts": { "type": "array", "items": { "$ref": "#/$defs/Alert" } },
         "notify_failures": { "type": "array", "items": { "$ref": "#/$defs/Problem" } }

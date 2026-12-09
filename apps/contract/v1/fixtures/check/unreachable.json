@@ -1,0 +1,66 @@
+{
+  "description": "Nothing could be connected to: not recorded as a check",
+  "request": {
+    "id": 69,
+    "op": "check"
+  },
+  "events": [
+    {
+      "event": "progress",
+      "done": 0,
+      "of": 2
+    },
+    {
+      "event": "progress",
+      "done": 1,
+      "of": 2,
+      "target": {
+        "source": "git",
+        "key": "github.com/python/cpython",
+        "display": "python/cpython"
+      },
+      "failed": true
+    },
+    {
+      "event": "progress",
+      "done": 2,
+      "of": 2,
+      "target": {
+        "source": "npm",
+        "key": "react",
+        "display": "react"
+      },
+      "failed": true
+    }
+  ],
+  "reply": {
+    "id": 69,
+    "ok": true,
+    "checked_at": "2026-10-29T13:10:00Z",
+    "unreachable": true,
+    "new": 0,
+    "items": [],
+    "baselined": [],
+    "errors": [
+      {
+        "kind": "source",
+        "source": "git",
+        "target": "python/cpython",
+        "key": "github.com/python/cpython",
+        "message": "FetchError: https://github.com/python/cpython/releases.atom: ConnectError: [Errno 8] nodename nor servname provided, or not known"
+      },
+      {
+        "kind": "source",
+        "source": "npm",
+        "target": "react",
+        "key": "react",
+        "message": "FetchError: https://registry.npmjs.org/react: ConnectError: [Errno 8] nodename nor servname provided, or not known"
+      }
+    ],
+    "warnings": [],
+    "notify_failures": [],
+    "alerts": [],
+    "held": 0,
+    "unread": 4
+  }
+}

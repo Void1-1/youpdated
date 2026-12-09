@@ -226,7 +226,8 @@ def test_an_address_that_is_a_feed_is_watched_as_one(client):
 def test_a_page_with_nothing_to_offer_keeps_its_error(client):
     _serve_site("", "<p>Hello</p>")
     (option,) = preview.options("webpage", SITE, client)
-    assert option.source == "webpage" and "no version found" in option.error
+    assert option.source == "webpage"
+    assert option.error is not None and "no version found" in option.error
 
 
 @respx.mock

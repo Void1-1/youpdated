@@ -240,7 +240,8 @@ def test_history_changes_are_listed_without_writing(tmp_path):
     changes = history_changes(path)
     assert changes[0] == "records when each item was last seen, for expiry"
     assert "Run one check with this version before v1.0.0" in changes[1]
-    assert changes[2] == "marks it as history format 1, which v1.0.0 reads"
+    assert changes[2] == "compacts it, so it takes less space"
+    assert changes[3] == "marks it as history format 1, which v1.0.0 reads"
     assert path.read_bytes() == before
 
 

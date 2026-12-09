@@ -109,7 +109,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         default:
             break
         }
-        return model.unread == 0 ? String(localized: "No new updates") : Wording.newUpdates(model.unread)
+        let updates = model.unread == 0 ? String(localized: "No new updates") : Wording.newUpdates(model.unread)
+        return [Wording.connection(model.connection), updates].compactMap { $0 }.joined(separator: " · ")
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

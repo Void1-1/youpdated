@@ -1,0 +1,13 @@
+{
+  "description": "Cancel all",
+  "request": {
+    "id": 63,
+    "op": "pending.remove"
+  },
+  "events": [],
+  "reply": {
+    "id": 63,
+    "ok": true,
+    "items": []
+  }
+}

@@ -42,3 +42,18 @@ youpdated-scanning:
           - scanning/**
           - tests/test_scan.py
           - .github/workflows/scanning-release.yml
+
+# The docs site itself: its build, theme, news, and the pages that only exist on it.
+# The rest of docs/ is left out, since those pages are documentation first.
+website:
+  - changed-files:
+      - any-glob-to-any-file:
+          - website/**
+          - overrides/**
+          - zensical.toml
+          - docs/assets/**
+          - docs/blog/**
+          - docs/index.md
+          - docs/add.md
+          - docs/tags.md
+          - .github/workflows/docs.yml

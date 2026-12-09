@@ -37,6 +37,10 @@ public final class AppModel {
     public private(set) var problems: [Problem] = []
     public private(set) var appProblems: [AppProblem] = []
     public private(set) var pause: Pause
+    /// macOS has a network, until it says otherwise
+    public private(set) var hasNetwork = true
+    /// The last check couldn't connect to anything
+    private var isUnreachable = false
     /// Settings → View, in UserDefaults
     public var viewOptions: ViewOptions {
         didSet { defaults.viewOptions = viewOptions }
@@ -62,7 +66,22 @@ public final class AppModel {
     @ObservationIgnored public let calendar: Calendar
     @ObservationIgnored private var passphrase: String?
     @ObservationIgnored private var scheduler: Task<Void, Never>?
-    @ObservationIgnored private var retryAt: Date?
+    /// A check didn't finish, so one is due whenever the last was. These two decide `nextCheck`, so are observed
+    private var owesCheck = false
+    /// Nothing runs by itself before this
+    private var holdUntil: Date?
+    /// Checks in a row that didn't finish
+    @ObservationIgnored private var failures = 0
+    /// The same for looking up pending additions
+    @ObservationIgnored private var pendingHold: Date?
+    @ObservationIgnored private var pendingFailures = 0
+    /// The digest that's due couldn't reach its webhooks
+    @ObservationIgnored private var digestWaits = false
+    /// Something has answered since, so a webhook that still can't be reached is the issue
+    @ObservationIgnored private var digestLastTry = false
+    @ObservationIgnored private var digestHold: Date?
+    @ObservationIgnored private var digestFailures = 0
+    @ObservationIgnored private var sendingDigest = false
     private static let log = Logger(subsystem: "Youpdated", category: "app")
 
     public init(
@@ -117,8 +136,14 @@ public final class AppModel {
         if needsPassphrase || status?.locked == true { return .locked }
         if isChecking { return .checking }
         if pause.isActive(at: now()) { return .paused }
+        if connection != .online && !engineState.failed { return .offline }
         if hasProblems { return .problems }
         return .idle
+    }
+
+    public var connection: Connection {
+        if !hasNetwork { return .offline }
+        return isUnreachable ? .unreachable : .online
     }
 
     public var hasProblems: Bool {
@@ -144,8 +169,11 @@ public final class AppModel {
         return hello.commit.map { "\(hello.engine) (\($0))" } ?? hello.engine
     }
 
+    /// nil while paused until resumed. Without a network, it waits for one
     public var nextCheck: Date? {
-        Schedule.nextCheck(lastRun: lastCheck, interval: settings.checkInterval, pause: pause, now: now())
+        let next = Schedule.nextCheck(
+            lastRun: owesCheck ? nil : lastCheck, interval: settings.checkInterval, pause: pause, now: now())
+        return next.map { max($0, holdUntil ?? $0) }
     }
 
     /// Starts the engine and all setup; call once at launch
@@ -240,6 +268,7 @@ public final class AppModel {
         }
         await inbox.reload()
         await sources.reload()
+        await sources.reloadPending()
         startScheduler()
         await tick()
     }
@@ -280,26 +309,112 @@ public final class AppModel {
         }
         do {
             let reply = try await engine.check(targets: targets)
-            retryAt = nil
-            await handle(reply, partial: targets != nil)
+            if reply.unreachable == true {
+                couldNotConnect(reply, partial: targets != nil)
+            } else {
+                connected()
+                if targets == nil { owesCheck = false }
+                await handle(reply, partial: targets != nil)
+            }
         } catch let error as EngineError {
             switch error.code {
             case .busy:
                 break
             case .historyBusy:
                 // the CLI is checking; try again in a bit
-                retryAt = now().addingTimeInterval(300)
+                owesCheck = true
+                holdUntil = now().addingTimeInterval(300)
                 restartScheduler()
             case .locked:
                 needsPassphrase = true
             case .userAgentUnconfirmed:
                 await refreshStatus()
+            case .proxyUnreachable where !hasNetwork:
+                // The proxy isn't the issue
+                owesCheck = true
             default:
                 report(error, doing: String(localized: "The check didn't finish."))
+                holdOff()
             }
         } catch {
             report(error, doing: String(localized: "The check didn't finish."))
+            holdOff()
         }
+    }
+
+    /// A check that's still due isn't tried again right away
+    private func holdOff() {
+        failures += 1
+        holdUntil = now().addingTimeInterval(Backoff.delay(after: failures, interval: settings.checkInterval))
+        restartScheduler()
+    }
+
+    /// Something answered
+    private func connected() {
+        isUnreachable = false
+        failures = 0
+        holdUntil = nil
+        pendingHold = nil
+        pendingFailures = 0
+        sources.lookupFailed = false
+        if digestWaits {
+            digestLastTry = true
+            digestHold = now()
+        }
+    }
+
+    /// The engine recorded nothing, so the last check and its problems stay
+    private func couldNotConnect(_ reply: CheckReply, partial: Bool) {
+        if partial && connection == .online {
+            // One target's server being down says nothing about the rest
+            problems = (problems + reply.errors).uniqued()
+            return
+        }
+        owesCheck = true
+        // Without a network it waits for one, however long that takes
+        guard hasNetwork else { return restartScheduler() }
+        isUnreachable = true
+        holdOff()
+    }
+
+    /// macOS gained, lost, or changed networks
+    public func networkChanged(available: Bool) {
+        let returned = available && !hasNetwork
+        hasNetwork = available
+        if returned || (available && isUnreachable) {
+            let settled = now().addingTimeInterval(Backoff.settle)
+            failures = 0
+            holdUntil = settled
+            pendingFailures = 0
+            pendingHold = settled
+        }
+        if available && digestWaits {
+            digestFailures = 0
+            digestHold = now().addingTimeInterval(Backoff.settle)
+        }
+        sources.lookupFailed = false
+        restartScheduler()
+    }
+
+    func pendingAdded() {
+        if (pendingHold ?? now()) <= now() { holdPending() }
+        restartScheduler()
+    }
+
+    private func holdPending() {
+        pendingFailures += 1
+        pendingHold = now().addingTimeInterval(Backoff.delay(after: pendingFailures, interval: settings.checkInterval))
+    }
+
+    /// Adds what was followed without a connection: everything waiting, or one the user retries
+    public func addPending(_ only: PendingItem? = nil) async {
+        let result = await sources.resolvePending(only: only)
+        if result.connected { connected() }
+        if result.waiting && (pendingHold ?? now()) <= now() { holdPending() }
+        if !result.added.isEmpty {
+            await checkNow(targets: result.added)
+        }
+        restartScheduler()
     }
 
     private func handle(_ reply: CheckReply, partial: Bool) async {
@@ -355,10 +470,13 @@ public final class AppModel {
     public func tick() async {
         guard engine != nil, !needsPassphrase, status?.locked != true, !needsUserAgentConfirmation else { return }
         pause = pause.settled(at: now())
-        let due = Schedule.isDue(lastRun: lastCheck, interval: settings.checkInterval, pause: pause, now: now())
-        let retry = retryAt.map { $0 <= now() && !pause.isActive(at: now()) } ?? false
-        if due || retry {
-            await checkNow()
+        if hasNetwork {
+            if sources.hasWaiting && (pendingHold ?? now()) <= now() {
+                await addPending()
+            }
+            if let next = nextCheck, next <= now() {
+                await checkNow()
+            }
         }
         await sendDigestIfDue()
     }
@@ -372,8 +490,23 @@ public final class AppModel {
         guard DigestSchedule.isMissed(lastSent: defaults.lastDigest, now: now(), time: time, calendar: calendar) else {
             return
         }
+        guard !sendingDigest, (digestHold ?? now()) <= now(), hasNetwork || !digestWaits else { return }
+        sendingDigest = true
+        digestHold = nil
+        defer {
+            sendingDigest = false
+            restartScheduler()
+        }
         do {
-            let reply = try await engine.sendDigest()
+            let reply = try await engine.sendDigest(wait: sources.canAddPending && !digestLastTry)
+            if reply.unreachable == true {
+                digestWaits = true
+                holdDigest()
+                return
+            }
+            digestWaits = false
+            digestLastTry = false
+            digestFailures = 0
             defaults.lastDigest = now()
             problems = (problems + reply.notifyFailures).uniqued()
             platform.post(AlertComposer.compose(reply.alerts, items: reply.items, currentVersion: appVersion))
@@ -381,7 +514,13 @@ public final class AppModel {
             await refreshStatus()
         } catch {
             report(error, doing: String(localized: "Couldn't send the digest."))
+            holdDigest()
         }
+    }
+
+    private func holdDigest() {
+        digestFailures += 1
+        digestHold = now().addingTimeInterval(Backoff.delay(after: digestFailures, interval: settings.checkInterval))
     }
 
     private func startScheduler() {
@@ -396,7 +535,7 @@ public final class AppModel {
                 guard let wait = self?.secondsUntilNextTick() else { return }
                 try? await Task.sleep(for: .seconds(wait))
                 if Task.isCancelled { return }
-                await self?.tick()
+                await Task { await self?.tick() }.value
             }
         }
     }
@@ -405,11 +544,14 @@ public final class AppModel {
     func secondsUntilNextTick() -> Double {
         let current = now()
         var moments: [Date] = []
-        if let next = nextCheck { moments.append(next) }
+        if hasNetwork {
+            if let next = nextCheck { moments.append(next) }
+            if sources.hasWaiting { moments.append(pendingHold ?? current) }
+        }
         if case .until(let end) = pause { moments.append(end) }
-        if let retryAt { moments.append(retryAt) }
         if let time = settings.digestTime, let next = DigestSchedule.next(after: current, time: time, calendar: calendar) {
             moments.append(next)
+            if let digestHold, hasNetwork || !digestWaits { moments.append(digestHold) }
         }
         let soonest = moments.min().map { $0.timeIntervalSince(current) } ?? 3600
         return min(max(soonest, 1), 3600)
@@ -420,6 +562,10 @@ public final class AppModel {
         if case .some(.some) = patch.digestTime, settings.digestTime == nil {
             // turning the digest on doesn't send one for an earlier time
             defaults.lastDigest = now()
+            digestWaits = false
+            digestLastTry = false
+            digestHold = nil
+            digestFailures = 0
         }
         do {
             settings = try await engine.setSettings(patch)
@@ -621,6 +767,8 @@ public final class AppModel {
         guard let key = target(for: problem) else { return }
         problems.removeAll { $0 == problem }
         await checkNow(targets: [key])
+        // Without a connection it wasn't retried
+        if connection != .online { problems = (problems + [problem]).uniqued() }
     }
 
     public var problemReport: String {
@@ -632,7 +780,7 @@ public final class AppModel {
 
     /// Nothing followed (not including Youpdated): the window shows the big Add field
     public var isEmptySetup: Bool {
-        sources.loaded && sources.targets.allSatisfy(\.starred)
+        sources.loaded && sources.targets.allSatisfy(\.starred) && sources.pending.isEmpty
     }
 
     func report(_ error: Error, doing: String) {

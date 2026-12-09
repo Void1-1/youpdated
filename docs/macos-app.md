@@ -4,9 +4,16 @@ Youpdated for Mac lives in your menu bar, and tells you when the things you foll
 
 It needs macOS 15 or newer on Apple silicon (M1 or later). Python isn't required.
 
+<!-- site-only
+[:fontawesome-brands-apple: Download Latest (v{macos-version})](https://github.com/Void1-1/youpdated/releases/download/app-macos-v{macos-version}/Youpdated-{macos-version}-macOS.dmg){ .md-button .md-button--primary }
+-->
+
 ## Install
 
 1. Download `Youpdated-<version>-macOS.dmg` from the newest Mac release on the [releases page](https://github.com/Void1-1/youpdated/releases). The newest release listed may be for the command-line tool, so look for a tag starting with `app-macos-v`.
+   <!-- site-only
+   Or use the download button above.
+   -->
 2. Open the `.dmg` and drag Youpdated onto the Applications folder next to it.
 3. Open Youpdated. macOS will say it can't verify the app. Click **Done**, not Move to Trash.
 4. Open **System Settings → Privacy & Security**, scroll down to Security, and click **Open Anyway** beside the message about Youpdated. Confirm with your password or Touch ID. (signing with Apple is currently not possible)
@@ -31,6 +38,14 @@ Youpdated has no Dock icon. Look for the bell in your menu bar.
 - Use the Youpdated actions in Shortcuts.
 - Encrypt your setup, and try **Remember on this computer**.
 
+## Without a connection
+
+When macOS has no network, checks wait, and run once you're back online if one is due. If there's a network but nothing you follow can be reached, the check doesn't count, and the app tries again after 2 minutes, then less often each time after. Both show beside the last check in Updates and on the menu bar icon, not as problems. The app only uses what macOS reports and its own checks to determine its connection.
+
+Anything you follow while offline (**Follow Later** in +) goes under **Pending** at the top of Following, and is added when it can be looked up. Cancel one, or all of them, there. Any that can't be found stay with their errors, to retry or cancel. Files are imported immediately, and checked later.
+
+A daily digest that can't reach any of its webhooks also waits, with its notification and command, and goes out once there's a connection. If other things can be reached but its webhooks still can't, it goes out anyway, and the webhooks are listed as problems. A digest with no webhooks goes out on time.
+
 ## Not in this version
 
 - **Intel Macs** aren't supported.
@@ -51,7 +66,7 @@ The app has no accounts or analytics, and sends requests only to the sites your 
 
 ## Reporting a problem
 
-[Open a bug report](https://github.com/Void1-1/youpdated/issues/new?template=bug_report.yml) and choose **Mac app** under Where it happened. It helps to include:
+[Open a bug report](https://github.com/Void1-1/youpdated/issues/new?template=bug_macos.yml). It helps to include:
 
 - The **App version** and **Engine version**, from the bottom of Settings.
 - What you did, and what happened instead.

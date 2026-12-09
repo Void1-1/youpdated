@@ -86,7 +86,7 @@ from .preview import Option
 from .registry import all_aliases, all_sources, canonical_name, get_source
 from .render import json_out, rss_out, terminal
 from .render import targets as targets_out
-from .runner import build_targets, parse_since, record, rule_warnings, run
+from .runner import WORKER_PREFIX, build_targets, parse_since, record, rule_warnings, run
 from .sources.base import ConfigEntryError
 from .state import LAST_RUN_CLIENT, State, StateError, lock_path, stamp, state_lock
 from .versions import newer_than, release
@@ -470,7 +470,7 @@ def cmd_add(args: argparse.Namespace, console: Console) -> int:
     if not items:
         return 0
     checked = [item for item in items if item.check]
-    plain = [(i.source, i.entry) for i in items if not i.check]
+    plain = [(i.source, i.entry) for i in items if not i.check and i.entry is not None]
     if not checked:
         return cmd_edit(args, console, _grouped(plain))
     interactive = sys.stdin.isatty()
@@ -789,9 +789,9 @@ def cmd_edit(
                 console.print(
                     f"[yellow]Not watching {escape(entry)}[/] under {escape(change.section)}"
                 )
-    for change in changes if adding and labels else ():
+    for change in changes if adding else ():
         for entry in change.applied:
-            name = labels.get((change.section, entry))
+            name = (labels or {}).get((change.section, entry))
             if name:
                 console.print(f"[dim]{escape(change.section)} {escape(entry)} is[/] {escape(name)}")
     applied = [c for c in changes if c.applied]
@@ -975,7 +975,7 @@ SCANNING_HINT = (
 def cmd_scan(args: argparse.Namespace, console: Console) -> int:
     # The scanners live in their own package. This hands their findings to the config editor, like `import`.
     try:
-        import youpdated_scanning
+        import youpdated_scanning  # type: ignore[import-not-found]
     except ImportError:
         console.print(f"[red]Error:[/] {escape(SCANNING_HINT)}")
         return 1
@@ -1042,7 +1042,9 @@ def _unaliased(
         left = []
         for entry in entries:
             listed = None
-            for alias in aliases.get((source, entry_text(entry)), ()) if handler else ():
+            for alias in aliases.get((source, entry_text(entry)), ()):
+                if handler is None:
+                    break
                 try:
                     keys = [target.key for target in handler.targets([alias])]
                 except ConfigEntryError:
@@ -1101,6 +1103,33 @@ def _configured_editor(value: str) -> tuple[list[str], bool]:
         # like TextEdit or Visual Studio Code
         return ["open", "-a", os.path.expanduser(value)], True
     return command, False
+
+
+# VS Code and similar editors, by command or macOS app
+_VSCODE = frozenset({
+    "code", "code-insiders", "code-oss", "codium", "codium-insiders", "cursor", "positron", "windsurf",
+    "visual studio code", "visual studio code - insiders", "vscodium", "vscodium - insiders",
+})
+_NO_LOCAL_HISTORY = {"workbench.localHistory.enabled": False}
+
+
+def _is_vscode(command: list[str]) -> bool:
+    program = command[0]
+    if program == "open" and "-a" in command[:-1]:
+        program = command[command.index("-a") + 1]
+    name = Path(program).name.lower()
+    return name.removesuffix(".app").removesuffix(".exe").removesuffix(".cmd") in _VSCODE
+
+
+def _without_local_history(command: list[str], folder: Path) -> list[str]:
+    """``command`` opening ``folder``, with settings that turn local history off in it"""
+    (folder / ".vscode").mkdir(mode=0o700)
+    crypto.write_private(folder / ".vscode" / "settings.json", json.dumps(_NO_LOCAL_HISTORY).encode("utf-8"))
+    if command[0] != "open":
+        # A folder opened in a window the user has open would replace what's in it
+        command = [arg for arg in command if arg not in ("-r", "--reuse-window", "-n", "--new-window")]
+        command.append("--new-window")
+    return [*command, str(folder)]
 
 
 def _read(path: Path) -> bytes | None:
@@ -1234,8 +1263,13 @@ def cmd_editor(args: argparse.Namespace, console: Console) -> int:
     with tempfile.TemporaryDirectory(
         prefix="youpdated-", dir=scratch, ignore_cleanup_errors=True
     ) as folder:
-        # config's name, so its highlighted as YAML
-        draft = Path(folder) / path.name
+        draft = Path(folder).resolve() / path.name
+        if locked and _is_vscode(command):
+            command = _without_local_history(command, draft.parent)
+            console.print(
+                f"[dim]{name if not opens else 'The editor'} keeps a history of saved files, which is turned off in this "
+                "instance. It may ask if you trust the folder: either answer will work.[/]"
+            )
         # saving keeps the move, even if nothing else changed
         opened, moved = move_to_settings(original)
         if moved:
@@ -1497,7 +1531,7 @@ def cmd_decrypt(args: argparse.Namespace, console: Console) -> int:
 def _config_row(name: str, path: Path | None, state_path: Path, selected: str | None) -> dict[str, Any]:
     """One config for `youpdated configs`. An encrypted config is counted only once unlocked"""
     exists = path is not None and path.is_file()
-    encrypted = exists and crypto.is_encrypted_file(path)
+    encrypted = path is not None and exists and crypto.is_encrypted_file(path)
     targets = error = None
     if exists and not encrypted:
         try:
@@ -2258,5 +2292,16 @@ def main(argv: list[str] | None = None) -> int:
         console.print(_error_line(exc))
         return 1
     except KeyboardInterrupt:
+        if threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
         console.print("\n[dim]interrupted[/]")
+        _exit_past_workers(130)
         return 130
+
+
+def _exit_past_workers(code: int) -> None:
+    """Exit now if a check's worker is still waiting on an answer"""
+    if any(t.is_alive() and t.name.startswith(WORKER_PREFIX) for t in threading.enumerate()):
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)

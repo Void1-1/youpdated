@@ -5,9 +5,9 @@ from __future__ import annotations
 __version__ = "0.1.0"
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Iterable
+from typing import TYPE_CHECKING, Iterable, cast
 
-from .base import Installed, ScanError, Scanner
+from .base import AsksFirst, Installed, ScanError, Scanner
 from .browsers import BrowsersScanner
 from .cargo import CargoScanner
 from .dotnet import DotnetScanner
@@ -16,6 +16,7 @@ from .flatpak import FlatpakScanner
 from .golang import GoScanner
 from .homebrew import HomebrewScanner
 from .macapps import MacAppsScanner
+from .modrinth import ModrinthScanner
 from .npm import NpmScanner
 from .pipx import PipxScanner
 from .steam import SteamScanner
@@ -32,7 +33,7 @@ __all__ = ["Installed", "SCANNERS", "ScanError", "Scanner", "__version__", "scan
 SCANNERS: dict[str, Scanner] = {
     scanner.name: scanner
     for scanner in (
-        SteamScanner(), HomebrewScanner(), WingetScanner(), FlatpakScanner(),
+        SteamScanner(), ModrinthScanner(), HomebrewScanner(), WingetScanner(), FlatpakScanner(),
         PipxScanner(), UvScanner(), NpmScanner(), CargoScanner(), GoScanner(), DotnetScanner(),
         BrowsersScanner(), MacAppsScanner(), ElectronScanner(),
     )
@@ -56,7 +57,7 @@ def scan(found: Found, only: Iterable[str] | None = None) -> list[Installed]:
             continue
         try:
             if only is not None and getattr(scanner, "asks_first", False):
-                finds = list(scanner.scan(guarded_too=True))
+                finds = list(cast(AsksFirst, scanner).scan(guarded_too=True))
             else:
                 finds = list(scanner.scan())
             for note in getattr(scanner, "notes", ()):

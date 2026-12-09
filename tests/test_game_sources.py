@@ -29,8 +29,9 @@ MODRINTH = "https://api.modrinth.com/v2/project/sodium"
 
 def _mock_modrinth(versions=None):
     route = respx.get(f"{MODRINTH}/version").mock(
-        return_value=httpx.Response(
-            200, **({"json": versions} if versions is not None else {"content": fixture("modrinth_sodium.json")})
+        return_value=(
+            httpx.Response(200, json=versions) if versions is not None
+            else httpx.Response(200, content=fixture("modrinth_sodium.json"))
         )
     )
     project = respx.get(MODRINTH).mock(
@@ -52,7 +53,7 @@ def test_modrinth_targets_take_filters():
         [{"project": "Sodium", "loaders": "fabric", "game_versions": ["1.21.1", "1.20"]}]
     )
     assert target.key == "sodium"
-    assert target.params == {"loaders": ["fabric"], "game_versions": ["1.21.1", "1.20"]}
+    assert target.params == {"project": "Sodium", "loaders": ["fabric"], "game_versions": ["1.21.1", "1.20"]}
 
 
 @pytest.mark.parametrize("entry", ["ab", {"project": "sodium", "loaders": {"a": 1}}])
@@ -95,6 +96,17 @@ def test_modrinth_looks_up_the_title_once(client):
 
 
 @respx.mock
+def test_modrinth_asks_for_an_id_as_written(client):
+    route = respx.get("https://api.modrinth.com/v2/project/LNytGWDc/version").mock(return_value=httpx.Response(200, json=[]))
+    project = respx.get("https://api.modrinth.com/v2/project/LNytGWDc").mock(
+        return_value=httpx.Response(200, json={"title": "Create"})
+    )
+    target, _ = _fetch(client, "modrinth", "LNytGWDc")
+    assert route.called and project.called
+    assert (target.key, target.label) == ("lnytgwdc", "Create")
+
+
+@respx.mock
 def test_modrinth_unknown_project_says_so(client):
     respx.get(f"{MODRINTH}/version").mock(return_value=httpx.Response(404))
     with pytest.raises(FetchError, match="no project `sodium` on Modrinth"):
@@ -109,8 +121,9 @@ GOG_PRODUCT = "https://api.gog.com/products/1207658924"
 
 def _mock_gog(os_name="windows", builds=None):
     route = respx.get(GOG_BUILDS.format(os=os_name)).mock(
-        return_value=httpx.Response(
-            200, **({"json": builds} if builds is not None else {"content": fixture("gog_witcher_builds.json")})
+        return_value=(
+            httpx.Response(200, json=builds) if builds is not None
+            else httpx.Response(200, content=fixture("gog_witcher_builds.json"))
         )
     )
     product = respx.get(GOG_PRODUCT).mock(
@@ -147,6 +160,7 @@ def test_gog_reports_builds(client):
     assert updates[0].title == "The Witcher: Enhanced Edition 1.5 (CS) GOG 0.2"
     assert updates[0].url == "https://www.gog.com/game/the_witcher"
     assert updates[0].tags == ("release", "latest")
+    assert updates[0].published is not None
     assert updates[0].published.isoformat() == "2024-11-05T10:31:15+00:00"
     assert target.label == "The Witcher: Enhanced Edition"
 

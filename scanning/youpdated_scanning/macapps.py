@@ -19,12 +19,14 @@ Setapp installs its apps in a ``Setapp`` folder in ``/Applications``, and update
 so a feed or ``app-update.yml`` in one is likely a developer's for the copy they sell, with releases Setapp may not
 have shipped yet. Every scanner reading apps through ``bundles()`` skips that folder, and this one warns about it.
 
-iPhone/iPad apps installed on a Mac have a ``Wrapper/`` instead of ``Contents/``, and aren't read yet.
+iPhone and iPad apps installed on an Apple silicon Mac have a ``Wrapper/`` instead of ``Contents/``.
+They come from the App Store -> ``appstore``, by bundle id, with the App Store number (``itemId``) as an alias.
 """
 
 from __future__ import annotations
 
 import plistlib
+import re
 import sys
 from pathlib import Path
 from typing import Any, ClassVar, Iterable, Iterator, Sequence
@@ -34,6 +36,9 @@ from xml.parsers.expat import ExpatError
 from .base import Installed, ScanError, run
 
 MDLS_TIMEOUT = 10
+# The App Store's default storefront
+APP_STORE_COUNTRY = "us"
+_COUNTRY_RE = re.compile(r"[a-z]{2}")
 
 
 def app_dirs() -> list[Path]:
@@ -47,6 +52,13 @@ def bundles(directory: Path) -> Iterator[Path]:
             yield child
         elif child.is_dir() and not child.is_symlink() and not _is_setapp(child):
             yield from (grandchild for grandchild in _children(child) if grandchild.suffix == ".app")
+
+
+def wrapped_bundle(app: Path) -> Path | None:
+    """The iPhone app inside an iPhone or iPad app installed on a Mac: ``WrappedBundle`` links to it in ``Wrapper/``"""
+    if (app / "WrappedBundle" / "Info.plist").is_file():
+        return app / "WrappedBundle"
+    return next((child for child in _children(app / "Wrapper") if child.suffix == ".app"), None)
 
 
 def _is_setapp(folder: Path) -> bool:
@@ -127,7 +139,7 @@ class MacAppsScanner:
     def read(self, app: Path, preferences: Path) -> Installed | None:
         info = read_plist(app / "Contents" / "Info.plist")
         if info is None:
-            return None
+            return self.read_wrapped(app)
         bundle_id = _text(info, "CFBundleIdentifier")
         name = _text(info, "CFBundleDisplayName", "CFBundleName") or app.stem
         short = _text(info, "CFBundleShortVersionString")
@@ -167,6 +179,29 @@ class MacAppsScanner:
                 "output. Added anyway. If the feed works over https://, change it in your config"
             )
         return Installed("sparkle", feed, name, version, where)
+
+    def read_wrapped(self, app: Path) -> Installed | None:
+        """An iPhone or iPad app from the App Store"""
+        metadata = read_plist(app / "Wrapper" / "iTunesMetadata.plist")
+        if metadata is None:
+            return None
+        inner = wrapped_bundle(app)
+        info = (read_plist(inner / "Info.plist") if inner else None) or {}
+        bundle_id = _text(info, "CFBundleIdentifier") or _text(metadata, "softwareVersionBundleId")
+        if bundle_id is None:
+            return None
+        number = metadata.get("itemId")
+        number = str(number) if isinstance(number, int) and not isinstance(number, bool) and number > 0 else None
+        country = (_text(metadata, "storefrontCountryCode") or "").lower()
+        store = f"{country}/" if _COUNTRY_RE.fullmatch(country) and country != APP_STORE_COUNTRY else ""
+        return Installed(
+            "appstore",
+            f"{store}{bundle_id}",
+            _text(info, "CFBundleDisplayName", "CFBundleName") or _text(metadata, "title", "itemName") or app.stem,
+            _text(info, "CFBundleShortVersionString") or _text(metadata, "bundleShortVersionString"),
+            app.resolve(),
+            (f"{store}{number}",) if number else (),
+        )
 
     def app_store_number(self, app: Path) -> str | None:
         """``app``'s App Store number as Spotlight indexed it, if it did. ``mdls`` only reads the local index"""

@@ -38,6 +38,12 @@ public final class WindowState {
         mode = .following
     }
 
+    /// The additions at the top of Following
+    public func showPending(model: AppModel) {
+        model.feed.filter = ""
+        mode = .following
+    }
+
     public func focusFilter() {
         focusesFilter = true
     }

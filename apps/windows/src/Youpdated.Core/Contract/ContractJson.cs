@@ -25,6 +25,8 @@ namespace Youpdated.Core.Contract;
 [JsonSerializable(typeof(PreviewReply))]
 [JsonSerializable(typeof(TargetsAddReply))]
 [JsonSerializable(typeof(TargetsRemoveReply))]
+[JsonSerializable(typeof(PendingReply))]
+[JsonSerializable(typeof(PendingResolveReply))]
 [JsonSerializable(typeof(ImportPreviewReply))]
 [JsonSerializable(typeof(ImportApplyReply))]
 [JsonSerializable(typeof(SettingsReply))]

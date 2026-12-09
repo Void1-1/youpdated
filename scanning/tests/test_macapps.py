@@ -1,4 +1,5 @@
-"""The apps scanner, against Info.plist files copied from real apps"""
+"""The apps scanner, against Info.plist files copied from real apps, and an iPhone app's with its iTunesMetadata.plist. Theirs are cut to the keys that say which app and version it is, and
+the metadata loses its encrypted ``protectedMetadata`` and the Mac's ``variantID``"""
 
 from __future__ import annotations
 
@@ -26,6 +27,24 @@ def install(where: Path, name: str, plist: str, *, receipt: bool = False) -> Pat
         # Only its being there is read
         (app / "Contents" / "_MASReceipt").mkdir()
         (app / "Contents" / "_MASReceipt" / "receipt").write_bytes(b"receipt")
+    return app
+
+# I greatly suggest the Slopes app for use, support their devs if you can!
+def install_iphone_app(where: Path, name: str = "Slopes", *, link: bool = True, **metadata) -> Path:
+    """``where/name.app`` as macOS installs an iPhone or iPad app, ``metadata`` changed in its iTunesMetadata.plist"""
+    app = where / f"{name}.app"
+    inner = app / "Wrapper" / f"{name}.app"
+    inner.mkdir(parents=True)
+    shutil.copyfile(FIXTURES / "Slopes-Info.plist", inner / "Info.plist")
+    store = plistlib.loads((FIXTURES / "Slopes-iTunesMetadata.plist").read_bytes())
+    for key, value in metadata.items():
+        if value is None:
+            store.pop(key, None)
+        else:
+            store[key] = value
+    (app / "Wrapper" / "iTunesMetadata.plist").write_bytes(plistlib.dumps(store, fmt=plistlib.FMT_BINARY))
+    if link:
+        (app / "WrappedBundle").symlink_to(Path("Wrapper") / f"{name}.app", target_is_directory=True)
     return app
 
 
@@ -227,6 +246,46 @@ def test_the_number_comes_from_spotlights_index(monkeypatch, result, number):
     app = Path("/Applications/Xcode.app")
     assert MacAppsScanner().app_store_number(app) == number
     assert calls == [["/usr/bin/mdls", "-raw", "-name", "kMDItemAppStoreAdamID", str(app)]]
+
+
+def test_an_iphone_app_from_the_app_store(machine):
+    app = install_iphone_app(machine / "Applications")
+    (item,) = scan(machine)
+    assert (item.source, item.entry, item.name, item.version, item.aliases) == (
+        "appstore", "com.consumedbycode.slopes", "Slopes", "2026.21", ("643351983",)
+    )
+    assert item.where == app.resolve()
+    found = Found()
+    found.add(item.source, item.entry)
+    assert found.entries == {"appstore": ["com.consumedbycode.slopes"]} and not found.skipped
+
+
+def test_an_iphone_app_from_another_countrys_store_is_looked_up_there(machine):
+    install_iphone_app(machine / "Applications", storefrontCountryCode="GB")
+    (item,) = scan(machine)
+    assert (item.entry, item.aliases) == ("gb/com.consumedbycode.slopes", ("gb/643351983",))
+    found = Found()
+    found.add(item.source, item.entry)
+    assert found.entries == {"appstore": ["gb/com.consumedbycode.slopes"]} and not found.skipped
+
+
+def test_an_iphone_app_without_its_link_or_store_details(machine):
+    install_iphone_app(machine / "Applications", link=False, itemId=None, storefrontCountryCode="not a country")
+    (item,) = scan(machine)
+    assert (item.entry, item.version, item.aliases) == ("com.consumedbycode.slopes", "2026.21", ())
+
+
+def test_an_iphone_app_is_read_from_its_metadata_alone(machine):
+    app = install_iphone_app(machine / "Applications")
+    (app / "Wrapper" / "Slopes.app" / "Info.plist").unlink()
+    (item,) = scan(machine)
+    assert (item.entry, item.name, item.version) == ("com.consumedbycode.slopes", "Slopes", "2026.21")
+
+
+def test_a_wrapper_without_store_metadata_is_passed_over(machine):
+    app = install_iphone_app(machine / "Applications")
+    (app / "Wrapper" / "iTunesMetadata.plist").unlink()
+    assert scan(machine) == []
 
 
 def test_only_a_short_version_compares_with_the_app_store(machine):

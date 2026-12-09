@@ -10,7 +10,19 @@
         <TextBlock x:Name="Label" x:Uid="AddLabel" Style="{StaticResource BodyStrongTextBlockStyle}" />
         <TextBox x:Name="Box" x:Uid="AddBox" TextChanged="OnTextChanged" KeyDown="OnBoxKeyDown" />
 
-        <SelectorBar x:Name="Choices" Visibility="Collapsed" SelectionChanged="OnChoiceChanged" />
+        <!-- The default template, but wrapping: it has one row, and cuts off the sources past the panel's width -->
+        <SelectorBar x:Name="Choices" Visibility="Collapsed" SelectionChanged="OnChoiceChanged">
+            <SelectorBar.Template>
+                <ControlTemplate TargetType="SelectorBar">
+                    <ItemsView x:Name="PART_ItemsView" ItemsSource="{TemplateBinding Items}"
+                               TabNavigation="{TemplateBinding TabNavigation}" Padding="{TemplateBinding Padding}">
+                        <ItemsView.Layout>
+                            <local:WrapLayout />
+                        </ItemsView.Layout>
+                    </ItemsView>
+                </ControlTemplate>
+            </SelectorBar.Template>
+        </SelectorBar>
 
         <Grid MinHeight="72">
             <ProgressRing x:Name="Spinner" IsActive="False" Width="24" Height="24" />
@@ -35,19 +47,24 @@
         <TextBox x:Name="InstalledBox" x:Uid="AddInstalled" Visibility="Collapsed" IsSpellCheckEnabled="False"
                  TextChanged="OnInstalledChanged" KeyDown="OnBoxKeyDown" />
 
+        <!-- No connection: Follow puts it in the pending additions -->
+        <TextBlock x:Name="WaitingText" Visibility="Collapsed" TextWrapping="Wrap"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
         <!-- A failed fetch shows under the card; it can still be followed -->
         <TextBlock x:Name="ErrorText" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                    Foreground="{ThemeResource SystemFillColorCautionBrush}" />
 
-        <!-- Already following -->
+        <!-- Follow, or Show in Following when it's already followed -->
         <Grid ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <local:PriorityMenu x:Name="PriorityPicker" HorizontalAlignment="Left" />
-            <Button x:Name="FollowButton" Grid.Column="1" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" Click="OnFollow" />
+            <HyperlinkButton x:Uid="AddImport" Padding="0" VerticalAlignment="Center" Click="OnImport" />
+            <local:PriorityMenu x:Name="PriorityPicker" Grid.Column="1" />
+            <Button x:Name="FollowButton" Grid.Column="2" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" Click="OnFollow" />
         </Grid>
-        <HyperlinkButton x:Uid="AddImport" Padding="0" Click="OnImport" />
     </StackPanel>
 </UserControl>

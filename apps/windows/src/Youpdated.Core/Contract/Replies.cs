@@ -32,7 +32,9 @@ public sealed record CheckReply(
     IReadOnlyList<Problem> NotifyFailures,
     IReadOnlyList<Alert> Alerts,
     int Held,
-    int Unread);
+    int Unread,
+    // Nothing could be connected to, and nothing was recorded
+    bool Unreachable = false);
 
 public sealed record InboxListReply(IReadOnlyList<InboxItem> Items, string? Cursor, int Total, int Unread);
 
@@ -55,7 +57,14 @@ public sealed record PreviewReply(
     PreviewItem? Newest,
     string? FetchError,
     // Its items can have versions
-    bool Versioned = true);
+    bool Versioned = true,
+    // The fetch failed for want of a connection. An engine before it sends none
+    bool Unreachable = false);
+
+/// <summary>What <c>pending.list</c>, <c>pending.add</c>, and <c>pending.remove</c> leave in the queue</summary>
+public sealed record PendingReply(IReadOnlyList<PendingItem> Items);
+
+public sealed record PendingResolveReply(IReadOnlyList<TargetRef> Targets, bool Unreachable, IReadOnlyList<PendingItem> Items);
 
 public sealed record TargetsAddReply(
     string Section,
@@ -119,7 +128,11 @@ public sealed record FiltersPreview(
 
 public sealed record ProblemsListReply(IReadOnlyList<Problem> Problems, DateTimeOffset? CheckedAt);
 
-public sealed record DigestReply(IReadOnlyList<InboxItem> Items, IReadOnlyList<Alert> Alerts, IReadOnlyList<Problem> NotifyFailures);
+public sealed record DigestReply(
+    IReadOnlyList<InboxItem> Items,
+    IReadOnlyList<Alert> Alerts,
+    IReadOnlyList<Problem> NotifyFailures,
+    bool Unreachable = false);
 
 public sealed record SnapshotReply(string Path, bool Redacted, int Items);
 

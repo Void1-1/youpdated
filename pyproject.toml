@@ -48,7 +48,7 @@ classifiers = [
 ]
 dependencies = [
     "httpx[socks]>=0.27",
-    "feedparser>=6.0",
+    "feedparser>=6.0.10,<7",
     "packaging>=22",
     "rich>=13.0",
     "PyYAML>=6.0",
@@ -64,9 +64,10 @@ publish = ["build>=1.2", "twine>=5.0"]
 
 [project.urls]
 Homepage = "https://github.com/Void1-1/youpdated"
+Documentation = "https://void1-1.github.io/youpdated/"
 Repository = "https://github.com/Void1-1/youpdated"
 Issues = "https://github.com/Void1-1/youpdated/issues"
-Changelog = "https://github.com/Void1-1/youpdated/blob/main/CHANGELOG.md"
+Changelog = "https://void1-1.github.io/youpdated/changelog/"
 
 [project.scripts]
 youpdated = "youpdated.__main__:main"
@@ -76,6 +77,9 @@ include = ["youpdated*"]
 
 [tool.setuptools.package-data]
 youpdated = ["py.typed"]
+
+[tool.pyright]
+exclude = ["**/build", "**/node_modules", "**/__pycache__", "**/.*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

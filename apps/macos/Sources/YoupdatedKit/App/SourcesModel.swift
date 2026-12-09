@@ -9,6 +9,7 @@ public enum AddFlow: Hashable, Sendable {
     case choosing(String, choices: [String])
     case ready(String, PreviewReply)
     case adding(String, PreviewReply)
+    case unplaced(String)
     case added([TargetRef])
     case failed(String, message: String)
 
@@ -16,7 +17,7 @@ public enum AddFlow: Hashable, Sendable {
         switch self {
         case .idle, .added: nil
         case .previewing(let value), .choosing(let value, _), .ready(let value, _),
-             .adding(let value, _), .failed(let value, _): value
+             .adding(let value, _), .unplaced(let value), .failed(let value, _): value
         }
     }
 
@@ -57,6 +58,13 @@ public final class SourcesModel {
     public private(set) var loaded = false
     public private(set) var add: AddFlow = .idle
     public private(set) var importing: ImportFlow = .idle
+    /// Additions made without a connection, oldest first
+    public private(set) var pending: [PendingItem] = []
+    public private(set) var resolving: String?
+    /// When each was last looked up
+    @ObservationIgnored private var tried: [String: Int] = [:]
+    @ObservationIgnored private var tries = 0
+    @ObservationIgnored var lookupFailed = false
 
     weak var app: AppModel?
 
@@ -88,11 +96,17 @@ public final class SourcesModel {
         guard !value.isEmpty, let engine = app?.engine else { return }
         add = .previewing(value)
         do {
-            let reply = try await engine.preview(value: value, source: source)
+            let retry = !canAddPending || (app?.connection == .online && !lookupFailed)
+            let reply = try await engine.preview(value: value, source: source, retry: retry)
+            lookupFailed = reply.unreachable == true
             guard add == .previewing(value) else { return }
             add = .ready(value, reply)
         } catch let error as EngineError where error.code == .ambiguous {
             add = .choosing(value, choices: error.choices ?? [])
+        } catch let error as EngineError where error.code == .unreachable && canAddPending {
+            lookupFailed = true
+            guard add == .previewing(value) else { return }
+            add = .unplaced(value)
         } catch {
             add = .failed(value, message: Self.message(for: error))
         }
@@ -106,6 +120,12 @@ public final class SourcesModel {
 
     /// `installed` is the version you have, written with the entry; nil or blank for none
     public func confirmAdd(priority: Priority = .normal, installed: String? = nil) async {
+        if case .unplaced(let value) = add {
+            return await addLater(value, as: value, source: nil, priority: priority, installed: installed)
+        }
+        if case .ready(let value, let preview) = add, preview.unreachable == true, canAddPending {
+            return await addLater(value, as: preview.entry, source: preview.source, priority: priority, installed: installed)
+        }
         guard case .ready(let value, let preview) = add, let engine = app?.engine else { return }
         add = .adding(value, preview)
         let installed = installed?.trimmingCharacters(in: .whitespaces)
@@ -124,6 +144,84 @@ public final class SourcesModel {
         } catch {
             add = .failed(value, message: Self.message(for: error))
         }
+    }
+
+    /// The engine keeps additions made without a connection
+    public var canAddPending: Bool { app?.hello?.ops.contains("pending.add") == true }
+
+    private func addLater(
+        _ typed: String, as value: String, source: String?, priority: Priority, installed: String?
+    ) async {
+        guard let engine = app?.engine else { return }
+        let installed = installed?.trimmingCharacters(in: .whitespaces)
+        do {
+            pending = try await engine.addPending(
+                value: value, source: source, priority: priority, installed: installed?.isEmpty == false ? installed : nil
+            ).items
+            add = .added([])
+            app?.pendingAdded()
+        } catch {
+            add = .failed(typed, message: Self.message(for: error))
+        }
+    }
+
+    public func reloadPending() async {
+        guard canAddPending, let engine = app?.engine else { return }
+        if let reply = try? await engine.pending() { pending = reply.items }
+    }
+
+    public func cancelPending(_ item: PendingItem?) async {
+        guard let engine = app?.engine else { return }
+        do {
+            pending = try await engine.removePending(ids: item.map { [$0.id] }).items
+        } catch {
+            app?.report(error, doing: String(localized: "Couldn't cancel the addition."))
+        }
+    }
+
+    /// Additions that only need a connection; one with an error needs you
+    var hasWaiting: Bool { pending.contains { $0.error == nil } }
+
+    struct Resolved {
+        var added: [TargetKey] = []
+        /// Something answered
+        var connected = false
+        /// Some are still waiting
+        var waiting = false
+    }
+
+    func resolvePending(only: PendingItem? = nil) async -> Resolved {
+        var result = Resolved()
+        guard resolving == nil, let engine = app?.engine else { return result }
+        defer { resolving = nil }
+        var queue = only.map { [$0.id] }
+            ?? pending.filter { $0.error == nil }.map(\.id).sorted { tried[$0, default: 0] < tried[$1, default: 0] }
+        var missed = 0
+        while !queue.isEmpty, result.connected || missed < 2 {
+            let id = queue.removeFirst()
+            guard pending.contains(where: { $0.id == id }) else { continue }
+            resolving = id
+            tries += 1
+            tried[id] = tries
+            do {
+                let reply = try await engine.resolvePending(id)
+                pending = reply.items
+                if reply.unreachable {
+                    missed += 1
+                } else {
+                    result.connected = true
+                    result.added += reply.targets.map(\.targetKey)
+                }
+            } catch let error as EngineError where error.code == .notFound {
+                await reloadPending()
+            } catch {
+                app?.report(error, doing: String(localized: "Couldn't add what was pending."))
+                break
+            }
+        }
+        result.waiting = hasWaiting
+        if result.connected { await reload() }
+        return result
     }
 
     public func resetAdd() {

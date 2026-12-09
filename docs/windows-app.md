@@ -4,9 +4,16 @@ Youpdated for Windows lives in your notification area (system tray), and tells y
 
 It needs Windows 10 22H2 or Windows 11. It's built for x64 PCs, and Arm PCs run it through Windows' x64 emulation. Python isn't required.
 
+<!-- site-only
+[:fontawesome-brands-windows: Download Latest (v{windows-version})](https://github.com/Void1-1/youpdated/releases/download/app-windows-v{windows-version}/Youpdated-{windows-version}-Windows-x64.zip){ .md-button .md-button--primary }
+-->
+
 ## Install
 
 1. Download `Youpdated-<version>-Windows-x64.zip` from the newest Windows release on the [releases page](https://github.com/Void1-1/youpdated/releases). The newest release listed may be for the command-line tool, so look for a tag starting with `app-windows-v`.
+   <!-- site-only
+   Or use the download button above.
+   -->
 2. Right-click the zip, choose **Extract All**, and move the `Youpdated` folder somewhere it can stay, such as `%LOCALAPPDATA%\Programs`. Starting when you sign in and `youpdated://` links point at this copy, so don't run it from inside the zip or from Downloads.
 3. Open `Youpdated.exe` in that folder. Windows might say it protected your PC, because the app isn't signed. Click **More info**, then **Run anyway**.
 
@@ -30,6 +37,14 @@ Closing the window keeps Youpdated running. Look for the bell in the notificatio
 - Open a `youpdated://add?url=<link>` link from your browser.
 - Encrypt your setup, and try **Remember passphrase on this computer**.
 
+## Without a connection
+
+When Windows has no network, checks wait, and run once you're back online if one is due. If there's a network but nothing you follow can be reached, the check doesn't count, and the app tries again after 2 minutes, then less often each time after. Both show beside the last check in Updates and on the notification area icon, not as problems. The app only uses what Windows reports and its own checks to determine its connection.
+
+Anything you follow while offline (**Follow later** in +) goes under **Pending** at the top of Following, and is added when it can be looked up. Cancel one, or all of them, there. Any that can't be found stay with their errors, to retry or cancel. Files are imported immediately, and checked later.
+
+A daily digest that can't reach any of its webhooks also waits, with its notification and command, and goes out once there's a connection. If other things can be reached but its webhooks still can't, it goes out anyway, and the webhooks are listed as problems. A digest with no webhooks goes out on time.
+
 ## Not in this version
 
 - **Updates aren't automatic.** The app tells you when there's a new version and can download its zip to your Downloads folder. Quit Youpdated, then replace the files in your `Youpdated` folder with the new ones. Your updates and settings are kept.
@@ -50,7 +65,7 @@ The app has no accounts or analytics, and sends requests only to the sites your 
 
 ## Reporting a problem
 
-[Open a bug report](https://github.com/Void1-1/youpdated/issues/new?template=bug_report.yml) and choose **Windows app** under Where it happened. It helps to include:
+[Open a bug report](https://github.com/Void1-1/youpdated/issues/new?template=bug_windows.yml). It helps to include:
 
 - The **Version** and **Engine** lines from About, at the bottom of Settings.
 - What you did, and what happened instead.

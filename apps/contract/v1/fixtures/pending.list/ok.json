@@ -1,0 +1,13 @@
+{
+  "description": "Nothing pending",
+  "request": {
+    "id": 70,
+    "op": "pending.list"
+  },
+  "events": [],
+  "reply": {
+    "id": 70,
+    "ok": true,
+    "items": []
+  }
+}

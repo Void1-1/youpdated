@@ -116,6 +116,9 @@ public sealed record Problem(
 
     /// <summary>App-side: the engine crashed or couldn't start</summary>
     public const string EngineKind = "engine";
+
+    /// <summary>App-side: a check couldn't connect to the proxy, so nothing was sent</summary>
+    public const string ProxyKind = "proxy";
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AlertPriority>))]
@@ -199,6 +202,19 @@ public sealed record Encrypted(bool Config, bool History)
     public bool Any => Config || History;
 }
 
+/// <summary>An addition made without a connection</summary>
+/// <param name="Source">Null when only looking it up can tell</param>
+/// <param name="Error">Why it wasn't added when it was looked up</param>
+public sealed record PendingItem(
+    string Id,
+    string Value,
+    string? Source,
+    string Display,
+    Priority Priority,
+    string? Installed,
+    DateTimeOffset AddedAt,
+    string? Error);
+
 public sealed record Counts(int Targets, int Unread, int Problems);
 
 public sealed record SourceEntries(string Source, IReadOnlyList<string> Entries);
@@ -231,6 +247,7 @@ public static class ErrorCodes
     public const string BadEntry = "bad_entry";
     public const string NotFound = "not_found";
     public const string IoError = "io_error";
+    public const string Unreachable = "unreachable";
     public const string ProxyUnreachable = "proxy_unreachable";
     public const string UserAgentUnconfirmed = "user_agent_unconfirmed";
     public const string NotifyFailed = "notify_failed";

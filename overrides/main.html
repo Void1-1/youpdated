@@ -1,0 +1,28 @@
+{#-
+  The banner at the top of every page comes from announcement.html, and the search
+  filters' categories (assets/tags.js) come from zensical.toml
+-#}
+{% extends "base.html" %}
+{% block site_meta %}
+  {%- set meta %}{{ super() }}{% endset -%}
+  {%- set updated_feed %}<link rel="alternate" type="application/rss+xml" title="RSS feed of updated content" href="{{ 'feed_rss_updated.xml' | url }}">{% endset -%}
+  {{ meta | replace(updated_feed, "") | safe }}
+{% endblock %}
+{% block htmltitle %}
+  {%- if page.meta and page.meta.title == config.site_name -%}
+    <title>{{ config.site_name }}</title>
+  {%- else -%}
+    {{ super() }}
+  {%- endif -%}
+{% endblock %}
+{% block announce %}
+  {%- set text %}{% filter trim %}{% include "announcement.html" %}{% endfilter %}{% endset -%}
+  {%- if text -%}
+    <span class="yp-banner__icon">{% include ".icons/lucide/megaphone.svg" %}</span>
+    <p class="yp-banner__text">{{ text }}</p>
+  {%- endif -%}
+{% endblock %}
+{% block scripts %}
+  <script id="yp-tag-categories" type="application/json">{{ config.extra.tag_categories | tojson }}</script>
+  {{ super() }}
+{% endblock %}

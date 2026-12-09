@@ -54,8 +54,9 @@ def go_env_file() -> dict[str, str]:
 def gobin() -> Path:
     file = go_env_file()
     setting = lambda key: os.environ.get(key) or file.get(key)  # noqa: E731
-    if setting("GOBIN"):
-        return Path(setting("GOBIN")).expanduser()
+    where = setting("GOBIN")
+    if where:
+        return Path(where).expanduser()
     paths = [path for path in (setting("GOPATH") or "").split(os.pathsep) if path]
     return Path(paths[0]).expanduser() / "bin" if paths else Path.home() / "go" / "bin"
 
@@ -85,8 +86,8 @@ def build_info(data: bytes | mmap.mmap) -> tuple[str, str] | None:
                 length, start = _uvarint(data, start + length)
                 modinfo = bytes(data[start:start + length]).decode("utf-8", "replace")
             except ValueError:
-                modinfo = None
-            if modinfo is not None:
+                pass
+            else:
                 if len(modinfo) >= 2 * SENTINEL + 1 and modinfo[-SENTINEL - 1] == "\n":
                     modinfo = modinfo[SENTINEL:-SENTINEL]
                 return version, modinfo

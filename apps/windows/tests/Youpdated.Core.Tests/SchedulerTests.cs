@@ -190,6 +190,24 @@ public class SchedulerTests
     }
 
     [Fact]
+    public void AMissedDigestGoesOutAfterARestart()
+    {
+        using (var scheduler = Scheduler())
+        {
+            scheduler.Configure(TimeSpan.FromHours(24), new TimeOnly(18, 0));
+            scheduler.Start();
+        }
+        _time.Advance(TimeSpan.FromHours(12));
+        Assert.Empty(_digests);
+
+        using var again = Scheduler();
+        again.Configure(TimeSpan.FromHours(24), new TimeOnly(18, 0));
+        again.Start();
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Single(_digests);
+    }
+
+    [Fact]
     public void AMissedDigestGoesOutOnWake()
     {
         using var scheduler = Scheduler();

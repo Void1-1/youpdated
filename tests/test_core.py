@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import signal
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -12,7 +13,7 @@ import pytest
 import respx
 
 from youpdated.config import ConfigError, PrivacyConfig, find_config, parse_config
-from youpdated.http import Client, FetchError, retry_after_seconds
+from youpdated.http import Client, FetchError, Stopped, retry_after_seconds
 from youpdated.models import Update
 from youpdated.render import json_out, rss_out
 from youpdated.runner import parse_since, run
@@ -304,6 +305,99 @@ def test_a_shared_request_without_a_body_leaves_the_others_to_ask(state):
     assert sorted(b is None for b in bodies) == [False, True]
 
 
+def _in_background(call):
+    """Run ``call()`` on a thread: (thread, outcomes), with what it returned or raised"""
+    import threading
+
+    outcomes: list[Any] = []
+
+    def go():
+        try:
+            outcomes.append(call())
+        except Exception as exc:
+            outcomes.append(exc)
+
+    thread = threading.Thread(target=go, daemon=True)
+    thread.start()
+    return thread, outcomes
+
+
+def test_a_stopped_client_sends_nothing_that_was_waiting_its_turn(state):
+    sent = []
+
+    def answer(request):
+        sent.append(request.url)
+        return httpx.Response(200, content=b"{}")
+
+    privacy = PrivacyConfig(jitter=(30.0, 30.0), concurrency=1)
+    with Client(privacy, state, transport=httpx.MockTransport(answer)) as client:
+        client.get("https://e.com/1")
+        thread, outcomes = _in_background(lambda: client.get("https://e.com/2"))
+        time.sleep(0.2)
+        client.stop()
+        thread.join(timeout=2)
+
+        assert not thread.is_alive()
+        assert len(outcomes) == 1 and isinstance(outcomes[0], Stopped)
+        with pytest.raises(Stopped):
+            client.get("https://other.example/")
+    assert [str(u) for u in sent] == ["https://e.com/1"]
+
+
+def test_a_stopped_client_sends_nothing_that_was_waiting_for_a_free_slot(state):
+    """`concurrency: 1` with the one slot held by a slow answer from another host"""
+    import threading
+
+    sent = []
+    release = threading.Event()
+
+    def answer(request):
+        sent.append(request.url)
+        if request.url.host == "slow.example":
+            release.wait(timeout=5)
+        return httpx.Response(200, content=b"{}")
+
+    privacy = PrivacyConfig(jitter=(0.0, 0.0), concurrency=1)
+    with Client(privacy, state, transport=httpx.MockTransport(answer)) as client:
+        slow, _ = _in_background(lambda: client.get("https://slow.example/"))
+        time.sleep(0.1)
+        waiting, outcomes = _in_background(lambda: client.get("https://e.com/"))
+        time.sleep(0.2)
+        client.stop()
+        waiting.join(timeout=2)
+        release.set()
+        slow.join(timeout=2)
+
+        assert not waiting.is_alive()
+        assert len(outcomes) == 1 and isinstance(outcomes[0], Stopped)
+    assert [u.host for u in sent] == ["slow.example"]
+
+
+@pytest.mark.skipif(not hasattr(signal, "pthread_kill"), reason="needs a POSIX signal to the main thread")
+def test_ctrl_c_ends_a_check_at_once_and_sends_no_more(state):
+    import threading
+
+    sent = []
+    main = threading.get_ident()
+
+    def answer(request):
+        sent.append(request.url)
+        if len(sent) == 1:
+            signal.pthread_kill(main, signal.SIGINT)
+        return httpx.Response(404)
+
+    privacy = PrivacyConfig(jitter=(30.0, 30.0), concurrency=1)
+    config = parse_config({"sources": {"npm": ["a", "b", "c", "d"]}})
+    with Client(privacy, state, transport=httpx.MockTransport(answer)) as client:
+        started = time.monotonic()
+        with pytest.raises(KeyboardInterrupt):
+            run(config, state, client)
+        assert time.monotonic() - started < 5
+        assert client.stopped
+        time.sleep(0.3)
+    assert len(sent) == 1
+
+
 @respx.mock
 def test_a_304_across_runs_still_means_nothing_new(state, client):
     """Outside a run, and on a fresh run, 304 keeps its normal meaning."""
@@ -467,7 +561,7 @@ def test_retry_after_parses_seconds_and_dates(value, expected):
 
 def _record_sleeps(monkeypatch) -> list[float]:
     sleeps: list[float] = []
-    monkeypatch.setattr(time, "sleep", sleeps.append)
+    monkeypatch.setattr(Client, "_sleep", lambda self, seconds: sleeps.append(seconds))
     return sleeps
 
 
