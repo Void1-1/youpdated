@@ -75,7 +75,7 @@
             </InfoBar>
             <InfoBar x:Name="CliBar" x:Uid="CliNoticeBar" Severity="Warning" IsOpen="False" Closed="OnCliBarClosed">
                 <InfoBar.ActionButton>
-                    <HyperlinkButton x:Uid="CliNoticeLink" NavigateUri="https://github.com/Void1-1/youpdated/blob/main/docs/usage.md" />
+                    <HyperlinkButton x:Uid="CliNoticeLink" NavigateUri="https://void1-1.github.io/youpdated/usage/" />
                 </InfoBar.ActionButton>
             </InfoBar>
             <InfoBar x:Name="SelfWatchBar" x:Uid="SelfWatchBar" Severity="Informational" IsOpen="False" Closed="OnSelfWatchClosed">

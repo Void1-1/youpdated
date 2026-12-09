@@ -12,7 +12,7 @@ body:
         or the [website](https://github.com/Void1-1/youpdated/issues/new?template=bug_website.yml).
 
         Thanks for the report. Before filing, it's worth checking
-        [Troubleshooting](https://github.com/Void1-1/youpdated/blob/main/docs/troubleshooting.md).
+        [Troubleshooting](https://void1-1.github.io/youpdated/troubleshooting/).
 
         **Please don't paste API keys or tokens.** If you set `GITHUB_TOKEN` or
         `YOUTUBE_API_KEY`, say *that* you set it rather than what it is.

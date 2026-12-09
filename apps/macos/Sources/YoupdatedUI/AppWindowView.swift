@@ -77,7 +77,7 @@ public struct AppWindowView: View {
             }
             if model.needsUserAgentConfirmation {
                 SlimBar(symbol: "hand.raised", text: String(localized: "Checks paused: confirm Youpdated may name itself in requests.")) {
-                    Link(String(localized: "Learn More"), destination: URL(string: "https://github.com/Void1-1/youpdated/blob/main/docs/privacy.md#user-agent")!)
+                    Link(String(localized: "Learn More"), destination: URL(string: "https://void1-1.github.io/youpdated/privacy/#user-agent")!)
                     Button(String(localized: "Confirm…")) { confirmsUserAgent = true }
                 }
                 .userAgentConfirmation(isPresented: $confirmsUserAgent) {
@@ -86,7 +86,7 @@ public struct AppWindowView: View {
             }
             if model.showsCLINotice {
                 SlimBar(symbol: "terminal", text: String(localized: "Checks are also running from the command line. Updates they find won't appear here.")) {
-                    Link(String(localized: "Learn More"), destination: URL(string: "https://github.com/Void1-1/youpdated/blob/main/docs/usage.md")!)
+                    Link(String(localized: "Learn More"), destination: URL(string: "https://void1-1.github.io/youpdated/usage/")!)
                     Button(String(localized: "OK")) { Task { await model.dismissCLINotice() } }
                 }
             }

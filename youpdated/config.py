@@ -879,7 +879,7 @@ def names_itself_privately(config: Config, encrypted: bool) -> bool:
 # What `youpdated init` writes. Everything else is in docs/configuration.md.
 INIT_CONFIG = """\
 # youpdated config. Add to it with `youpdated add`, or edit it with `youpdated edit`.
-# Every option: https://github.com/Void1-1/youpdated/blob/main/docs/configuration.md
+# Every option: https://void1-1.github.io/youpdated/configuration/
 
 settings:
   privacy:

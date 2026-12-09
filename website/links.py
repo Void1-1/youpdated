@@ -13,6 +13,7 @@ from markdown.treeprocessors import Treeprocessor
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 REPO = "https://github.com/Void1-1/youpdated"
+SITE = "https://void1-1.github.io/youpdated/"
 
 PAGES = {
     "README.md": "index.md",
@@ -25,6 +26,9 @@ PAGES = {
 
 def rewrite(href: str) -> str:
     """The site's link for ``href``, or ``href`` unchanged if it already works."""
+    if href.startswith(SITE):
+        return _from_site(href) or href
+
     # The README links docs by absolute GitHub URL, because PyPI displays it too
     for prefix in (f"{REPO}/blob/main/", f"{REPO}/tree/main/"):
         if href.startswith(prefix):
@@ -41,6 +45,18 @@ def rewrite(href: str) -> str:
         return href
     repo_path = posixpath.normpath(f"docs/{path}" if path.startswith("../") else path)
     return _to_site(repo_path, fragment) or href
+
+
+def _from_site(href: str) -> str | None:
+    """A docs page for a link to this site, as a path in docs/"""
+    path, _, fragment = href[len(SITE):].partition("#")
+    if "?" in path or not (path == "" or path.endswith("/")):
+        return None
+    page = path.rstrip("/")
+    for name in (f"{page}.md", f"{page}/index.md") if page else ("index.md",):
+        if (DOCS / name).is_file():
+            return f"{name}#{fragment}" if fragment else name
+    return None
 
 
 def _to_site(repo_path: str, fragment: str) -> str | None:
