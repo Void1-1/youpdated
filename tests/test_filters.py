@@ -7,11 +7,11 @@ import yaml
 
 from youpdated.config import ConfigError, parse_config
 from youpdated.edit import set_entry_rules, watching
-from youpdated.registry import get_source
 from youpdated.runner import build_targets
 from youpdated.sources.base import scalar_key
 from youpdated.versions import VersionRules, suggest_patterns
 
+from .conftest import get_source
 from .fake_source import write_items
 from .test_api import Engine, make_config
 

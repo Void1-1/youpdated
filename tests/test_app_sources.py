@@ -172,6 +172,7 @@ def test_appstore_reports_the_current_version(client):
     assert route.called
     assert update.uid == "version:588.1"
     assert update.title == "Facebook 588.1"
+    assert update.published is not None
     assert update.published.isoformat() == "2026-11-20T07:29:44+00:00"
     assert update.tags == ("release", "latest")
     assert target.label == "Facebook"
@@ -203,6 +204,7 @@ def test_flathub_reports_releases(client):
     assert updates[0].uid == "version:50.0"
     assert updates[0].title == "Builder 50.0"
     assert updates[0].tags == ("release", "latest")
+    assert updates[0].published is not None
     assert updates[0].published.isoformat() == "2026-03-17T00:00:00+00:00"
     assert target.label == "Builder"
 

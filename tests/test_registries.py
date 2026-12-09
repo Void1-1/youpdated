@@ -207,7 +207,7 @@ def test_go_untagged_module_reports_its_pseudo_version(client):
     )
     _, (update,) = _fetch(client, "go", "github.com/spf13/cobra")
     assert update.tags == ("prerelease",)
-    assert update.version.startswith("v0.0.0-2025")
+    assert update.version is not None and update.version.startswith("v0.0.0-2025")
 
 
 @respx.mock
@@ -354,7 +354,7 @@ def test_nuget_fetches_linked_pages_newest_first(client):
     _, updates = _fetch(client, "nuget", "Microsoft.Extensions.Logging")
     assert newest.called and older.called
     assert not oldest.called
-    assert updates and all(u.version.startswith(("9.", "10.", "11.")) for u in updates)
+    assert updates and all(u.version and u.version.startswith(("9.", "10.", "11.")) for u in updates)
 
 
 @respx.mock
@@ -421,7 +421,7 @@ def test_maven_skips_snapshots_and_tags_prereleases(client):
     _, updates = _fetch(client, "maven", "com.google.guava:guava")
     assert updates[0].version == "34.0.0-rc1"
     assert "prerelease" in updates[0].tags
-    assert not any("SNAPSHOT" in u.version for u in updates)
+    assert not any("SNAPSHOT" in (u.version or "") for u in updates)
 
 
 @respx.mock

@@ -120,10 +120,10 @@ def steam_roots() -> list[Path]:
 
 def _registry_roots() -> list[Path]:
     """Steam's install directory as it recorded it, for installs off the default drive"""
-    try:
-        import winreg
-    except ImportError:
+    if sys.platform != "win32":
         return []
+    import winreg
+
     found = []
     for hive, key, value in (
         (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
@@ -227,8 +227,8 @@ class SteamScanner:
                     continue
                 for manifest in sorted(steamapps.glob("appmanifest_*.acf")):
                     found = self.read(manifest, steamapps)
-                    if found is not None and found.entry not in seen:
-                        seen.add(found.entry)
+                    if found is not None and str(found.entry) not in seen:
+                        seen.add(str(found.entry))
                         yield found
 
     def read(self, manifest: Path, steamapps: Path) -> Installed | None:

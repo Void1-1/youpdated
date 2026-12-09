@@ -142,7 +142,7 @@ class GOGSource:
                 "title": str(doc.get("title") or ""),
                 "page": str((doc.get("links") or {}).get("product_card") or ""),
             }
-            cached = json.dumps(found, sort_keys=True)
+            cached = json.dumps(found, sort_keys=True, separators=(",", ":"))
             if found["title"] and client.state:
                 client.state.cache_set(TITLE_CACHE, target.key, cached)
         found = json.loads(cached)

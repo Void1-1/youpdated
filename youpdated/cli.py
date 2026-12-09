@@ -1100,6 +1100,33 @@ def _configured_editor(value: str) -> tuple[list[str], bool]:
     return command, False
 
 
+# VS Code and similar editors, by command or macOS app
+_VSCODE = frozenset({
+    "code", "code-insiders", "code-oss", "codium", "codium-insiders", "cursor", "positron", "windsurf",
+    "visual studio code", "visual studio code - insiders", "vscodium", "vscodium - insiders",
+})
+_NO_LOCAL_HISTORY = {"workbench.localHistory.enabled": False}
+
+
+def _is_vscode(command: list[str]) -> bool:
+    program = command[0]
+    if program == "open" and "-a" in command[:-1]:
+        program = command[command.index("-a") + 1]
+    name = Path(program).name.lower()
+    return name.removesuffix(".app").removesuffix(".exe").removesuffix(".cmd") in _VSCODE
+
+
+def _without_local_history(command: list[str], folder: Path) -> list[str]:
+    """``command`` opening ``folder``, with settings that turn local history off in it"""
+    (folder / ".vscode").mkdir(mode=0o700)
+    crypto.write_private(folder / ".vscode" / "settings.json", json.dumps(_NO_LOCAL_HISTORY).encode("utf-8"))
+    if command[0] != "open":
+        # A folder opened in a window the user has open would replace what's in it
+        command = [arg for arg in command if arg not in ("-r", "--reuse-window", "-n", "--new-window")]
+        command.append("--new-window")
+    return [*command, str(folder)]
+
+
 def _read(path: Path) -> bytes | None:
     try:
         return path.read_bytes()
@@ -1231,8 +1258,13 @@ def cmd_editor(args: argparse.Namespace, console: Console) -> int:
     with tempfile.TemporaryDirectory(
         prefix="youpdated-", dir=scratch, ignore_cleanup_errors=True
     ) as folder:
-        # config's name, so its highlighted as YAML
-        draft = Path(folder) / path.name
+        draft = Path(folder).resolve() / path.name
+        if locked and _is_vscode(command):
+            command = _without_local_history(command, draft.parent)
+            console.print(
+                f"[dim]{name if not opens else 'The editor'} keeps a history of saved files, which is turned off in this "
+                "instance. It may ask if you trust the folder: either answer will work.[/]"
+            )
         # saving keeps the move, even if nothing else changed
         opened, moved = move_to_settings(original)
         if moved:

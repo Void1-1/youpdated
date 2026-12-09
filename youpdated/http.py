@@ -11,6 +11,7 @@ import re
 import socket
 import threading
 import time
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -179,8 +180,19 @@ CONNECT_TIMEOUT = 8.0
 # once it has timed out, it's tried only this many more times
 CONNECT_TIMEOUT_RETRIES = 1
 
-# Gaps between hits on one host in fast mode, instead of `privacy.jitter`
-FAST_JITTER: tuple[float, float] = (0.1, 0.5)
+# Gaps between the starts of requests to one host in fast mode, instead of `privacy.jitter`
+FAST_JITTER: tuple[float, float] = (0.0, 0.04)
+FAST_WINDOW_START = 4
+FAST_WINDOW_MAX = 8
+FAST_GROW_AFTER = 4
+FAST_SHARED_WINDOW_MAX = 2
+FAST_RATE_FLOOR = 0.5
+FAST_RATE_STEP = 0.1
+FAST_RATE_SPAN = 4.0
+FAST_BACKOFF_EVERY = 1.0
+# Fast mode's cap on requests in flight across hosts, unless `privacy.concurrency` is higher, or set below its default
+FAST_CONCURRENCY = 64
+FAST_BURST = 0.1
 
 # (Some) platforms that give each user a subdomain, paced as one host
 SHARED_HOST_SUFFIXES: frozenset[str] = frozenset({
@@ -238,17 +250,72 @@ def pace_key(netloc: str, *, by_site: bool = True) -> str:
     return host
 
 
+def max_in_flight(privacy: PrivacyConfig) -> int:
+    """Most requests in flight at once: `privacy.concurrency`, or at least FAST_CONCURRENCY in fast mode
+
+    Under the default (4) was lowered on purpose, so fast mode follows it.
+    """
+    concurrency = max(1, privacy.concurrency)
+    if not privacy.fast_mode or concurrency < PrivacyConfig.concurrency:
+        return concurrency
+    return max(concurrency, FAST_CONCURRENCY)
+
+
+def request_gap(privacy: PrivacyConfig) -> tuple[float, float]:
+    """Shortest and longest random gap between requests: `privacy.jitter`, or FAST_JITTER in fast mode"""
+    return FAST_JITTER if privacy.fast_mode else privacy.jitter
+
+
 class _Host:
     """Pacing state of a host, see :meth:`Client._turn`"""
 
-    __slots__ = ("cond", "next_at", "busy", "holds")
+    __slots__ = (
+        "cond", "next_at", "busy", "holds", "active", "window", "window_max", "clean", "rate", "starts", "backed_at",
+    )
 
-    def __init__(self) -> None:
+    def __init__(self, window_max: int = FAST_WINDOW_MAX) -> None:
         self.cond = threading.Condition(threading.Lock())
         self.next_at = 0.0
         # a thread has the next turn and is waiting out the gap
         self.busy = False
         self.holds: dict[str, float] = {}
+        # Fast mode only:
+        # requests in flight, how many can be in flight, clean answers since last window change, cap on requests/sec after a backoff, latest requests start, host last back off
+        self.active = 0
+        self.window_max = window_max
+        self.window = min(FAST_WINDOW_START, window_max)
+        self.clean = 0
+        self.rate: float | None = None
+        self.starts: deque[float] = deque(maxlen=FAST_WINDOW_MAX * 16)
+        self.backed_at = -FAST_BACKOFF_EVERY
+
+    def answered(self) -> None:
+        """Clean answers: raise the rate cap a step, and open the window every few"""
+        with self.cond:
+            if self.rate is not None:
+                self.rate += FAST_RATE_STEP
+                if self.rate * FAST_JITTER[1] >= 1:
+                    self.rate = None
+            self.clean += 1
+            if self.clean >= FAST_GROW_AFTER:
+                self.clean = 0
+                if self.window < self.window_max:
+                    self.window += 1
+                    self.cond.notify_all()
+
+    def back_off(self) -> None:
+        """Push back by the host: halve the window, and the requests/second it gets"""
+        now = time.monotonic()
+        with self.cond:
+            if now - self.backed_at < FAST_BACKOFF_EVERY:
+                return
+            self.backed_at = now
+            self.clean = 0
+            self.window = max(1, self.window // 2)
+            recent = [started for started in self.starts if now - started < FAST_RATE_SPAN]
+            # Requests a second, over the time they were sent in (at least a second)
+            sent = max(1.0, len(recent) / max(1.0, now - recent[0])) if recent else 1.0
+            self.rate = max(FAST_RATE_FLOOR, min(self.rate or sent, sent) / 2)
 
 
 @dataclass
@@ -312,8 +379,8 @@ class Client:
         # With `user_agent: rotate`, the one each site is sent: a browser keeps its own
         self._agents: dict[str, str] = {}
         self._registry_lock = threading.Lock()
-        # `privacy.concurrency` caps requests in flight
-        self._in_flight = threading.BoundedSemaphore(max(1, self.privacy.concurrency))
+        # See max_in_flight
+        self._in_flight = threading.BoundedSemaphore(self.max_in_flight())
 
         # One upstream document can back several targets: every Brave channel lives
         # in one releases feed, every Firefox channel in one JSON. Bodies fetched
@@ -340,6 +407,11 @@ class Client:
             timeout=self._timeout(),
             # Followed by hand in _send, so headers can be dropped on the way off-host
             follow_redirects=False,
+            limits=httpx.Limits(
+                max_connections=max(100, self.max_in_flight()),
+                # 20 is httpx's default
+                max_keepalive_connections=max(20, self.max_in_flight()) if self.privacy.fast_mode else 20,
+            ),
             transport=transport,
             headers={"Accept-Language": "en-US,en;q=0.9"},
             cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
@@ -381,13 +453,17 @@ class Client:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
+    def max_in_flight(self) -> int:
+        """See :func:`max_in_flight`"""
+        return max_in_flight(self.privacy)
+
     def describe(self) -> str:
         proxy = self.privacy.proxy or "none (direct)"
         ua = "rotating" if self.privacy.user_agent == "rotate" else self.privacy.user_agent
         return (
             f"proxy={proxy} user_agent={ua} "
             f"jitter={self._jitter()[0]}-{self._jitter()[1]}s "
-            f"concurrency={self.privacy.concurrency} timeout={self.privacy.timeout}s"
+            f"concurrency={self.max_in_flight()} timeout={self.privacy.timeout}s"
         ) + (" fast_mode=on" if self.privacy.fast_mode else "")
 
     def check_proxy(self) -> None:
@@ -480,15 +556,19 @@ class Client:
         with self._registry_lock:
             state = self._hosts.get(host)
             if state is None:
-                state = self._hosts[host] = _Host()
+                shared = self.privacy.fast_mode and host in SHARED_HOST_SUFFIXES
+                state = self._hosts[host] = _Host(FAST_SHARED_WINDOW_MAX if shared else FAST_WINDOW_MAX)
             return state
 
     def _jitter(self) -> tuple[float, float]:
-        return FAST_JITTER if self.privacy.fast_mode else self.privacy.jitter
+        return request_gap(self.privacy)
 
-    def _gap(self) -> float:
+    def _gap(self, state: _Host | None = None) -> float:
         low, high = self._jitter()
-        return random.uniform(low, high)
+        gap = random.uniform(low, high)
+        if state is not None and state.rate is not None and self.privacy.fast_mode:
+            gap = max(gap, 1.0 / state.rate)
+        return gap
 
     def _give_up_on(self, host: str, why: str) -> None:
         """Fail this run's other requests to ``host`` without sending"""
@@ -507,7 +587,9 @@ class Client:
         """Hold a request slot for one send to ``host``"""
         state = self._host(host)
         held_key = self._held_key(host)
-        queued = acquired = False
+        # Fast mode: the host's window of requests in flight
+        windowed = self.privacy.fast_mode
+        queued = acquired = counted = False
         try:
             while True:
                 self._check_stopped()
@@ -525,6 +607,13 @@ class Client:
                 wait = slot - time.monotonic()
                 if wait > 0:
                     self._sleep(wait)
+                if windowed:
+                    with state.cond:
+                        while state.active >= state.window and not self._stopped.is_set():
+                            state.cond.wait()
+                        self._check_stopped()
+                        state.active += 1
+                        counted = True
                 while not (acquired := self._in_flight.acquire(timeout=0.25)):
                     self._check_stopped()
                 self._check_stopped()
@@ -539,17 +628,29 @@ class Client:
                     # Unless a 429 pushed this host or the site out while this thread waited
                     if state.next_at == slot and state.holds.get(held_key, 0.0) == held:
                         # A slot in the past means the site has been idle for a gap
-                        state.next_at = max(slot, time.monotonic()) + self._gap()
+                        now = time.monotonic()
+                        if windowed:
+                            state.starts.append(now)
+                            # No banking gaps under a rate cap
+                            if state.rate is None:
+                                now -= FAST_BURST
+                        state.next_at = max(slot, now) + self._gap(state)
                         break
+                    if counted:
+                        state.active -= 1
+                        counted = False
                 acquired = False
                 self._in_flight.release()
             yield
         finally:
             if acquired:
                 self._in_flight.release()
-            if queued:
+            if queued or counted:
                 with state.cond:
-                    state.busy = False
+                    if queued:
+                        state.busy = False
+                    if counted:
+                        state.active -= 1
                     state.cond.notify_all()
 
     def _pace(self, host: str) -> None:
@@ -562,9 +663,19 @@ class Client:
         state = self._host(host)
         key = self._held_key(host)
         with state.cond:
-            until = time.monotonic() + seconds + self._gap()
+            until = time.monotonic() + seconds + self._gap(state)
             state.holds[key] = max(state.holds.get(key, 0.0), until)
             state.cond.notify_all()
+
+    def _fast_answer(self, host: str, status: int | None) -> None:
+        """Fast mode: expand the host's window on valid answers, back off on push back"""
+        if not self.privacy.fast_mode:
+            return
+        state = self._host(host)
+        if status is None or status in RETRY_STATUSES or status in BLOCKED_STATUSES or status >= 500:
+            state.back_off()
+        else:
+            state.answered()
 
     @contextmanager
     def first_request(self, callback) -> "Generator[None, None, None]":
@@ -708,6 +819,7 @@ class Client:
                 else:
                     self._answered = True
                 self.note(f"GET {url} -> {type(exc).__name__}: {exc}")
+                self._fast_answer(host, None)
                 if attempt < self._retries_after(exc, retries):
                     # Every request to the host waits, not just this one
                     self._hold_host(host, self.retry_backoff * (attempt + 1))
@@ -716,6 +828,7 @@ class Client:
                 raise FetchError(f"{url}: {type(exc).__name__}: {exc}") from exc
 
             self.note(f"GET {url} -> {response.status_code}")
+            self._fast_answer(host, response.status_code)
 
             if response.status_code == 304:
                 return self._cached_body(cache_key)
@@ -802,6 +915,7 @@ class Client:
                     self._unsent = True
                 else:
                     self._answered = True
+                self._fast_answer(host, None)
                 # A read timeout or dropped connection can come after a delivered notification
                 if attempt < retries and isinstance(exc, UNSENT_ERRORS):
                     self._hold_host(host, self.retry_backoff * (attempt + 1))
@@ -809,6 +923,7 @@ class Client:
                 raise FetchError(f"{shown}: {type(exc).__name__}") from exc
 
             self.note(f"POST {shown} -> {response.status_code}")
+            self._fast_answer(host, response.status_code)
             if 200 <= response.status_code < 300:
                 return Fetched(
                     url=shown,

@@ -148,7 +148,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public static string Seconds(IReadOnlyList<double> values)
     {
         var shown = values.Count == 2 && values[0] == values[1] ? values.Take(1) : values;
-        return string.Join("-", shown.Select(v => v.ToString("0.#", System.Globalization.CultureInfo.CurrentCulture))) + " s";
+        return string.Join("-", shown.Select(v => v.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture))) + " s";
     }
 
     public static ProxyChoice ChoiceFor(string? proxy) => proxy switch

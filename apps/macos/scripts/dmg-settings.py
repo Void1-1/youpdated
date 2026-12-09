@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-app = defines["app"]  # noqa: F821
+app = defines["app"]  # type: ignore[name-defined]  # noqa: F821
 
 format = "ULFO"  # LZFSE
 filesystem = "APFS"
@@ -13,7 +13,7 @@ files = [app]
 # No hide_extensions: it sets Finder info on the bundle, which breaks `codesign --verify --strict`
 symlinks = {"Applications": "/Applications"}
 
-background = defines["background"]  # noqa: F821
+background = defines["background"]  # type: ignore[name-defined]  # noqa: F821
 window_rect = ((200, 120), (640, 400))
 default_view = "icon-view"
 show_toolbar = False

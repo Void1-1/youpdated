@@ -162,6 +162,7 @@ import Testing
         ("import.apply/ok", Params.Import(.path("/Users/me/project/package.json"))),
         ("settings.set/ok", Params.SetSettings(settings: SettingsPatch(digestTime: .some("18:00")))),
         ("privacy.set/tor", Params.SetPrivacy(proxy: "socks5://127.0.0.1:9050", fastMode: nil, confirmUserAgent: nil)),
+        ("privacy.set/fast", Params.SetPrivacy(proxy: nil, fastMode: true, confirmUserAgent: nil)),
         ("privacy.set/off", Params.SetPrivacy(proxy: .some(nil), fastMode: false, confirmUserAgent: nil)),
         ("privacy.set/confirm_user_agent", Params.SetPrivacy(proxy: nil, fastMode: nil, confirmUserAgent: true)),
         ("notify.set/webhooks", Params.SetNotify(webhooks: [

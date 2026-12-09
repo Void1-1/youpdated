@@ -16,7 +16,7 @@ import sqlite3
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Iterable, Protocol
+from typing import Any, ClassVar, Iterable, Protocol
 
 from .base import Installed, ScanError
 from .wingetnames import for_index
@@ -183,7 +183,7 @@ class _Registry:
     def __init__(self) -> None:
         import winreg
 
-        self.winreg = winreg
+        self.winreg: Any = winreg
 
     def programs(self) -> list[Program]:
         winreg = self.winreg
@@ -306,13 +306,16 @@ class WingetScanner:
                     ))
             for full in packages:
                 package = parse_package_full_name(full)
-                match = index.match_package(package) if package else None
+                if package is None:
+                    continue
+                match = index.match_package(package)
                 if match:
                     found.append(Installed("winget", match[0], match[1], version(match[0], package.version)))
         finally:
             index.close()
         for item in found:
-            if item.entry.casefold() in seen or FRAMEWORK_RE.match(item.entry):
+            package_id = str(item.entry)
+            if package_id.casefold() in seen or FRAMEWORK_RE.match(package_id):
                 continue
-            seen.add(item.entry.casefold())
+            seen.add(package_id.casefold())
             yield item

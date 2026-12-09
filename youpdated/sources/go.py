@@ -118,7 +118,7 @@ class GoSource:
             if when:
                 times[version] = str(when)
         if missing and client.state:
-            client.state.cache_set(INFO_CACHE, target.key, json.dumps(times, sort_keys=True))
+            client.state.cache_set(INFO_CACHE, target.key, json.dumps(times, sort_keys=True, separators=(",", ":")))
         return times
 
     def _untagged(self, target: Target, client: Client) -> list[Update]:

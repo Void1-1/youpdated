@@ -127,6 +127,21 @@ public class AppViewModelTests
     }
 
     [Fact]
+    public async Task FastModeShowsTheGapAndRequestsItUses()
+    {
+        var engine = new FakeEngine();
+        await using var test = new TestApp(engine);
+        await test.StartAsync();
+        var settings = test.App.Settings;
+        Assert.Equal("4", settings.ConcurrencyText);
+
+        engine.Next("privacy.set", "fast");
+        await settings.SetFastModeAsync(true);
+        Assert.Equal("0-0.04 s", settings.GapText);
+        Assert.Equal("64", settings.ConcurrencyText);
+    }
+
+    [Fact]
     public async Task AnEngineThatWontStartIsShownInsteadOfASpinner()
     {
         var engine = new FakeEngine();

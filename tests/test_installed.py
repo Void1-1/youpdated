@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import sys
-import types
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -321,9 +320,7 @@ def test_add_installed_takes_one_entry_and_a_real_version(tmp_path, fake, capsys
 
 @pytest.fixture
 def scanning(monkeypatch):
-    module = types.ModuleType("youpdated_scanning")
-    module.SCANNERS = {"fake": None}
-    module.finds = []
+    module = SimpleNamespace(SCANNERS={"fake": None}, finds=[])
 
     def scan(found, only=None):
         for source, entry, version in module.finds:

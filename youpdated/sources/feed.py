@@ -14,6 +14,7 @@ import feedparser
 
 from ..http import FetchError
 from ..models import Update
+from . import fastfeed
 from .base import url_parts
 
 BODY_LIMIT = 400
@@ -33,11 +34,24 @@ def is_feed_url(value: str) -> bool:
     return path.endswith(_FEED_SUFFIXES) or path.rsplit("/", 1)[-1] in _FEED_NAMES
 
 
+class _Enough(Exception):
+    """The amount of text requested already settles html_to_text's answer"""
+
+
+def _flatten(text: str) -> str:
+    text = re.sub(r"[ \t\r\f\v]+", " ", text)
+    return re.sub(r"\n\s*\n+", "\n", text).strip()
+
+
 class _TextExtractor(HTMLParser):
-    def __init__(self) -> None:
+    def __init__(self, limit: int | None = None) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self._skip = 0
+        self.limit = limit
+        self.text: str | None = None
+        self._size = 0
+        self._check_at = limit or 0
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
         if tag in {"script", "style"}:
@@ -52,21 +66,36 @@ class _TextExtractor(HTMLParser):
     def handle_data(self, data: str) -> None:
         if not self._skip:
             self.parts.append(data)
+            if self.limit:
+                self._size += len(data)
+                if self._size > self._check_at:
+                    self._check()
+
+    def _check(self) -> None:
+        text = _flatten("".join(self.parts).rstrip())
+        if self.limit and len(text) > self.limit:
+            self.text = text
+            raise _Enough
+        self._check_at = 2 * self._size
 
 
 def html_to_text(html: str | None, limit: int | None = BODY_LIMIT) -> str | None:
     """Flatten feed HTML into plain-text summary"""
     if not html:
         return None
-    parser = _TextExtractor()
-    try:
-        parser.feed(html)
-        parser.close()
-    except Exception:
-        parser.parts = [re.sub(r"<[^>]+>", " ", html)]
-    text = "".join(parser.parts)
-    text = re.sub(r"[ \t\r\f\v]+", " ", text)
-    text = re.sub(r"\n\s*\n+", "\n", text).strip()
+    if "<" not in html and "&" not in html:
+        text = _flatten(html)
+    else:
+        stop_early = limit and "<!" not in html.replace("<!--", "")
+        parser = _TextExtractor(limit if stop_early else None)
+        try:
+            parser.feed(html)
+            parser.close()
+        except _Enough:
+            pass
+        except Exception:
+            parser.parts = [re.sub(r"<[^>]+>", " ", html)]
+        text = parser.text if parser.text is not None else _flatten("".join(parser.parts))
     if not text:
         return None
     if limit and len(text) > limit:
@@ -84,6 +113,9 @@ def entry_datetime(entry: Any) -> datetime | None:
 
 
 def entry_body(entry: Any) -> str | None:
+    if isinstance(entry, fastfeed.Entry):
+        # Same text, without sanitizing a body when that can't change it
+        return entry.body_text(html_to_text)
     content = entry.get("content")
     if content and isinstance(content, list) and content[0].get("value"):
         return html_to_text(content[0]["value"])
@@ -96,7 +128,10 @@ def parse_document(content: bytes) -> Any:
     Anything that needs both a feed's metadata and entries parses once and passes the result to
     :func:`parse_entries`. Raises :class:`FetchError` for a body that is not a feed at all
     """
-    parsed = feedparser.parse(content)
+    # What feedparser.parse would give for the RSS and Atom feeds it follows, just much faster
+    parsed = fastfeed.parse(content)
+    if parsed is None:
+        parsed = feedparser.parse(content)
     if not parsed.get("version") and not parsed.entries:
         raise FetchError("the address did not return an RSS or Atom feed (a web page instead?)")
     return parsed
