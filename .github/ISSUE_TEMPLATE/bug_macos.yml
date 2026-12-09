@@ -1,0 +1,79 @@
+name: Mac app bug
+description: Something in Youpdated for Mac (beta) doesn't work as it should
+type: Bug
+labels: ["app"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. [Youpdated for Mac](https://github.com/Void1-1/youpdated/blob/main/docs/macos-app.md)
+        lists what isn't in this version yet.
+
+        **Please don't paste API keys, tokens, or webhook addresses**, and check
+        screenshots for them too.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what you got instead. You can drag screenshots in here.
+      placeholder: |
+        I expected the update to leave the list once I marked it as read.
+        It came back after the next check.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you clicked or typed, starting from opening the app. If it only happens sometimes, say so.
+      placeholder: |
+        1. Opened Youpdated from the menu bar
+        2. Marked an update as read
+        3. Checked for updates, and it was unread again
+    validations:
+      required: true
+
+  - type: input
+    id: follow
+    attributes:
+      label: What you follow
+      description: If it's about one thing you follow, its link or name. Otherwise, leave this blank.
+      placeholder: https://store.steampowered.com/app/440
+
+  - type: input
+    id: version
+    attributes:
+      label: App and engine version
+      description: App version and Engine version, from the bottom of Settings.
+      placeholder: App 0.10.0, Engine 0.6.0
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: macOS version
+      description: From Apple menu → About This Mac, with the chip.
+      placeholder: macOS 15.1, M2
+    validations:
+      required: true
+
+  # No render: here, because it turns off attaching files
+  - type: textarea
+    id: details
+    attributes:
+      label: Details or log
+      description: |
+        If a source fails, paste the text from **Copy Details** in the Problems list.
+        For anything else, turn on **Settings → Advanced → Save diagnostic logs**, make it
+        happen again, and drag in the file from **Show Log in Finder**.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I removed any tokens, keys, or personal information from what I pasted or attached
+          required: true

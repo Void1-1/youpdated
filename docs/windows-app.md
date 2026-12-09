@@ -65,7 +65,7 @@ The app has no accounts or analytics, and sends requests only to the sites your 
 
 ## Reporting a problem
 
-[Open a bug report](https://github.com/Void1-1/youpdated/issues/new?template=bug_report.yml) and choose **Windows app** under Where it happened. It helps to include:
+[Open a bug report](https://github.com/Void1-1/youpdated/issues/new?template=bug_windows.yml). It helps to include:
 
 - The **Version** and **Engine** lines from About, at the bottom of Settings.
 - What you did, and what happened instead.
