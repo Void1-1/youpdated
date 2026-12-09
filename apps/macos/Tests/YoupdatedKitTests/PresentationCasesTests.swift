@@ -59,8 +59,15 @@ import Testing
             let says: String
         }
 
+        struct LogRedactionCase: Decodable {
+            let home: String
+            let text: String
+            let says: String
+        }
+
         let connection: [ConnectionCase]
         let pending: [PendingCase]
+        let logRedaction: [LogRedactionCase]
         let latestTitle: [LatestTitleCase]
         let upcomingDue: [UpcomingDueCase]
         let skipTag: [SkipTagCase]
@@ -138,6 +145,12 @@ import Testing
         let all: [String: Connection] = ["online": .online, "offline": .offline, "unreachable": .unreachable]
         for item in Self.cases.connection {
             #expect(Wording.connection(all[item.connection]!) == item.says)
+        }
+    }
+
+    @Test func logRedaction() {
+        for item in Self.cases.logRedaction {
+            #expect(AppLog.redact(item.text, home: item.home) == item.says)
         }
     }
 

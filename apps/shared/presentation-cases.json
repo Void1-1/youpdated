@@ -388,5 +388,14 @@
       "count": 12,
       "says": "12 pending"
     }
+  ],
+  "log_redaction": [
+    { "home": "/Users/alex", "text": "npm react: https://user:hunter2@registry.example.com/react?token=abc#top failed", "says": "npm react: https://registry.example.com/react?…#… failed" },
+    { "home": "/Users/alex", "text": "can't read /Users/alex/Library/Application Support/youpdated/configs/default.yaml", "says": "can't read ~/Library/Application Support/youpdated/configs/default.yaml" },
+    { "home": "C:\\Users\\Alex", "text": "c:\\users\\alex\\AppData\\Local\\youpdated\\app\\state.json: access denied", "says": "~\\AppData\\Local\\youpdated\\app\\state.json: access denied" },
+    { "home": "/Users/al", "text": "/Users/alex/Documents and /Users/al: both", "says": "/Users/alex/Documents and ~: both" },
+    { "home": "/Users/alex", "text": "Add link https://void1-1.github.io/youpdated/add/#url=https://example.com/feed.xml", "says": "Add link https://void1-1.github.io/youpdated/add/#…" },
+    { "home": "/Users/alex", "text": "engine: fetched https://pypi.org/pypi/httpx/json in 0.4s", "says": "engine: fetched https://pypi.org/pypi/httpx/json in 0.4s" },
+    { "home": "", "text": "proxy socks5h://me:pw@127.0.0.1:9050 is down", "says": "proxy socks5h://127.0.0.1:9050 is down" }
   ]
 }

@@ -15,6 +15,8 @@ internal static class AppLog
 
     public static string File { get; } = Path.Combine(Folder, "app.log");
 
+    private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
     /// <summary>The setting is kept in the app's state.json</summary>
     public static LocalStateFile State { get; } = new(Path.Combine(Folder, "state.json"));
 
@@ -56,7 +58,7 @@ internal static class AppLog
                 {
                     System.IO.File.Delete(File);
                 }
-                System.IO.File.AppendAllText(File, $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz} {message}{Environment.NewLine}");
+                System.IO.File.AppendAllText(File, $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz} {LogText.Redact(message, Home)}{Environment.NewLine}");
             }
         }
         catch (Exception exc) when (exc is IOException or UnauthorizedAccessException)

@@ -61,6 +61,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- **A named config's passphrase variable** (`YOUPDATED_PASSPHRASE_<NAME>`) is no longer passed to notification commands or to the editor `youpdated edit` opens, as `YOUPDATED_PASSPHRASE` already wasn't.
+- **The apps' diagnostic log keeps no tokens or user name.** Addresses in it lose any login, query string, or `#` part, and the home folder is written as `~`.
 - **An encrypted history is never written to disk in plaintext.** SQLite rebuilt one over about 2 MB through a temporary file, deleted immediately after, when old items expired, a target was removed with `rm --wipe`, or the app's icons were cleared. It's now rebuilt in memory.
 - **VS Code keeps no copy of an encrypted config** opened with `youpdated edit`. Its local history kept each save in plaintext, after the decrypted copy was deleted. It's now turned off for that copy in VS Code, VSCodium, Cursor, Windsurf, and Positron. To remove copies already kept, see [Encryption](docs/encryption.md).
 - **Settings in the apps show the gap and requests at once that fast mode uses**, instead of the config's.

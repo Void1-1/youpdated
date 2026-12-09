@@ -1146,7 +1146,7 @@ def _scratch_dir() -> str | None:
 
 
 def _run_editor(command: list[str], path: Path) -> int:
-    env = {k: v for k, v in os.environ.items() if k != crypto.PASSPHRASE_ENV}
+    env = {k: v for k, v in os.environ.items() if not crypto.is_passphrase_env(k)}
     process = subprocess.Popen([*command, str(path)], env=env)
     previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:

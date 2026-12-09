@@ -119,6 +119,7 @@ def test_an_encrypted_config_is_edited_as_text_and_stays_encrypted(
     locked, tmp_path, monkeypatch, capsys
 ):
     log = use_editor(tmp_path, monkeypatch, ADD_LEFT_PAD)
+    monkeypatch.setenv("YOUPDATED_PASSPHRASE_WORK", "secret")
 
     assert main(["edit", "-c", str(locked)]) == 0
     run = runs(log)[0]
@@ -131,6 +132,7 @@ def test_an_encrypted_config_is_edited_as_text_and_stays_encrypted(
     # the plaintext copy is gone, and the editor never had the passphrase
     assert not Path(run["path"]).parent.exists()
     assert crypto.PASSPHRASE_ENV not in run["env"]
+    assert "YOUPDATED_PASSPHRASE_WORK" not in run["env"]
 
 
 @needs_crypto

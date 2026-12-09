@@ -337,6 +337,12 @@ def passphrase_env(name: str) -> str:
     return f"{PASSPHRASE_ENV}_{name.upper().replace('-', '_')}"
 
 
+def is_passphrase_env(variable: str) -> bool:
+    """``YOUPDATED_PASSPHRASE``, or a named config's"""
+    variable = variable.upper()
+    return variable == PASSPHRASE_ENV or variable.startswith(f"{PASSPHRASE_ENV}_")
+
+
 def prompt_passphrase(
     prompt: str = "Passphrase: ", *, confirm: bool = False, name: str | None = None
 ) -> str:

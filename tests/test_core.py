@@ -492,6 +492,23 @@ def test_caller_headers_do_not_follow_a_redirect_to_another_host(client):
 
 
 @respx.mock
+@pytest.mark.parametrize(
+    "to",
+    [
+        "http://e.com/landed",  # https to http on the same host
+        "https://e.com:8443/landed",  # another port
+    ],
+)
+def test_caller_headers_do_not_follow_a_redirect_off_the_origin(client, to):
+    respx.get("https://e.com/api").mock(return_value=httpx.Response(302, headers={"Location": to}))
+    landed = respx.get(to).mock(return_value=httpx.Response(200))
+
+    client.get("https://e.com/api", headers={"PRIVATE-TOKEN": "glpat-secret"})
+
+    assert "PRIVATE-TOKEN" not in landed.calls.last.request.headers
+
+
+@respx.mock
 def test_caller_headers_follow_a_redirect_on_the_same_origin(client):
     respx.get("http://e.com/old").mock(
         return_value=httpx.Response(301, headers={"Location": "https://e.com/new"})

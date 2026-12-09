@@ -6,7 +6,7 @@ import Testing
     private func makeLog() -> (AppLog, URL) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "youpdated-log-\(UUID().uuidString)")
         let defaults = UserDefaults(suiteName: folder.appending(path: "defaults").path)!
-        return (AppLog(folder: folder, defaults: defaults), folder)
+        return (AppLog(folder: folder, defaults: defaults, home: "/Users/alex"), folder)
     }
 
     @Test func writesNothingUntilTurnedOn() throws {
@@ -23,6 +23,15 @@ import Testing
         #expect(text.contains("engine: Traceback\n  boom\n"))
         let mode = try FileManager.default.attributesOfItem(atPath: log.file.path)[.posixPermissions] as? Int
         #expect(mode == 0o600)
+    }
+
+    @Test func keepsNoTokensOrUserName() throws {
+        let (log, folder) = makeLog()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        log.enabled = true
+        log.write("engine: https://me:pw@e.com/feed?key=abc failed, see /Users/alex/Library/Logs")
+        let text = try String(contentsOf: log.file, encoding: .utf8)
+        #expect(text.hasSuffix(" engine: https://e.com/feed?… failed, see ~/Library/Logs\n"))
     }
 
     @Test func startsOverPastTheLimit() throws {
