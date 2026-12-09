@@ -18,15 +18,16 @@
 
 <p align="center">
   <a href="https://void1-1.github.io/youpdated/add/#url=https%3A%2F%2Fgithub.com%2FVoid1-1%2Fyoupdated"><img src="https://raw.githubusercontent.com/Void1-1/youpdated/main/docs/assets/badges/add-to-youpdated.svg" alt="Add to Youpdated" height="28"></a>
+  <a href="https://pypi.org/project/youpdated/"><img src="https://raw.githubusercontent.com/Void1-1/youpdated/main/.github/assets/pypi.svg" alt="View on PyPI" height="28"></a>
 </p>
 
 <p align="center">
   <a href="#get-started">Get started</a> ·
   <a href="#sources">Sources</a> ·
-  <a href="https://github.com/Void1-1/youpdated/blob/main/docs/macos-app.md">Youpdated MacOS App (beta)</a> ·
-  <a href="https://github.com/Void1-1/youpdated/blob/main/docs/windows-app.md">Youpdated Windows App (beta)</a> ·
-  <a href="https://github.com/Void1-1/youpdated/blob/main/CHANGELOG.md">Changelog</a> ·
-  <a href="#learn-more">Docs</a>
+  <a href="https://void1-1.github.io/youpdated/macos-app/">Youpdated MacOS App (beta)</a> ·
+  <a href="https://void1-1.github.io/youpdated/windows-app/">Youpdated Windows App (beta)</a> ·
+  <a href="https://void1-1.github.io/youpdated/changelog/">Changelog</a> ·
+  <a href="https://void1-1.github.io/youpdated/">Docs</a>
 </p>
 
 <!-- The docs site's home page shows from here to the end marker. -->
@@ -75,7 +76,7 @@
 
 ## Get started
 
-Want an app version? [Youpdated for Mac](https://github.com/Void1-1/youpdated/blob/main/docs/macos-app.md) and [Youpdated for Windows](https://github.com/Void1-1/youpdated/blob/main/docs/windows-app.md) are in beta.
+Want an app version? [Youpdated for Mac](https://void1-1.github.io/youpdated/macos-app/) and [Youpdated for Windows](https://void1-1.github.io/youpdated/windows-app/) are in beta.
 
 > Youpdated CLI v1.0.0 and full App releases are planned for January 1, 2027!
 
@@ -198,14 +199,16 @@ youpdated uninstall          # remove Youpdated and its files
 
 ## Learn more
 
-- [Youpdated for Mac](https://github.com/Void1-1/youpdated/blob/main/docs/macos-app.md): the menu bar app, in beta
-- [Youpdated for Windows](https://github.com/Void1-1/youpdated/blob/main/docs/windows-app.md): the notification area app, in beta
-- [Configuration](https://github.com/Void1-1/youpdated/blob/main/docs/configuration.md): all options, ignoring update types, and how long history is kept
-- [Usage](https://github.com/Void1-1/youpdated/blob/main/docs/usage.md): all commands, JSON and RSS output, and running on a schedule
-- [Notifications](https://github.com/Void1-1/youpdated/blob/main/docs/notifications.md): get updates on your phone, Discord, Slack, or to a script
-- [Privacy](https://github.com/Void1-1/youpdated/blob/main/docs/privacy.md): proxies, Tor, and details on what information is sent where
-- [Encryption at rest](https://github.com/Void1-1/youpdated/blob/main/docs/encryption.md): lock your config and history behind a passphrase
-- [Troubleshooting](https://github.com/Void1-1/youpdated/blob/main/docs/troubleshooting.md): common issues, and more about uninstalling
-- [Library](https://github.com/Void1-1/youpdated/blob/main/docs/library.md): use Youpdated from Python as a dependency tracker or to check for your own program's releases
-- ["Add to Youpdated" buttons](https://github.com/Void1-1/youpdated/blob/main/docs/add-buttons.md): let people follow your project in one click, from your site or README
-- [Contributing](https://github.com/Void1-1/youpdated/blob/main/CONTRIBUTING.md): installing from source, running the tests, and [adding a source](https://github.com/Void1-1/youpdated/blob/main/ADDING_SOURCES.md)
+Everything is also on the [docs site](https://void1-1.github.io/youpdated/).
+
+- [Youpdated for Mac](https://void1-1.github.io/youpdated/macos-app/): the menu bar app, in beta
+- [Youpdated for Windows](https://void1-1.github.io/youpdated/windows-app/): the notification area app, in beta
+- [Configuration](https://void1-1.github.io/youpdated/configuration/): all options, ignoring update types, and how long history is kept
+- [Usage](https://void1-1.github.io/youpdated/usage/): all commands, JSON and RSS output, and running on a schedule
+- [Notifications](https://void1-1.github.io/youpdated/notifications/): get updates on your phone, Discord, Slack, or to a script
+- [Privacy](https://void1-1.github.io/youpdated/privacy/): proxies, Tor, and details on what information is sent where
+- [Encryption at rest](https://void1-1.github.io/youpdated/encryption/): lock your config and history behind a passphrase
+- [Troubleshooting](https://void1-1.github.io/youpdated/troubleshooting/): common issues, and more about uninstalling
+- [Library](https://void1-1.github.io/youpdated/library/): use Youpdated from Python as a dependency tracker or to check for your own program's releases
+- ["Add to Youpdated" buttons](https://void1-1.github.io/youpdated/add-buttons/): let people follow your project in one click, from your site or README
+- [Contributing](https://void1-1.github.io/youpdated/contributing/): installing from source, running the tests, and [adding a source](https://void1-1.github.io/youpdated/adding-sources/)

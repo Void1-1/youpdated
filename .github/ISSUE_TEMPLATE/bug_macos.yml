@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. [Youpdated for Mac](https://github.com/Void1-1/youpdated/blob/main/docs/macos-app.md)
+        Thanks for the report. [Youpdated for Mac](https://void1-1.github.io/youpdated/macos-app/)
         lists what isn't in this version yet.
 
         **Please don't paste API keys, tokens, or webhook addresses**, and check

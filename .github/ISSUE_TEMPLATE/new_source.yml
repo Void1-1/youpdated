@@ -24,7 +24,7 @@ body:
         a feed loses information a real API would give you (version numbers,
         channels, platforms).
 
-        If you'd like to build it yourself, [ADDING_SOURCES.md](https://github.com/Void1-1/youpdated/blob/main/ADDING_SOURCES.md)
+        If you'd like to build it yourself, [Adding a source](https://void1-1.github.io/youpdated/adding-sources/)
         walks through a complete working source. Contributions are very welcome.
 
   - type: input

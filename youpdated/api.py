@@ -151,7 +151,7 @@ _SELF_TARGET = ("git", "github.com/void1-1/youpdated")
 
 STARTER_CONFIG = f"""\
 # Written by the Youpdated app. Edit with the app or `youpdated add`;
-# options: https://github.com/Void1-1/youpdated/blob/main/docs/configuration.md
+# options: https://void1-1.github.io/youpdated/configuration/
 
 sources:
   git:
@@ -163,7 +163,7 @@ sources:
 # `config.init` without self-watch
 _EMPTY_CONFIG = """\
 # Written by the Youpdated app. Edit with the app or `youpdated add`;
-# options: https://github.com/Void1-1/youpdated/blob/main/docs/configuration.md
+# options: https://void1-1.github.io/youpdated/configuration/
 
 sources: {}
 """
