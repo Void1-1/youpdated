@@ -241,6 +241,7 @@ public class ContractTests
         ["settings.set/ok"] = client => client.SettingsSetAsync(new SettingsPatch().Digest(new TimeOnly(18, 0))),
         ["privacy.get/ok"] = client => client.PrivacyGetAsync(),
         ["privacy.set/tor"] = client => client.PrivacySetAsync(new PrivacyPatch().Proxy("socks5://127.0.0.1:9050")),
+        ["privacy.set/fast"] = client => client.PrivacySetAsync(new PrivacyPatch().FastMode(true)),
         ["privacy.set/off"] = client => client.PrivacySetAsync(new PrivacyPatch().Proxy(null).FastMode(false)),
         ["notify.get/ok"] = client => client.NotifyGetAsync(),
         ["notify.set/webhooks"] = client => client.NotifySetWebhooksAsync([

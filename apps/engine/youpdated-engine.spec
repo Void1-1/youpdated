@@ -1,4 +1,4 @@
-# PyInstaller's recipe for the engine the desktop apps bundle
+# PyInstaller's recipe for the bundled engine for desktop apps
 import os
 
 from PyInstaller.utils.hooks import collect_submodules
@@ -12,9 +12,17 @@ analysis = Analysis(
         # rich picks its Unicode tables by name at runtime
         *collect_submodules("rich._unicode_data"),
     ],
-    # never used by the engine
-    excludes=["tkinter", "test", "unittest", "pydoc", "pip", "setuptools"],
+    # never used by the engine. Rich reaches pygments and markdown_it only for tracebacks, syntax and
+    # markdown, httpcore uses anyio (and so asyncio) only for async clients, and nothing starts processes
+    excludes=[
+        "tkinter", "test", "unittest", "pydoc", "pip", "setuptools",
+        "pygments", "markdown_it", "mdurl", "anyio", "asyncio", "multiprocessing", "xmlrpc",
+        # pure-Python fallbacks of the C modules the bundled Python has
+        "_pydecimal", "_pydatetime",
+    ],
     noarchive=False,
+    # bytecode without docstrings or asserts: nothing reads a docstring, and the asserts only narrow types
+    optimize=2,
 )
 pyz = PYZ(analysis.pure)
 exe = EXE(

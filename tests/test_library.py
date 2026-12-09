@@ -191,7 +191,7 @@ def test_adding_sources_imports_only_public_names():
 
 def test_unknown_names_still_raise_attribute_error():
     with pytest.raises(AttributeError, match="no attribute 'runner_thing'"):
-        youpdated.runner_thing  # noqa: B018
+        getattr(youpdated, "runner_thing")
 
 
 @respx.mock
@@ -276,7 +276,7 @@ def test_load_config_names_a_missing_file(tmp_path):
     with pytest.raises(youpdated.ConfigError, match="nope.yaml"):
         youpdated.load_config(missing)
     with pytest.raises(TypeError):
-        youpdated.load_config(None)
+        youpdated.load_config(None)  # type: ignore[arg-type]
 
 
 def test_load_config_decrypts_with_a_passphrase(tmp_path):
@@ -635,7 +635,7 @@ def test_version_is_defined_before_anything_else():
     body = [n for n in tree.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
     body = [n for n in body if not (isinstance(n, ast.ImportFrom) and n.module == "__future__")]
     first = body[0]
-    assert isinstance(first, ast.Assign) and [t.id for t in first.targets] == ["__version__"]
+    assert isinstance(first, ast.Assign) and [ast.unparse(t) for t in first.targets] == ["__version__"]
 
 
 def test_import_youpdated_is_cheap(tmp_path):

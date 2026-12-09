@@ -850,8 +850,8 @@ def _parse_privacy(raw: Any, where: str, default_user_agent: str = "rotate") -> 
 
 # Shown on every check in fast mode
 FAST_MODE_WARNING = (
-    "fast mode: requests to one host are 0.1-0.5s apart instead of `settings.privacy.jitter`, and "
-    "hosts of one site are paced apart. Traffic will look automated, so sites may rate limit or block it, "
+    "fast mode: each host can get several requests at once, a few started together and the rest up to 0.04s "
+    "apart instead of `settings.privacy.jitter`, and hosts of one site are paced apart. Traffic will look automated, so sites may rate limit or block it, "
     "and it's easier to single out and link to you, even through a proxy. See docs/privacy.md."
 )
 
@@ -886,7 +886,7 @@ settings:
     # proxy: socks5://127.0.0.1:9050   # route every request through a proxy, like Tor
     user_agent: rotate     # 'rotate', 'youpdated', or a fixed UA string
     jitter: [0.5, 3.0]     # random delay, in seconds, between hits on one site
-    concurrency: 4         # requests in flight at once
+    concurrency: 4         # requests in flight at once; fast mode raises 4 or more to at least 64
     timeout: 20            # seconds before a request is given up on
 
   # Push each run's new updates to webhooks or commands
@@ -913,7 +913,7 @@ settings:
     # proxy: socks5://127.0.0.1:9050
     user_agent: rotate     # 'rotate', 'youpdated', or a fixed UA string
     jitter: [0.5, 3.0]     # random delay, in seconds, between hits on one site
-    concurrency: 4         # requests in flight at once
+    concurrency: 4         # requests in flight at once; fast mode raises 4 or more to at least 64
     timeout: 20
     # Faster checks: much shorter gaps, but traffic can look automated and it is easier
     # to single out and link to you. Read docs/privacy.md before enabling.

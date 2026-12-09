@@ -1159,6 +1159,13 @@ def test_privacy_set_saves_a_reachable_proxy_and_keeps_the_rest(engine, tmp_path
     )
 
 
+def test_privacy_shows_what_fast_mode_uses(engine, tmp_path):
+    privacy = engine("privacy.set", fast_mode=True)["privacy"]
+    assert privacy["jitter"] == [0.0, 0.04] and privacy["concurrency"] == 64
+    privacy = engine("privacy.set", fast_mode=False)["privacy"]
+    assert privacy["jitter"] == [0.0, 0.0] and privacy["concurrency"] == 4
+
+
 def test_privacy_set_refuses_a_proxy_nothing_answers_at(engine, tmp_path, unreachable):
     config = tmp_path / "config.yaml"
     before = config.read_text(encoding="utf-8")

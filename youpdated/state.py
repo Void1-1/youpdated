@@ -12,7 +12,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Generator, Iterable
+from typing import Any, Generator, Iterable, Sequence
 
 from . import crypto
 from .config import PRIORITIES
@@ -54,28 +54,28 @@ CREATE TABLE IF NOT EXISTS seen (
     first_seen TEXT NOT NULL,
     last_seen  TEXT,
     PRIMARY KEY (source, target, uid)
-);
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS http_cache (
     url           TEXT PRIMARY KEY,
     etag          TEXT,
     last_modified TEXT,
     fetched_at    TEXT NOT NULL
-);
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS http_cache_targets (
     url    TEXT NOT NULL,
     source TEXT NOT NULL,
     target TEXT NOT NULL,
     PRIMARY KEY (url, source, target)
-);
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS kv (
     namespace TEXT NOT NULL,
     key       TEXT NOT NULL,
     value     TEXT NOT NULL,
     PRIMARY KEY (namespace, key)
-);
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS inbox (
     source      TEXT NOT NULL,
@@ -124,6 +124,15 @@ CREATE TABLE IF NOT EXISTS icons (
 );
 """
 
+# Tables ``State._compact`` rebuilds: columns, which of those are times, and their key
+_COMPACT = {
+    "seen": (("source", "target", "uid", "first_seen", "last_seen"), ("first_seen", "last_seen"),
+             ("source", "target", "uid")),
+    "http_cache": (("url", "etag", "last_modified", "fetched_at"), ("fetched_at",), ("url",)),
+    "http_cache_targets": (("url", "source", "target"), (), ("url", "source", "target")),
+    "kv": (("namespace", "key", "value"), (), ("namespace", "key")),
+}
+
 INBOX_BODY_LIMIT = 1000
 _INBOX_SORTS = {
     "newest": "",
@@ -164,11 +173,11 @@ def _trim(text: str | None, limit: int) -> str | None:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return stamp()
 
 
 def _ago(age: timedelta) -> str:
-    return (datetime.now(timezone.utc) - age).isoformat()
+    return stamp(datetime.now(timezone.utc) - age)
 
 
 def _failed_at(value: str) -> str:
@@ -266,6 +275,8 @@ class State:
         self.read_only = read_only
         self._closed = False
         self._dirty = False
+        # A VACUUM that couldn't run when it was due (another reader held the file): retried on close
+        self._vacuum_due = False
         # Salt the file was read or first written with
         self._salt: bytes | None = None
         self._file_lock: _FileLock | None = None
@@ -298,6 +309,8 @@ class State:
             target = ":memory:"
         self._conn = sqlite3.connect(target, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        if self.encrypted:
+            self._conn.execute("PRAGMA temp_store = MEMORY")
         with self._lock:
             if restore is not None:
                 try:
@@ -311,6 +324,19 @@ class State:
                 self._conn.executescript(_SCHEMA)
                 self._migrate()
                 self._conn.commit()
+                self._pages = self._page_count()
+            except sqlite3.OperationalError as exc:
+                self._conn.close()
+                # Another program reading the file (SQLite waits 5s first), not a broken file
+                if "locked" in str(exc) or "busy" in str(exc):
+                    raise StateError(f"{self.path}: in use by another program, try again ({exc})") from exc
+                # Compacting an old history needs space for a second copy of it
+                if "disk is full" in str(exc):
+                    raise StateError(
+                        f"{self.path}: not enough disk space to open the history, which can need about as much "
+                        f"free as the file's size. Nothing in it was lost; free some up and try again ({exc})"
+                    ) from exc
+                raise StateError(f"{self.path}: not a youpdated history database ({exc})") from exc
             except sqlite3.DatabaseError as exc:
                 self._conn.close()
                 raise StateError(f"{self.path}: not a youpdated history database ({exc})") from exc
@@ -323,7 +349,6 @@ class State:
         columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(seen)")}
         if "last_seen" not in columns:
             self._conn.execute("ALTER TABLE seen ADD COLUMN last_seen TEXT")
-            self._conn.execute("UPDATE seen SET last_seen = first_seen")
             self._dirty = True
         # <= 0.3.0 stored YouTube Shorts from the official feed as yt:video:yt:video:<id>
         fixed = self._conn.execute(
@@ -337,6 +362,52 @@ class State:
         if fixed:
             self._dirty = True
         self._migrate_github_to_git()
+        if not self.read_only:
+            self._compact()
+
+    def _compact(self) -> None:
+        """<= 0.7.0b2 kept rowid tables, each with a second copy of its key, and microsecond
+        times: rebuild them as in ``_SCHEMA``. Older versions still read the compacted version
+        """
+        sql = dict(self._conn.execute("SELECT name, sql FROM sqlite_master WHERE type='table'"))
+        old = [t for t in _COMPACT if "WITHOUT ROWID" not in (sql.get(t) or "WITHOUT ROWID")]
+        if not old:
+            return
+        script = ["BEGIN"]
+        for table in old:
+            columns, times, key = _COMPACT[table]
+            picked = ", ".join(
+                f"CASE WHEN {c} LIKE '%+00:00' THEN substr({c}, 1, 19) || 'Z' ELSE {c} END"
+                if c in times else c
+                for c in columns
+            )
+            keyed = " AND ".join(f"{c} IS NOT NULL" for c in key)
+            ddl = _SCHEMA.split(f"CREATE TABLE IF NOT EXISTS {table} (", 1)[1].split(";", 1)[0]
+            script += [
+                f"CREATE TABLE _new ({ddl}",
+                f"INSERT INTO _new ({', '.join(columns)}) SELECT {picked} FROM {table} WHERE {keyed}",
+                f"DROP TABLE {table}",
+                f"ALTER TABLE _new RENAME TO {table}",
+            ]
+        script += [
+            "UPDATE kv SET value = substr(value, 1, 19) || 'Z' WHERE namespace = 'baseline' AND value LIKE '%+00:00'",
+            "UPDATE seen SET last_seen = NULL WHERE last_seen = first_seen",
+            "COMMIT",
+        ]
+        self._conn.executescript(";\n".join(script) + ";")
+        self._dirty = True
+        self._vacuum()
+
+    def _vacuum(self) -> None:
+        """VACUUM, or leave it for close"""
+        if self._conn.in_transaction:
+            self._vacuum_due = True
+            return
+        try:
+            self._conn.execute("VACUUM")
+            self._vacuum_due = False
+        except sqlite3.Error:
+            self._vacuum_due = True
 
     def _migrate_github_to_git(self) -> None:
         """<= 0.3.1 had a `github` source keyed by owner/repo; it is now `git`, keyed by host"""
@@ -377,11 +448,26 @@ class State:
         self._salt = crypto.salt_of(blob)
         return payload
 
+    def _page_count(self) -> int:
+        return self._conn.execute("PRAGMA page_count").fetchone()[0]
+
+    def _pack(self) -> None:
+        """Rebuild a file that grew by a half or more since it was opened, or last rebuilt here"""
+        opened = getattr(self, "_pages", None)
+        if self.read_only or self.path is None or opened is None or not self._dirty:
+            return
+        with self._lock:
+            if self._vacuum_due or self._page_count() >= max(64, opened * 3 // 2):
+                self._vacuum()
+                if not self._vacuum_due:
+                    self._pages = self._page_count()
+
     def flush(self) -> None:
         """Write the in-memory database back out, encrypted."""
         if not self.encrypted or self.read_only or self._closed or not self._dirty:
             return
         assert self.path is not None and self.passphrase is not None
+        self._pack()
         with self._lock:
             image = self._conn.serialize()
         blob = crypto.encrypt(image, self.passphrase, salt=self._salt)
@@ -393,7 +479,10 @@ class State:
         if self._closed:
             return
         try:
-            self.flush()
+            if self.encrypted:
+                self.flush()
+            else:
+                self._pack()
         finally:
             self._closed = True
             with self._lock:
@@ -423,16 +512,19 @@ class State:
         return [u for u in updates if self.is_new(u)]
 
     def mark_seen(self, updates: Iterable[Update]) -> None:
-        """Record ``updates``, and refresh ``last_seen`` on any recorded"""
+        """Record ``updates``, and refresh ``last_seen`` on any recorded
+
+        A new row's ``last_seen`` is left NULL: the same as its ``first_seen``
+        """
         now = _now()
-        rows = [(*u.dedupe_key, now, now) for u in updates]
+        rows = [(*u.dedupe_key, now) for u in updates]
         if not rows:
             return
         with self._lock:
             self._conn.executemany(
                 "INSERT INTO seen (source, target, uid, first_seen, last_seen) "
-                "VALUES (?,?,?,?,?) "
-                "ON CONFLICT(source, target, uid) DO UPDATE SET last_seen=excluded.last_seen",
+                "VALUES (?,?,?,?,NULL) "
+                "ON CONFLICT(source, target, uid) DO UPDATE SET last_seen=excluded.first_seen",
                 rows,
             )
             self._conn.commit()
@@ -647,11 +739,18 @@ class State:
         return row["value"] if row else None
 
     def cache_set(self, namespace: str, key: str, value: str) -> None:
+        self._put([(namespace, key, value)])
+
+    def _put(self, rows: Sequence[tuple[str, str, str]], cleared: Sequence[tuple[str, str]] = ()) -> None:
+        """Write ``(namespace, key, value)`` rows to kv, after deleting ``cleared`` keys"""
+        if not rows and not cleared:
+            return
         with self._lock:
-            self._conn.execute(
+            self._conn.executemany("DELETE FROM kv WHERE namespace=? AND key=?", cleared)
+            self._conn.executemany(
                 "INSERT INTO kv (namespace, key, value) VALUES (?,?,?) "
                 "ON CONFLICT(namespace, key) DO UPDATE SET value=excluded.value",
-                (namespace, key, value),
+                rows,
             )
             self._conn.commit()
             self._dirty = True
@@ -673,16 +772,7 @@ class State:
         """Record a successful fetch; the stamp is the latest one, so ``prune`` can expire it"""
         stamp = _now()
         rows = [("baseline", f"{source}:{target}", stamp) for source, target in targets]
-        if not rows:
-            return
-        with self._lock:
-            self._conn.executemany(
-                "INSERT INTO kv (namespace, key, value) VALUES (?,?,?) "
-                "ON CONFLICT(namespace, key) DO UPDATE SET value=excluded.value",
-                rows,
-            )
-            self._conn.commit()
-            self._dirty = True
+        self._put(rows)
 
     # per target ignore and `match:` rules, see Target.drop_rules
 
@@ -699,16 +789,7 @@ class State:
             ("ignore", f"{source}:{target}", _rules_value(rules))
             for source, target, rules in targets
         ]
-        if not rows:
-            return
-        with self._lock:
-            self._conn.executemany(
-                "INSERT INTO kv (namespace, key, value) VALUES (?,?,?) "
-                "ON CONFLICT(namespace, key) DO UPDATE SET value=excluded.value",
-                rows,
-            )
-            self._conn.commit()
-            self._dirty = True
+        self._put(rows)
 
     # targets highest releases, for `versions: {bump: ...}`, see versions.Highest
 
@@ -717,16 +798,7 @@ class State:
 
     def mark_highest_versions(self, targets: Iterable[tuple[str, str, str]]) -> None:
         rows = [("version", f"{source}:{target}", value) for source, target, value in targets]
-        if not rows:
-            return
-        with self._lock:
-            self._conn.executemany(
-                "INSERT INTO kv (namespace, key, value) VALUES (?,?,?) "
-                "ON CONFLICT(namespace, key) DO UPDATE SET value=excluded.value",
-                rows,
-            )
-            self._conn.commit()
-            self._dirty = True
+        self._put(rows)
 
     # targets whose last fetch failed, so a partial check doesn't make the rest look stale
 
@@ -734,21 +806,11 @@ class State:
         """Record ``(source, target, message)`` of failing targets, and forget for ``fixed``"""
         now = stamp()
         rows = [
-            ("failing", f"{source}:{target}", json.dumps({"at": now, "message": message}))
+            ("failing", f"{source}:{target}", json.dumps({"at": now, "message": message}, separators=(",", ":")))
             for source, target, message in failed
         ]
         cleared = [("failing", f"{source}:{target}") for source, target in fixed]
-        if not rows and not cleared:
-            return
-        with self._lock:
-            self._conn.executemany("DELETE FROM kv WHERE namespace=? AND key=?", cleared)
-            self._conn.executemany(
-                "INSERT INTO kv (namespace, key, value) VALUES (?,?,?) "
-                "ON CONFLICT(namespace, key) DO UPDATE SET value=excluded.value",
-                rows,
-            )
-            self._conn.commit()
-            self._dirty = True
+        self._put(rows, cleared)
 
     def failing(self) -> dict[Key, dict[str, str]]:
         """``{at, message}`` of each target whose last fetch failed, by ``(source, key)``"""
@@ -781,13 +843,7 @@ class State:
             self.cache_set("app", "last_run_by", by)
 
     def cache_delete(self, namespace: str, keys: Iterable[str]) -> None:
-        rows = [(namespace, key) for key in keys]
-        if not rows:
-            return
-        with self._lock:
-            self._conn.executemany("DELETE FROM kv WHERE namespace=? AND key=?", rows)
-            self._conn.commit()
-            self._dirty = True
+        self._put((), [(namespace, key) for key in keys])
 
     def cache_items(self, namespace: str, prefix: str = "") -> dict[str, str]:
         """``namespace``'s entries whose key starts with ``prefix``"""
@@ -810,20 +866,11 @@ class State:
                     "version": u.version,
                     "title": u.title,
                     "published": stamp(u.published) if u.published else None,
-                }),
+                }, separators=(",", ":")),
             )
             for u in updates
         ]
-        if not rows:
-            return
-        with self._lock:
-            self._conn.executemany(
-                "INSERT INTO kv (namespace, key, value) VALUES (?,?,?) "
-                "ON CONFLICT(namespace, key) DO UPDATE SET value=excluded.value",
-                rows,
-            )
-            self._conn.commit()
-            self._dirty = True
+        self._put(rows)
 
     def latest(self, kind: str = "latest") -> dict[tuple[str, str], dict[str, Any]]:
         """``{version, title, published}`` of each target's newest item, by ``(source, key)``"""
@@ -882,7 +929,7 @@ class State:
                         u.url,
                         u.version,
                         stamp(u.published) if u.published else None,
-                        json.dumps(list(u.tags)),
+                        json.dumps(list(u.tags), separators=(",", ":")),
                         _trim(u.body, INBOX_BODY_LIMIT),
                         now,
                         now if baseline else None,
@@ -1138,7 +1185,7 @@ class State:
                             u.version,
                             stamp(u.published) if u.published else None,
                             stamp(at) if (at := due(u, when)) else None,
-                            json.dumps(list(u.tags)),
+                            json.dumps(list(u.tags), separators=(",", ":")),
                             _trim(u.body, INBOX_BODY_LIMIT),
                             now,
                         ),

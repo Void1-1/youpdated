@@ -1,0 +1,21 @@
+{
+  "description": "Fast mode on: `jitter` and `concurrency` are what it uses, not the config's",
+  "request": {
+    "id": 61,
+    "op": "privacy.set",
+    "fast_mode": true
+  },
+  "events": [],
+  "reply": {
+    "id": 61,
+    "ok": true,
+    "privacy": {
+      "proxy": null,
+      "fast_mode": true,
+      "user_agent": "rotate",
+      "jitter": [0.0, 0.04],
+      "concurrency": 64,
+      "timeout": 20.0
+    }
+  }
+}
