@@ -68,6 +68,20 @@ Trim large fixtures to the part that matters.
 
 The scanners in [scanning/](scanning/) have their own suite, run against captured listings, manifests, and plists in [scanning/tests/fixtures/](scanning/tests/fixtures/): `pip install --no-deps ./scanning`, then `python -m pytest scanning/tests`. CI runs that suite, and the `youpdated scan` smoke test, only on PRs and pushes that change `scanning/` or the youpdated code it relies on, listed in [tests.yml](.github/workflows/tests.yml) (scheduled and release runs always include it). Trim captures to a few generic entries before committing.
 
+## Docs
+
+The pages in [docs/](docs/) must be readable on GitHub and are also built into the docs site with [Zensical](https://zensical.org), set up in [zensical.toml](zensical.toml). Its home page and a few other pages show root files (README.md, CHANGELOG.md, this file, ...), so edit those, not their stand-ins in docs/. Pages have no front matter, which GitHub would show as a table: a page's tags go at the end of zensical.toml. To preview it as you edit:
+
+```sh
+python3 -m venv .venv-docs
+.venv-docs/bin/pip install -r website/requirements.txt
+.venv-docs/bin/python -m zensical serve      # http://localhost:8000/youpdated/
+```
+
+Before sending a change, build it and check every link: `.venv-docs/bin/python -m zensical build --strict && python3 website/check_links.py`. CI runs this, and the check also fails if a page loads anything from another host. The site is published when a CLI release is, and again when an app release is, for the download buttons. Pre-releases don't publish it.
+
+News posts (docs/blog/posts/, one file each) and the banner at the top of every page (overrides/announcement.html) are published from main as soon as they are pushed, on top of the released docs. Posts have front matter, unlike other pages (except docs/add.md, which is only for the site): a `date:` and a `title:`. [docs/blog/index.md](docs/blog/index.md) has an example.
+
 ## Adding a source
 
 Read [ADDING_SOURCES.md](ADDING_SOURCES.md), it builds a complete working source.

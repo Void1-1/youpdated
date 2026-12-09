@@ -1,0 +1,418 @@
+/* Docs site theme */
+
+:root,
+[data-md-color-scheme='default'] {
+  --md-primary-fg-color: #006c7d;
+  --md-primary-fg-color--light: #3abbb1;
+  --md-primary-fg-color--dark: #005261;
+  --md-accent-fg-color: #00899e;
+  --md-accent-fg-color--transparent: rgba(0, 137, 158, 0.1);
+}
+
+[data-md-color-scheme='slate'] {
+  --md-primary-fg-color: #006c7d;
+  --md-primary-fg-color--light: #3abbb1;
+  --md-primary-fg-color--dark: #005261;
+  --md-accent-fg-color: #3abbb1;
+  --md-accent-fg-color--transparent: rgba(58, 187, 177, 0.1);
+  --md-typeset-a-color: #5cc8bf;
+}
+
+.yp-hero {
+  text-align: center;
+  margin: 1rem 0 2.5rem;
+}
+
+.yp-hero p {
+  font-size: 1.05rem;
+}
+
+/* Buttons: compact, a solid primary and outlined secondaries, instead of the theme's large grey pills */
+.md-typeset .md-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.55em 1.1em;
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: 0.4rem;
+  background-color: transparent;
+  color: var(--md-default-fg-color);
+  font-size: 0.8em;
+  font-weight: 600;
+  line-height: 1.4;
+  /* Buttons starting with an icon and ones starting with text line up */
+  vertical-align: middle;
+  transition:
+    color 125ms,
+    background-color 125ms,
+    border-color 125ms;
+}
+
+.md-typeset .md-button:focus,
+.md-typeset .md-button:hover {
+  border-color: var(--md-accent-fg-color);
+  background-color: var(--md-accent-fg-color--transparent);
+  color: var(--md-accent-fg-color);
+  opacity: 1;
+}
+
+.md-typeset .md-button--primary {
+  border-color: var(--md-primary-fg-color);
+  background-color: var(--md-primary-fg-color);
+  color: #fff;
+}
+
+.md-typeset .md-button--primary:focus,
+.md-typeset .md-button--primary:hover {
+  border-color: var(--md-primary-fg-color--dark);
+  background-color: var(--md-primary-fg-color--dark);
+  color: #fff;
+}
+
+.md-typeset .md-button .twemoji svg {
+  width: 1.05em;
+  height: 1.05em;
+}
+
+/* :youpdated-add: and :youpdated-add-mono: (docs/assets/icons/youpdated/) need more room for the plus in their badge to read */
+.md-typeset .twemoji:has(> .yp-add-icon) {
+  height: 1.4em;
+  vertical-align: middle;
+}
+
+.md-typeset .md-button .twemoji .yp-add-icon {
+  width: 1.4em;
+  height: 1.4em;
+  max-height: none;
+}
+
+.yp-hero .md-button {
+  margin: 0.2rem;
+}
+
+.yp-hero h1 {
+  margin: 0 0 1rem;
+}
+
+.md-header__inner,
+.md-main__inner,
+.md-footer__inner,
+.md-footer-meta__inner {
+  max-width: none;
+  padding-inline: 1rem;
+}
+
+.md-social {
+  margin-inline: 0.2rem;
+}
+
+.md-content {
+  padding-inline: 1.2rem;
+}
+
+.md-content > .md-path,
+.md-content > .md-content__inner {
+  max-width: 46rem;
+  margin-inline: auto !important;
+}
+
+/* GitHub and PyPI in the header (overrides/partials/header.html) */
+.yp-official {
+  display: flex;
+  flex: none;
+  gap: 0.2rem;
+  margin-left: 0.4rem;
+}
+
+.yp-official__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: 0.2rem;
+  color: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0.9;
+  transition:
+    background-color 125ms,
+    opacity 125ms;
+}
+
+.yp-official__link:hover,
+.yp-official__link:focus-visible {
+  background-color: rgba(255, 255, 255, 0.12);
+  opacity: 1;
+}
+
+.yp-official__link svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentcolor;
+}
+
+/* Icons only where the header is short of room */
+@media screen and (max-width: 59.984375em) {
+  .yp-official__name {
+    display: none;
+  }
+}
+
+/* GitHub and PyPI on the home page */
+.yp-hero .yp-hero__official {
+  margin-top: 0.8rem;
+  font-size: 0.8rem;
+}
+
+.yp-hero__official a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0 0.5rem;
+}
+
+.yp-hero__official .twemoji svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+
+/* The banner (overrides/announcement.html) */
+.md-banner {
+  background: linear-gradient(90deg, #003a44, #005c6a 55%, #00737f);
+  color: #fff;
+}
+
+.md-banner__inner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: none;
+  margin: 0;
+  padding: 0.5rem 1rem 0.5rem 1.6rem;
+}
+
+.md-banner__button {
+  order: 1;
+  flex: none;
+  float: none;
+  margin: 0 0 0 auto;
+  color: inherit;
+  opacity: 0.75;
+  transition: opacity 125ms;
+}
+
+.md-banner__button:hover,
+.md-banner__button:focus-visible {
+  opacity: 1;
+}
+
+.yp-banner__icon {
+  display: flex;
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  padding: 0.2rem;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 15%);
+}
+
+.yp-banner__icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.md-banner .md-typeset .yp-banner__text {
+  margin: 0;
+  font-weight: 500;
+}
+
+.md-banner .md-typeset .yp-banner__text a {
+  color: #fff;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  white-space: nowrap;
+}
+
+.md-banner .md-typeset .yp-banner__text a::after {
+  content: ' →';
+}
+
+@media screen and (max-width: 59.984em) {
+  .md-banner__inner {
+    padding-right: 1.6rem;
+  }
+}
+
+/* add-buttons.md: the icons at a size to see, and the self-contained button */
+.md-typeset td .twemoji:has(> .yp-add-icon) {
+  height: 2.2em;
+}
+
+.md-typeset td .twemoji > .yp-add-icon {
+  width: 2.2em;
+  height: 2.2em;
+  max-height: none;
+}
+
+.yp-demo {
+  margin: 1em 0;
+}
+
+/* The /add/ page (add.md) */
+.yp-add__value code {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.4em 0.7em;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+/* The same as the theme's h2, which this page can't use (add.md for why) */
+.md-typeset .yp-add__heading {
+  margin: 1.6em 0 0.64em;
+  font-size: 1.5em;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.4;
+}
+
+[data-md-color-scheme='slate'] .yp-add__heading {
+  color: #fff;
+}
+
+.yp-add .md-button {
+  font-size: 0.95em;
+  margin: 0.4em 0;
+}
+
+/* Thin scrollbars everywhere, matching the theme's sidebars and code blocks. The theme only thins
+   those, leaving the page, tables, and search results with the browser's full-width bar. `*` has
+   no specificity, so the theme's own rules (hidden bars on the tab strips) still win. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--md-default-fg-color--lighter) transparent;
+}
+
+/* Browsers without scrollbar-width (older Safari) fall back to the WebKit pseudo-elements. Chrome
+   ignores these once scrollbar-width is set, which is why they sit behind @supports. */
+@supports not (scrollbar-width: thin) {
+  ::-webkit-scrollbar {
+    width: 0.3rem;
+    height: 0.3rem;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--md-default-fg-color--lighter);
+    border-radius: 0.3rem;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* Split Add to Youpdated button (website/buttons.py, { .cli }): the link, a divider, and "CLI", which copies the command */
+/* Several add buttons in one paragraph (website/buttons.py) */
+.md-typeset .yp-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.yp-split {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.md-typeset .yp-split > .md-button {
+  margin: 0;
+  border-right-width: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.md-typeset .yp-split .yp-split__cli,
+.md-typeset .yp-split .yp-split__cli:focus,
+.md-typeset .yp-split .yp-split__cli:hover {
+  justify-content: center;
+  min-width: 5.4em;
+  margin: 0;
+  padding-inline: 0.9em;
+  border-left-color: rgba(255, 255, 255, 0.4);
+  border-radius: 0 0.4rem 0.4rem 0;
+  font-family: inherit;
+  cursor: pointer;
+  appearance: none;
+}
+
+/* An add button inside a sentence (website/buttons.py): smaller, so the line's spacing barely
+   changes, and on the text's baseline rather than centered on it. After the split rules, which
+   it narrows the same way. */
+.md-typeset .yp-inline {
+  margin: 0 0.15em;
+  vertical-align: baseline;
+}
+
+.md-typeset .md-button.yp-inline,
+.md-typeset .yp-inline > .md-button,
+.md-typeset .yp-inline > .yp-split__cli,
+.md-typeset .yp-inline > .yp-split__cli:focus,
+.md-typeset .yp-inline > .yp-split__cli:hover {
+  gap: 0.3em;
+  padding: 0.1em 0.6em;
+  font-size: 0.75em;
+  line-height: 1.5;
+}
+
+.md-typeset .yp-inline > .yp-split__cli,
+.md-typeset .yp-inline > .yp-split__cli:focus,
+.md-typeset .yp-inline > .yp-split__cli:hover {
+  min-width: 4em;
+}
+
+.md-typeset .yp-inline .twemoji:has(> .yp-add-icon),
+.md-typeset .yp-inline .twemoji .yp-add-icon {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+/* News (docs/blog/): a divider between the page's intro and its posts, and each post on a card
+   of its own, so where one ends and the next begins is plain. The archive pages list posts the
+   same way. */
+.md-typeset .yp-news__posts {
+  margin: 2.4rem 0 -0.4rem;
+  padding-top: 1.6rem;
+  border-top: 0.05rem solid var(--md-default-fg-color--lighter);
+}
+
+.md-typeset .md-tags + .yp-news__posts {
+  margin-top: 1.2rem;
+}
+
+.md-post--excerpt {
+  margin: 1.2rem 0;
+  padding: 1rem 1.2rem 1.2rem;
+  border: 0.05rem solid var(--md-default-fg-color--lightest);
+  border-radius: 0.6rem;
+  background-color: color-mix(
+    in srgb,
+    var(--md-default-fg-color) 3%,
+    transparent
+  );
+}
+
+.md-post--excerpt:hover {
+  border-color: var(--md-default-fg-color--lighter);
+}
+
+.md-post--excerpt .md-post__content > :last-child {
+  margin-bottom: 0;
+}
+
+.md-post--excerpt .md-post__content > h2:first-child {
+  margin-top: 0.2em;
+}

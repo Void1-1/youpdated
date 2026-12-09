@@ -1,9 +1,10 @@
 name: issue triage
 
 # Keeps GitHub's native issue status in step with milestones and pull requests,
-# and labels new issues and PRs. Issue types (Bug, Feature, Task) come from the
-# issue forms, not from here. Statuses are picked by category (backlog, planned,
-# started, ...), so renaming one in the repository settings doesn't break this.
+# and labels new issues and PRs. Issue types (Bug, Feature, Task), and the app and
+# website labels of bugs, come from the issue forms, not from here. Statuses are
+# picked by category (backlog, planned, started, ...), so renaming one in the
+# repository settings doesn't break this.
 #
 #   Issue opened or added to a milestone -> Todo, if it was in Backlog
 #   Issue removed from its milestone     -> Backlog, if it was Todo
@@ -19,29 +20,33 @@ name: issue triage
 #
 #   PR changes files                     -> by path, from .github/labeler.yml
 #   Issue or PR opened mentioning a      -> privacy / accessibility /
-#     proxy, Tor, telemetry, VoiceOver,     youpdated-scanning
-#     youpdated-scanning, a scanner...
-#   Bug filed against an app             -> app
-#   PR closes an issue                   -> the issue's descriptive labels
+#     proxy, Tor, telemetry, VoiceOver,     youpdated-scanning / website
+#     youpdated-scanning, the docs site...
+#   PR closes an issue                   -> each gets the other's labels. If several
+#                                           PRs close it, the issue only gets labels
+#                                           they all have, and they get none from it
 #
 # pull_request_target runs this file from main, with a token that can write to
 # issues even for PRs from forks. Nothing here checks out or runs PR code.
 
 on:
   issues:
-    types: [opened, milestoned, demilestoned, closed, reopened]
+    types: [opened, milestoned, demilestoned, closed, reopened, labeled]
   pull_request_target:
-    types: [opened, reopened, edited, synchronize, ready_for_review, converted_to_draft, closed]
+    types: [opened, reopened, edited, synchronize, ready_for_review, converted_to_draft, closed, labeled]
 
 permissions:
   contents: read
 
+# labeled has its own group: only one run can wait in a group, so a burst of
+# labels would otherwise cancel a waiting opened or synchronize run
 concurrency:
-  group: triage-${{ github.event.issue.number || github.event.pull_request.number }}
+  group: triage-${{ github.event.action == 'labeled' && 'labeled-' || '' }}${{ github.event.issue.number || github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
   status:
+    if: github.event.action != 'labeled'
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -164,67 +169,145 @@ jobs:
       pull-requests: write
       contents: read
     steps:
-      - if: github.event_name == 'pull_request_target' && github.event.action != 'closed'
+      - if: >-
+          github.event_name == 'pull_request_target' &&
+          !contains(fromJSON('["closed", "labeled"]'), github.event.action)
         uses: actions/labeler@v7
 
-      # Labels by wording and by linked issues. Only ever adds: a label someone
-      # removed by hand stays removed unless the text that earned it is new.
-      - if: >-
-          (github.event_name == 'issues' && github.event.action == 'opened') ||
-          (github.event_name == 'pull_request_target' &&
-           contains(fromJSON('["opened", "reopened", "edited"]'), github.event.action))
+      # Labels by wording. Only on the first look, so editing a typo doesn't bring
+      # back a label someone took off.
+      - if: github.event.action == 'opened'
         uses: actions/github-script@v9
         with:
           script: |
             const { owner, repo } = context.repo;
-            const action = context.payload.action;
-            const pr = context.payload.pull_request;
-            const item = pr ?? context.payload.issue;
+            const item = context.payload.pull_request ?? context.payload.issue;
             const add = new Set();
 
-            // Wording. Only on the first look, so editing a typo doesn't bring back a
-            // label someone took off. Template comments are dropped first, so the PR
-            // template's own words never count. Keep these to terms that rarely mean
-            // anything else here: "anonymous" and "tracking" are out, because of
-            // anonymous registry tokens and "tracking a package". Bare "scanning" is
-            // out too, because of CodeQL's code scanning.
-            if (action === "opened") {
-              const text = `${item.title}\n${item.body ?? ""}`.replace(/<!--[\s\S]*?-->/g, "");
-              const keywords = {
-                privacy: /\b(prox(y|ies)|tor|socks5?h?|telemetry|anonymity|fingerprint(ing)?|user[- ]agents?)\b/i,
-                accessibility: /\b(accessibility|a11y|screen ?readers?|voiceover|narrator|nvda|jaws|high contrast|reduced? motion|dynamic type|keyboard navigation)\b/i,
-                // youpdated-scanning, youpdated_scanning, youpdated[scanning], `youpdated scan`
-                "youpdated-scanning": /\byoupdated(?:[-_ ]scanning|\[scanning\]| scan\b)|\bscanners?\b/i,
-              };
-              for (const [label, re] of Object.entries(keywords)) if (re.test(text)) add.add(label);
-            }
-
-            // The bug form's "Where it happened" answer lands in the body under its heading.
-            if (!pr && /^(Mac|Windows) app \(beta\)\r?$/m.test(item.body ?? "")) add.add("app");
-
-            // A PR inherits what describes the issues it closes ("Fixes #N", or linked
-            // in the sidebar). Not triage labels like question or help wanted, which
-            // are about the issue's discussion, not the change.
-            if (pr) {
-              const inherit = new Set(["app", "platform", "privacy", "accessibility", "source request", "documentation", "youpdated-scanning"]);
-              const linked = await github.graphql(`
-                query($owner: String!, $repo: String!, $number: Int!) {
-                  repository(owner: $owner, name: $repo) {
-                    pullRequest(number: $number) {
-                      closingIssuesReferences(first: 20) {
-                        nodes { repository { nameWithOwner } labels(first: 50) { nodes { name } } }
-                      }
-                    }
-                  }
-                }`, { owner, repo, number: pr.number });
-              for (const n of linked.repository.pullRequest.closingIssuesReferences.nodes) {
-                if (n.repository.nameWithOwner !== `${owner}/${repo}`) continue;
-                for (const l of n.labels.nodes) if (inherit.has(l.name)) add.add(l.name);
-              }
-            }
+            // Template comments are dropped first, so the PR template's own words never
+            // count. Keep these to terms that rarely mean anything else here:
+            // "anonymous" and "tracking" are out, because of anonymous registry tokens
+            // and "tracking a package". Bare "scanning" is out too, because of CodeQL's
+            // code scanning, and so is bare "website", because of the sites people
+            // want to track.
+            const text = `${item.title}\n${item.body ?? ""}`.replace(/<!--[\s\S]*?-->/g, "");
+            const keywords = {
+              privacy: /\b(prox(y|ies)|tor|socks5?h?|telemetry|anonymity|fingerprint(ing)?|user[- ]agents?)\b/i,
+              accessibility: /\b(accessibility|a11y|screen ?readers?|voiceover|narrator|nvda|jaws|high contrast|reduced? motion|dynamic type|keyboard navigation)\b/i,
+              // youpdated-scanning, youpdated_scanning, youpdated[scanning], `youpdated scan`
+              "youpdated-scanning": /\byoupdated(?:[-_ ]scanning|\[scanning\]| scan\b)|\bscanners?\b/i,
+              // docs site, documentation website, Youpdated's website, the site's generator
+              website: /\b(?:docs?|documentation|youpdated(?:['’]s)?) (?:web)?site\b|\bzensical\b/i,
+            };
+            for (const [label, re] of Object.entries(keywords)) if (re.test(text)) add.add(label);
 
             const have = new Set(item.labels.map(l => l.name));
             const labels = [...add].filter(l => !have.has(l));
             if (!labels.length) return;
             await github.rest.issues.addLabels({ owner, repo, issue_number: item.number, labels });
             core.info(`#${item.number}: + ${labels.join(", ")}`);
+
+      # Copies labels between a PR and the issues it closes ("Fixes #N", or linked in
+      # the sidebar), never removing any. Runs after the steps above because labels
+      # added with the workflow's own token don't start a labeled run. Linking in the
+      # sidebar doesn't start one either, so that waits for the next event.
+      - if: github.event_name == 'pull_request_target' || (github.event.action == 'labeled' && !github.event.issue.pull_request)
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+
+            // About one side only: skip-actions holds back a PR's CI, and the other
+            // two are about an issue's discussion, not the change.
+            const unshared = new Set(["skip-actions", "question", "help wanted"]);
+
+            // Each item is read once, before anything is added, so labels added by
+            // this run don't affect what it decides next.
+            const cache = new Map();
+            async function load(number) {
+              if (cache.has(number)) return cache.get(number);
+              const r = await github.graphql(`
+                query($owner: String!, $repo: String!, $number: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    issueOrPullRequest(number: $number) {
+                      ... on Issue {
+                        labels(first: 100) { nodes { name } }
+                        timelineItems(last: 100, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]) { nodes { ...change } }
+                        links: closedByPullRequestsReferences(first: 50, includeClosedPrs: true) {
+                          nodes { number state repository { nameWithOwner } }
+                        }
+                      }
+                      ... on PullRequest {
+                        labels(first: 100) { nodes { name } }
+                        timelineItems(last: 100, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]) { nodes { ...change } }
+                        links: closingIssuesReferences(first: 50) {
+                          nodes { number repository { nameWithOwner } }
+                        }
+                      }
+                    }
+                  }
+                }
+                fragment change on Node {
+                  __typename
+                  ... on LabeledEvent { createdAt label { name } }
+                  ... on UnlabeledEvent { createdAt label { name } }
+                }`, { owner, repo, number });
+              const i = r.repository.issueOrPullRequest;
+              // When each label was last added and removed. ISO times, so they
+              // compare as strings.
+              const added = {}, removed = {};
+              for (const e of i.timelineItems.nodes) {
+                (e.__typename === "LabeledEvent" ? added : removed)[e.label.name] = e.createdAt;
+              }
+              const item = {
+                number, added, removed,
+                labels: new Set(i.labels.nodes.map(l => l.name).filter(l => !unshared.has(l))),
+                // A PR closed without merging doesn't close anything
+                links: i.links.nodes
+                  .filter(n => n.repository.nameWithOwner === `${owner}/${repo}` && n.state !== "CLOSED")
+                  .map(n => n.number),
+              };
+              cache.set(number, item);
+              return item;
+            }
+
+            // A label taken off `to` stays off, unless it was added to `from` after that
+            const wants = (to, from, label) =>
+              !to.labels.has(label) && (from.added[label] ?? "") >= (to.removed[label] ?? "");
+
+            // Whether a PR has a label because of another issue it closes. That one
+            // says nothing about this issue.
+            const borrowed = (pr, issue, siblings, label) => siblings.some(s =>
+              s.number !== issue.number && s.labels.has(label) &&
+              (s.added[label] ?? "") < (pr.added[label] ?? ""));
+
+            const plan = new Map();
+            const give = (to, label) => plan.set(to.number, (plan.get(to.number) ?? new Set()).add(label));
+
+            const number = (context.payload.pull_request ?? context.payload.issue).number;
+            const issues = context.payload.pull_request ? (await load(number)).links : [number];
+            for (const n of issues) {
+              const issue = await load(n);
+              const prs = [];
+              for (const p of issue.links) prs.push(await load(p));
+              if (!prs.length) continue;
+
+              // With several PRs, only a label on all of them surely fits the issue
+              for (const label of prs[0].labels) {
+                if (!prs.every(p => p.labels.has(label))) continue;
+                for (const p of prs) {
+                  const siblings = [];
+                  for (const s of p.links) siblings.push(await load(s));
+                  if (wants(issue, p, label) && !borrowed(p, issue, siblings, label)) give(issue, label);
+                }
+              }
+              // ... and there's no telling which of them an issue's label is about
+              if (prs.length === 1) {
+                for (const label of issue.labels) if (wants(prs[0], issue, label)) give(prs[0], label);
+              }
+            }
+
+            for (const [issue_number, labels] of plan) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [...labels] });
+              core.info(`#${issue_number}: + ${[...labels].join(", ")}`);
+            }

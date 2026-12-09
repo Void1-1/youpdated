@@ -17,6 +17,10 @@
 </p>
 
 <p align="center">
+  <a href="https://void1-1.github.io/youpdated/add/#url=https%3A%2F%2Fgithub.com%2FVoid1-1%2Fyoupdated"><img src="https://raw.githubusercontent.com/Void1-1/youpdated/main/docs/assets/badges/add-to-youpdated.svg" alt="Add to Youpdated" height="28"></a>
+</p>
+
+<p align="center">
   <a href="#get-started">Get started</a> ·
   <a href="#sources">Sources</a> ·
   <a href="https://github.com/Void1-1/youpdated/blob/main/docs/macos-app.md">Youpdated MacOS App (beta)</a> ·
@@ -25,6 +29,8 @@
   <a href="#learn-more">Docs</a>
 </p>
 
+<!-- The docs site's home page shows from here to the end marker. -->
+<!-- --8<-- [start:site] -->
 ```text
 ╭─ steam ──────────────────────────────────────────────────────────╮
 │ Team Fortress 2  (440)                                           │
@@ -188,6 +194,8 @@ youpdated uninstall          # remove Youpdated and its files
 - **Everything stays local.** Nothing is sent anywhere except the sites you choose to watch.
 - **Optional extras:** route everything through Tor or another proxy, and encrypt your config with a passphrase.
 
+<!-- --8<-- [end:site] -->
+
 ## Learn more
 
 - [Youpdated for Mac](https://github.com/Void1-1/youpdated/blob/main/docs/macos-app.md): the menu bar app, in beta
@@ -199,4 +207,5 @@ youpdated uninstall          # remove Youpdated and its files
 - [Encryption at rest](https://github.com/Void1-1/youpdated/blob/main/docs/encryption.md): lock your config and history behind a passphrase
 - [Troubleshooting](https://github.com/Void1-1/youpdated/blob/main/docs/troubleshooting.md): common issues, and more about uninstalling
 - [Library](https://github.com/Void1-1/youpdated/blob/main/docs/library.md): use Youpdated from Python as a dependency tracker or to check for your own program's releases
+- ["Add to Youpdated" buttons](https://github.com/Void1-1/youpdated/blob/main/docs/add-buttons.md): let people follow your project in one click, from your site or README
 - [Contributing](https://github.com/Void1-1/youpdated/blob/main/CONTRIBUTING.md): installing from source, running the tests, and [adding a source](https://github.com/Void1-1/youpdated/blob/main/ADDING_SOURCES.md)

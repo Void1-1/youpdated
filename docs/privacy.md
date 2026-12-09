@@ -83,3 +83,11 @@ settings:
 or `youpdated check --fast` for one check. Each host is paced on its own instead of each site, though platforms that rate limit their subdomains together still share one. A host can have several requests in flight at once: 4 to start, up to 8 while it answers cleanly, with starts up to 0.04s apart instead of `jitter`, though a few can go out together after a wait. A platform whose subdomains share one gets up to 2 at once. Up to 64 requests are in flight across hosts, or `concurrency` if that's set higher. A `concurrency` under 4, the default, is followed in fast mode. When a host rate limits (429), refuses (403), fails (5xx), or doesn't answer, its window halves and it gets up to half as many requests/second as before, down to one every 2s. Each clean answer then raises that a little, until it's gone.
 
 > **Fast mode trades privacy for speed.** Requests with it look automated. Sites are more likely to rate limit or block the IP, and they're easier to single out from other traffic and link together, even through `settings.privacy.proxy` or Tor. Every check run in fast mode warns about this.
+
+<!-- site-only
+## This website
+
+The site has no analytics, ads, or cookies, and loads nothing from other hosts. Your browser stores your theme choice, which tab you picked in code examples, and whether you closed the banner. None of it is sent anywhere. What's in an "Add to Youpdated" link stays in your browser too, unless you open it in Youpdated.
+
+The site is hosted on GitHub Pages, and [GitHub logs visitors' IP addresses](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection) for security. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+-->
