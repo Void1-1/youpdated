@@ -14,6 +14,7 @@ Everything Youpdated watches, and how, is in a YAML file. `youpdated init` write
 - [Tracking the latest release](#tracking-the-latest-release)
 - [How long history is kept](#how-long-history-is-kept)
 - [Checking your config](#checking-your-config)
+- [Upgrading to v1](#upgrading-to-v1)
 
 ## Where is the config
 
@@ -25,7 +26,7 @@ Everything Youpdated watches, and how, is in a YAML file. `youpdated init` write
 | Linux | `~/.config/youpdated/configs/default.yaml` | `~/.local/share/youpdated/history/default-state.sqlite3` |
 | Windows | `%LOCALAPPDATA%\youpdated\configs\default.yaml` | `%LOCALAPPDATA%\youpdated\history\default-state.sqlite3` |
 
-A setup made before named configs keeps its `config.yaml` and `state.sqlite3` directly in the `youpdated` folder, and they keep working there. Nothing is moved on its own. `youpdated configs migrate` moves both into `configs/` and `history/`: if you use the apps, update your app version first. A `configs/default.yaml` always wins over an old `config.yaml`, and `check` warns that the old one is ignored.
+A setup made before named configs keeps its `config.yaml` and `state.sqlite3` directly in the `youpdated` folder, and they keep working there until v1.0.0. `youpdated migrate` moves both into `configs/` and `history/` (see [Upgrading to v1](#upgrading-to-v1)). A `configs/default.yaml` always wins over an old `config.yaml`, and `check` warns that the old one is ignored.
 
 Four locations are checked when running, in the following order, and the first one found is used:
 
@@ -90,6 +91,9 @@ More details and options beyond the [basics](../README.md#where-to-find-identifi
 Every source entry takes **a bare value** or **a mapping**. The bare value is the simplest form; mappings can add more options.
 
 ```yaml
+about:
+  version: 1                         # the config's format
+
 settings:                            # run-wide options
   privacy:
     # proxy: socks5://127.0.0.1:9050 # Tor's default SOCKS port
@@ -537,3 +541,24 @@ youpdated check --test -v
 ```
 
 That validates the file and prints every URL it would fetch. Config mistakes exit `1` with a message for the issue. An entry a source can't read is listed in the `problems` panel while the rest are checked, and with `--fail-on-error` it exits `2`.
+
+A config's top level holds only `about`, `settings`, `ignore`, `versions`, and `sources`. Any other key is an error.
+
+## Upgrading to v1
+
+v1.0.0 reads only configs and history in the v1 format, and v0.7.0 is the last release that converts older beta ones. Run it once before upgrading:
+
+```sh
+youpdated migrate --test    # list what would change
+youpdated migrate           # change it
+```
+
+With no `-c` specified, every config in the app folder is migrated with its own history: the default and each named config. A config kept elsewhere, like a project's `youpdated.yaml`, is migrated with `-c PATH`. An encrypted one asks for its passphrase, or reads it from `$YOUPDATED_PASSPHRASE_<NAME>` or `$YOUPDATED_PASSPHRASE`. Comments and layout are kept. What it changes:
+
+- the default `config.yaml` and `state.sqlite3` from before named configs move into `configs/` and `history/`
+- `privacy`, `notify`, `expiry`, `track_latest`, and `editor` at the top level move under `settings:`
+- `github:` entries are listed under `git:`, where they read the same, and so is `github` in `ignore:` and `versions:`
+- `about: version: 1` marks the config as the v1 format
+- the history is upgraded, and marked as the v1 format
+
+Until it's run, `check` warns that the config is from before the v1 format. The Mac and Windows apps (with engine v0.7.0) migrate their config and history on their own the first time they open them. If history from v0.3.1 or earlier is migrated, run one `check` with v0.7.0 as well, so its GitHub releases are recorded by tag; `migrate` says when.

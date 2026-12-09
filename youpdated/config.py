@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import subprocess
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -132,6 +133,8 @@ class Config:
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     # editor `youpdated edit` opens
     editor: str | None = None
+    # `about: version:`, the config's format
+    version: int | None = None
     path: Path | None = None
     # Shown on check and edit, but not errors
     warnings: list[str] = field(default_factory=list)
@@ -177,7 +180,7 @@ def named_state_path(name: str) -> Path:
 
 
 def legacy_config_path() -> Path:
-    """Where the default config used to be located. `youpdated configs migrate` moves it"""
+    """Where the default config used to be located. `youpdated migrate` moves it"""
     return config_dir() / LEGACY_CONFIG_NAME
 
 
@@ -260,6 +263,8 @@ def load_config(
 ) -> Config:
     path = require_config(explicit)
     config = parse_config_text(read_config_text(path, passphrase), path, allow_empty=allow_empty)
+    if needs_migrating(config) and not any("youpdated migrate" in w for w in config.warnings):
+        config.warnings.append(migrate_warning(path))
     ignored = ignored_legacy_config() if path == named_config_path(DEFAULT_NAME) else None
     if ignored is not None:
         config.warnings.append(
@@ -267,6 +272,13 @@ def load_config(
             "want from it, then delete it"
         )
     return config
+
+
+def needs_migrating(config: Config) -> bool:
+    """A config file `youpdated migrate` still has to update"""
+    return config.version is None or (
+        config.path is not None and config.path == legacy_config_path()
+    )
 
 
 def parse_config_text(
@@ -328,6 +340,8 @@ def parse_config(
     if not isinstance(raw, dict):
         raise ConfigError(f"{where}top level must be a mapping")
 
+    _check_sections(raw, where)
+    version = _parse_about(raw.get("about"), where)
     settings, legacy = _settings(raw, where)
     privacy = _parse_privacy(settings.get("privacy") or {}, where, default_user_agent)
 
@@ -365,6 +379,7 @@ def parse_config(
         ),
         notify=_parse_notify(settings.get("notify"), where),
         editor=_parse_editor(settings.get("editor"), where),
+        version=version,
         path=path,
         warnings=[legacy_settings_warning(legacy, fix_hint=fix_hint)] if legacy else [],
     )
@@ -372,18 +387,72 @@ def parse_config(
 
 # Run-wide options, under `settings:`. `ignore:`, `versions:`, `sources:` are top level
 SETTINGS_KEYS = ("privacy", "notify", "expiry", "track_latest", "notify_upcoming", "editor")
-_LEGACY_KEYS = ("privacy", "notify", "expiry", "track_latest", "editor")
+LEGACY_SETTINGS = ("privacy", "notify", "expiry", "track_latest", "editor")
 _TOP_LEVEL_KEYS = ("ignore", "versions", "sources")
+# Every top-level key a config may have
+SECTIONS = ("about", "settings", *_TOP_LEVEL_KEYS)
+
+# The config format, `about: version:`.
+CONFIG_FORMAT = 1
+ABOUT_KEYS = ("version",)
+
+
+def migrate_warning(path: Path) -> str:
+    """For a config `youpdated migrate` hasn't updated"""
+    named = path.parent == configs_dir() or path == legacy_config_path()
+    quote = subprocess.list2cmdline if os.name == "nt" else shlex.join
+    command = "youpdated migrate" if named else f"youpdated migrate -c {quote([str(path)])}"
+    return (
+        f"this config is from before Youpdated v1, which v1.0.0 won't read. "
+        f"Run `{command}` to update it"
+    )
 
 
 def legacy_settings_warning(keys: list[str], *, fix_hint: bool = True) -> str:
     """Settings still at the top level, accepted until v1.0.0
 
-    ``fix_hint`` points at `youpdated edit`, which a library's host may not have
+    ``fix_hint`` points at `youpdated migrate`, which a library's host may not have
     """
     named = ", ".join(f"`{key}`" for key in keys)
     warning = f"{named} {'belongs' if len(keys) == 1 else 'belong'} under `settings:`, and will stop working as is in v1.0.0"
-    return f"{warning}. Run `youpdated edit` to fix" if fix_hint else warning
+    return f"{warning}. Run `youpdated migrate` to fix" if fix_hint else warning
+
+
+def _parse_about(raw: Any, where: str) -> int | None:
+    """`about: version:`"""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where}`about` must be a mapping with `version: {CONFIG_FORMAT}`")
+    unknown = set(raw) - set(ABOUT_KEYS)
+    if unknown:
+        raise ConfigError(
+            f"{where}unknown `about` option(s): {', '.join(sorted(map(str, unknown)))}; "
+            f"expected {', '.join(ABOUT_KEYS)}"
+        )
+    version = raw.get("version")
+    if version is None:
+        return None
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise ConfigError(
+            f"{where}`about.version` must be the config's format number, {CONFIG_FORMAT}; "
+            f"got `{version}`"
+        )
+    if version > CONFIG_FORMAT:
+        raise ConfigError(
+            f"{where}this config is format {version}. This version reads "
+            f"format {CONFIG_FORMAT}: update Youpdated to use this config."
+        )
+    return version
+
+
+def _check_sections(raw: dict[Any, Any], where: str) -> None:
+    unknown = [str(key) for key in raw if key not in SECTIONS and key not in LEGACY_SETTINGS]
+    if unknown:
+        raise ConfigError(
+            f"{where}unknown top-level section(s): {', '.join(f'`{key}`' for key in unknown)}; "
+            f"expected {', '.join(SECTIONS)}"
+        )
 
 
 def _settings(raw: dict[Any, Any], where: str) -> tuple[dict[str, Any], list[str]]:
@@ -407,7 +476,7 @@ def _settings(raw: dict[Any, Any], where: str) -> tuple[dict[str, Any], list[str
             f"{where}unknown `settings` option(s): {', '.join(sorted(map(str, unknown)))}; "
             f"expected {', '.join(SETTINGS_KEYS)}"
         )
-    legacy = [key for key in _LEGACY_KEYS if key in raw]
+    legacy = [key for key in LEGACY_SETTINGS if key in raw]
     both = [key for key in legacy if key in section]
     if both:
         raise ConfigError(
@@ -881,6 +950,9 @@ INIT_CONFIG = """\
 # youpdated config. Add to it with `youpdated add`, or edit it with `youpdated edit`.
 # Every option: https://void1-1.github.io/youpdated/configuration/
 
+about:
+  version: 1   # the config's format
+
 settings:
   privacy:
     # proxy: socks5://127.0.0.1:9050   # route every request through a proxy, like Tor
@@ -906,6 +978,9 @@ sources:
 # A full config, every source and most options for tests and as a reference
 EXAMPLE_CONFIG = """\
 # youpdated config: every source entry is a bare value or a mapping.
+
+about:
+  version: 1   # the config's format
 
 settings:
   privacy:

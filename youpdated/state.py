@@ -46,7 +46,7 @@ LOCK_TIMEOUT = 60.0
 # The client name an engine check's `hello` sent, when `last_run_by` is `app`
 LAST_RUN_CLIENT = ("app", "last_run_client")
 
-_SCHEMA = """
+SCHEMA = """
 CREATE TABLE IF NOT EXISTS seen (
     source     TEXT NOT NULL,
     target     TEXT NOT NULL,
@@ -201,6 +201,106 @@ class StateBusy(StateError):
     """Another run held the history past the lock timeout"""
 
 
+SCHEMA_VERSION = 1
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("PRAGMA user_version").fetchone()[0])
+
+
+def upgrade(conn: sqlite3.Connection, *, compact: bool = True) -> list[str]:
+    """Bring a database written by an older version up to the current schema
+
+    ``compact`` rebuilds the tables of a history from 0.7.0b2 or earlier, see
+    :func:`_compact`. A read-only open leaves them as they are.
+    """
+    changes: list[str] = []
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(seen)")}
+    if "last_seen" not in columns:
+        conn.execute("ALTER TABLE seen ADD COLUMN last_seen TEXT")
+        changes.append("records when each item was last seen, for expiry")
+    fixed = conn.execute(
+        "UPDATE OR IGNORE seen SET uid = substr(uid, 10) "
+        "WHERE source = 'youtube' AND uid LIKE 'yt:video:yt:video:%'"
+    ).rowcount
+    fixed += conn.execute(
+        "DELETE FROM seen WHERE source = 'youtube' AND uid LIKE 'yt:video:yt:video:%'"
+    ).rowcount
+    if fixed:
+        changes.append(f"fixes {_count(fixed, 'YouTube Short')} recorded with a doubled id")
+    moved = _github_to_git(conn)
+    if moved:
+        changes.append(
+            f"moves {_count(moved, 'record')} of the `github` source to `git`. Run one check "
+            "with this version before v1.0.0, so GitHub releases are recorded by tag"
+        )
+    if compact and _compact(conn):
+        changes.append("compacts it, so it takes less space")
+    if schema_version(conn) < SCHEMA_VERSION:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        changes.append(f"marks it as history format {SCHEMA_VERSION}, which v1.0.0 reads")
+    return changes
+
+
+def _needs_compact(conn: sqlite3.Connection) -> list[str]:
+    """The tables :func:`_compact` would rebuild"""
+    sql = dict(conn.execute("SELECT name, sql FROM sqlite_master WHERE type='table'"))
+    return [t for t in _COMPACT if "WITHOUT ROWID" not in (sql.get(t) or "WITHOUT ROWID")]
+
+
+def _compact(conn: sqlite3.Connection) -> bool:
+    """<= 0.7.0b2 kept rowid tables, each with a second copy of its key, and microsecond
+    times: rebuild them as in ``SCHEMA``. Older versions still read the compacted version
+    """
+    old = _needs_compact(conn)
+    if not old:
+        return False
+    script = ["BEGIN"]
+    for table in old:
+        columns, times, key = _COMPACT[table]
+        picked = ", ".join(
+            f"CASE WHEN {c} LIKE '%+00:00' THEN substr({c}, 1, 19) || 'Z' ELSE {c} END"
+            if c in times else c
+            for c in columns
+        )
+        keyed = " AND ".join(f"{c} IS NOT NULL" for c in key)
+        ddl = SCHEMA.split(f"CREATE TABLE IF NOT EXISTS {table} (", 1)[1].split(";", 1)[0]
+        script += [
+            f"CREATE TABLE _new ({ddl}",
+            f"INSERT INTO _new ({', '.join(columns)}) SELECT {picked} FROM {table} WHERE {keyed}",
+            f"DROP TABLE {table}",
+            f"ALTER TABLE _new RENAME TO {table}",
+        ]
+    script += [
+        "UPDATE kv SET value = substr(value, 1, 19) || 'Z' WHERE namespace = 'baseline' AND value LIKE '%+00:00'",
+        "UPDATE seen SET last_seen = NULL WHERE last_seen = first_seen",
+        "COMMIT",
+    ]
+    conn.executescript(";\n".join(script) + ";")
+    return True
+
+
+def _github_to_git(conn: sqlite3.Connection) -> int:
+    """<= 0.3.1 had a `github` source keyed by owner/repo; it is now `git`, keyed by host"""
+    moved = conn.execute(
+        "UPDATE OR IGNORE seen SET source = 'git', target = 'github.com/' || target "
+        "WHERE source = 'github'"
+    ).rowcount
+    moved += conn.execute("DELETE FROM seen WHERE source = 'github'").rowcount
+    moved += conn.execute(
+        "UPDATE OR IGNORE kv SET key = 'git:github.com/' || substr(key, 8) "
+        "WHERE namespace IN ('baseline', 'ignore') AND key LIKE 'github:%'"
+    ).rowcount
+    moved += conn.execute(
+        "DELETE FROM kv WHERE namespace IN ('baseline', 'ignore') AND key LIKE 'github:%'"
+    ).rowcount
+    return moved
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
 def lock_path(path: Path) -> Path:
     """The file :class:`State` locks to have ``path`` to itself"""
     return path.with_name(path.name + ".lock")
@@ -321,7 +421,7 @@ class State:
                         f"{self.path}: decrypted, but the contents are not a database: {exc}"
                     ) from exc
             try:
-                self._conn.executescript(_SCHEMA)
+                self._conn.executescript(SCHEMA)
                 self._migrate()
                 self._conn.commit()
                 self._pages = self._page_count()
@@ -341,62 +441,12 @@ class State:
                 self._conn.close()
                 raise StateError(f"{self.path}: not a youpdated history database ({exc})") from exc
 
-    # Only for differences within a major version, never across majors.
-    # A library host keeps its history file across upgrades
-    # ex: v1.0.0 drops all migrations for versions within v0.x.x, and v2.0.0 would drop any for within v1.x.x
     def _migrate(self) -> None:
-        """Bring a database written by an older version up to the current schema"""
-        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(seen)")}
-        if "last_seen" not in columns:
-            self._conn.execute("ALTER TABLE seen ADD COLUMN last_seen TEXT")
+        compacting = not self.read_only and _needs_compact(self._conn)
+        if upgrade(self._conn, compact=not self.read_only):
             self._dirty = True
-        # <= 0.3.0 stored YouTube Shorts from the official feed as yt:video:yt:video:<id>
-        fixed = self._conn.execute(
-            "UPDATE OR IGNORE seen SET uid = substr(uid, 10) "
-            "WHERE source = 'youtube' AND uid LIKE 'yt:video:yt:video:%'"
-        ).rowcount
-        # Rows left over already had the correct id recorded by a fallback path
-        fixed += self._conn.execute(
-            "DELETE FROM seen WHERE source = 'youtube' AND uid LIKE 'yt:video:yt:video:%'"
-        ).rowcount
-        if fixed:
-            self._dirty = True
-        self._migrate_github_to_git()
-        if not self.read_only:
-            self._compact()
-
-    def _compact(self) -> None:
-        """<= 0.7.0b2 kept rowid tables, each with a second copy of its key, and microsecond
-        times: rebuild them as in ``_SCHEMA``. Older versions still read the compacted version
-        """
-        sql = dict(self._conn.execute("SELECT name, sql FROM sqlite_master WHERE type='table'"))
-        old = [t for t in _COMPACT if "WITHOUT ROWID" not in (sql.get(t) or "WITHOUT ROWID")]
-        if not old:
-            return
-        script = ["BEGIN"]
-        for table in old:
-            columns, times, key = _COMPACT[table]
-            picked = ", ".join(
-                f"CASE WHEN {c} LIKE '%+00:00' THEN substr({c}, 1, 19) || 'Z' ELSE {c} END"
-                if c in times else c
-                for c in columns
-            )
-            keyed = " AND ".join(f"{c} IS NOT NULL" for c in key)
-            ddl = _SCHEMA.split(f"CREATE TABLE IF NOT EXISTS {table} (", 1)[1].split(";", 1)[0]
-            script += [
-                f"CREATE TABLE _new ({ddl}",
-                f"INSERT INTO _new ({', '.join(columns)}) SELECT {picked} FROM {table} WHERE {keyed}",
-                f"DROP TABLE {table}",
-                f"ALTER TABLE _new RENAME TO {table}",
-            ]
-        script += [
-            "UPDATE kv SET value = substr(value, 1, 19) || 'Z' WHERE namespace = 'baseline' AND value LIKE '%+00:00'",
-            "UPDATE seen SET last_seen = NULL WHERE last_seen = first_seen",
-            "COMMIT",
-        ]
-        self._conn.executescript(";\n".join(script) + ";")
-        self._dirty = True
-        self._vacuum()
+        if compacting:
+            self._vacuum()
 
     def _vacuum(self) -> None:
         """VACUUM, or leave it for close"""
@@ -408,25 +458,6 @@ class State:
             self._vacuum_due = False
         except sqlite3.Error:
             self._vacuum_due = True
-
-    def _migrate_github_to_git(self) -> None:
-        """<= 0.3.1 had a `github` source keyed by owner/repo; it is now `git`, keyed by host"""
-        moved = self._conn.execute(
-            "UPDATE OR IGNORE seen SET source = 'git', target = 'github.com/' || target "
-            "WHERE source = 'github'"
-        ).rowcount
-        # Leftovers were already recorded under `git` too
-        moved += self._conn.execute("DELETE FROM seen WHERE source = 'github'").rowcount
-        # Baselines and ignore rules are kept as `source:target`
-        moved += self._conn.execute(
-            "UPDATE OR IGNORE kv SET key = 'git:github.com/' || substr(key, 8) "
-            "WHERE namespace IN ('baseline', 'ignore') AND key LIKE 'github:%'"
-        ).rowcount
-        moved += self._conn.execute(
-            "DELETE FROM kv WHERE namespace IN ('baseline', 'ignore') AND key LIKE 'github:%'"
-        ).rowcount
-        if moved:
-            self._dirty = True
 
     def _read_encrypted(self) -> bytes | None:
         """Decrypt the state file into a database image, or None if there is no file yet."""

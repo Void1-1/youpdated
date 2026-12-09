@@ -5,6 +5,9 @@
 # Every source entry is either a bare value or a mapping with more options. Leave out
 # anything you don't need: only `sources:` is required.
 
+about:
+  version: 1                         # the config's format
+
 settings:                            # run-wide options
   privacy:                           # see docs/privacy.md
     # proxy: socks5://127.0.0.1:9050 # every request through it, Tor's default SOCKS port here

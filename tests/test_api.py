@@ -104,7 +104,7 @@ def make_config(tmp_path: Path, body: str = "", entries: tuple[str, ...] = ("alp
     listed = "".join(f"    - {e}\n" for e in entries)
     nested = "".join(f"  {line}" if line.strip() else line for line in body.splitlines(True))
     config.write_text(
-        f"settings:\n  privacy:\n    jitter: [0, 0]\n{nested}sources:\n  fake:\n{listed}",
+        f"about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\n{nested}sources:\n  fake:\n{listed}",
         encoding="utf-8",
     )
     return config
@@ -1493,7 +1493,8 @@ NO_DNS = httpx.ConnectError("[Errno 8] nodename nor servname provided, or not kn
 def real_config(tmp_path: Path, sources: str, settings: str = "") -> Path:
     config = tmp_path / "config.yaml"
     config.write_text(
-        f"settings:\n  privacy:\n    jitter: [0, 0]\n{settings}sources:\n{sources}", encoding="utf-8"
+        f"about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\n{settings}sources:\n{sources}",
+        encoding="utf-8",
     )
     return config
 
