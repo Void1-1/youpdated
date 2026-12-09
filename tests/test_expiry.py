@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import stat
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 import pytest
@@ -139,6 +142,52 @@ def test_pruning_shrinks_the_encrypted_file(tmp_path):
     assert path.stat().st_size < full / 4
 
 
+def test_an_encrypted_history_is_rebuilt_in_memory(tmp_path):
+    """SQLite's default rebuilds through a temp file, in plaintext, once a history is large enough"""
+    path = tmp_path / "state.enc"
+    for read_only in (False, True):
+        with State(path, passphrase="pw", expiry=YEAR, read_only=read_only) as state:
+            assert state._conn.execute("PRAGMA temp_store").fetchone()[0] == 2  # MEMORY
+            if not read_only:
+                state.mark_seen([make_update("u")])
+
+
+@pytest.mark.skipif(not Path("/dev/fd").is_dir(), reason="finds unlinked files by their descriptors")
+def test_no_plaintext_reaches_a_temp_file(tmp_path):
+    secret = b"github.com/secret/target"
+    leaked = []
+
+    def look() -> int:
+        for fd in range(3, 256):
+            try:
+                info = os.fstat(fd)
+                if stat.S_ISREG(info.st_mode) and info.st_nlink == 0 and secret in os.pread(fd, 1 << 20, 0):
+                    leaked.append(fd)
+            except OSError:
+                pass
+        return 0
+
+    state = State(tmp_path / "state.enc", passphrase="pw", expiry=YEAR)
+    state.mark_seen([make_update(f"release:v{i}", secret.decode()) for i in range(60000)])
+    state._conn.set_progress_handler(look, 20000)
+    state.close()
+    assert not leaked
+
+
+def test_an_encrypted_history_saved_before_closing_is_as_small(tmp_path):
+    """`check` saves before it notifies"""
+    sizes = {}
+    for flushed in (False, True):
+        path = tmp_path / f"{flushed}.enc"
+        with State(path, passphrase="pw", expiry=YEAR) as state:
+            for start in range(20):
+                state.mark_seen([make_update(f"release:v{i}") for i in range(start, 6000, 20)])
+            if flushed:
+                state.flush()
+        sizes[flushed] = path.stat().st_size
+    assert sizes[True] == sizes[False]
+
+
 def test_an_old_database_gains_last_seen(tmp_path):
     path = tmp_path / "state.sqlite3"
     conn = sqlite3.connect(path)
@@ -271,6 +320,61 @@ def test_a_locked_history_is_not_called_corrupt(tmp_path, monkeypatch):
         reader.close()
     with State(path, expiry=YEAR) as state:
         assert not state.is_new(make_update("release:v1", "github.com/a/b"))
+
+
+def test_compacting_failing_partway_changes_nothing_and_reruns(tmp_path):
+    path = tmp_path / "state.sqlite3"
+    old_database(path)
+    old = "2020-01-02T03:04:05.678901+00:00"
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT INTO kv VALUES ('baseline', 'git:github.com/a/b', ?)", (old,))
+    conn.commit()
+    before = list(conn.iterdump())
+    conn.close()
+
+    class Dies(sqlite3.Connection):
+        """Fails at the last update, after the tables are rebuilt"""
+
+        def executescript(self, script):
+            return super().executescript(script.replace("UPDATE seen SET last_seen = NULL", "UPDATE gone SET x = NULL"))
+
+    connect = sqlite3.connect
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sqlite3, "connect", lambda *a, **kw: connect(*a, **{**kw, "factory": Dies}))
+        with pytest.raises(StateError):
+            State(path, expiry=YEAR)
+    conn = sqlite3.connect(path)
+    after = list(conn.iterdump())
+    conn.close()
+    assert [line for line in before if line in after] == before
+
+    with State(path, expiry=YEAR) as state:
+        assert state.cache_get("baseline", "git:github.com/a/b") == "2020-01-02T03:04:05Z"
+        assert state._conn.execute("SELECT last_seen FROM seen").fetchone()[0] is None
+
+
+def test_a_full_disk_is_not_called_corrupt(tmp_path, monkeypatch):
+    path = tmp_path / "state.sqlite3"
+    old_database(path)
+    conn = sqlite3.connect(path)
+    conn.executemany("INSERT INTO seen VALUES ('git', 'github.com/a/b', ?, 'x', 'x')", [(f"u{i}",) for i in range(5000)])
+    conn.commit()
+    pages = conn.execute("PRAGMA page_count").fetchone()[0]
+    conn.close()
+    connect = sqlite3.connect
+
+    def small_disk(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        conn.execute(f"PRAGMA max_page_count = {pages + 10}")
+        return conn
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", small_disk)
+        with pytest.raises(StateError, match="not enough disk space") as caught:
+            State(path, expiry=YEAR)
+    assert "not a youpdated history" not in str(caught.value)
+    with State(path, expiry=YEAR) as state:
+        assert state.seen_count() == 5001
 
 
 def test_a_read_only_open_does_not_compact(tmp_path):

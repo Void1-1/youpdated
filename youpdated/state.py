@@ -309,6 +309,8 @@ class State:
             target = ":memory:"
         self._conn = sqlite3.connect(target, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        if self.encrypted:
+            self._conn.execute("PRAGMA temp_store = MEMORY")
         with self._lock:
             if restore is not None:
                 try:
@@ -328,6 +330,12 @@ class State:
                 # Another program reading the file (SQLite waits 5s first), not a broken file
                 if "locked" in str(exc) or "busy" in str(exc):
                     raise StateError(f"{self.path}: in use by another program, try again ({exc})") from exc
+                # Compacting an old history needs space for a second copy of it
+                if "disk is full" in str(exc):
+                    raise StateError(
+                        f"{self.path}: not enough disk space to open the history, which can need about as much "
+                        f"free as the file's size. Nothing in it was lost; free some up and try again ({exc})"
+                    ) from exc
                 raise StateError(f"{self.path}: not a youpdated history database ({exc})") from exc
             except sqlite3.DatabaseError as exc:
                 self._conn.close()
@@ -381,11 +389,12 @@ class State:
                 f"DROP TABLE {table}",
                 f"ALTER TABLE _new RENAME TO {table}",
             ]
-        self._conn.executescript(";\n".join(script) + ";\nCOMMIT;")
-        self._conn.execute("UPDATE kv SET value = substr(value, 1, 19) || 'Z' "
-                           "WHERE namespace = 'baseline' AND value LIKE '%+00:00'")
-        self._conn.execute("UPDATE seen SET last_seen = NULL WHERE last_seen = first_seen")
-        self._conn.commit()
+        script += [
+            "UPDATE kv SET value = substr(value, 1, 19) || 'Z' WHERE namespace = 'baseline' AND value LIKE '%+00:00'",
+            "UPDATE seen SET last_seen = NULL WHERE last_seen = first_seen",
+            "COMMIT",
+        ]
+        self._conn.executescript(";\n".join(script) + ";")
         self._dirty = True
         self._vacuum()
 
@@ -443,19 +452,22 @@ class State:
         return self._conn.execute("PRAGMA page_count").fetchone()[0]
 
     def _pack(self) -> None:
-        """Rebuild a file that grew by a half or more since it was opened"""
+        """Rebuild a file that grew by a half or more since it was opened, or last rebuilt here"""
         opened = getattr(self, "_pages", None)
         if self.read_only or self.path is None or opened is None or not self._dirty:
             return
         with self._lock:
             if self._vacuum_due or self._page_count() >= max(64, opened * 3 // 2):
                 self._vacuum()
+                if not self._vacuum_due:
+                    self._pages = self._page_count()
 
     def flush(self) -> None:
         """Write the in-memory database back out, encrypted."""
         if not self.encrypted or self.read_only or self._closed or not self._dirty:
             return
         assert self.path is not None and self.passphrase is not None
+        self._pack()
         with self._lock:
             image = self._conn.serialize()
         blob = crypto.encrypt(image, self.passphrase, salt=self._salt)
@@ -467,8 +479,10 @@ class State:
         if self._closed:
             return
         try:
-            self._pack()
-            self.flush()
+            if self.encrypted:
+                self.flush()
+            else:
+                self._pack()
         finally:
             self._closed = True
             with self._lock:

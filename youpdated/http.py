@@ -190,7 +190,7 @@ FAST_RATE_FLOOR = 0.5
 FAST_RATE_STEP = 0.1
 FAST_RATE_SPAN = 4.0
 FAST_BACKOFF_EVERY = 1.0
-# Fast mode's cap on requests in flight across hosts, unless `privacy.concurrency` is higher
+# Fast mode's cap on requests in flight across hosts, unless `privacy.concurrency` is higher, or set below its default
 FAST_CONCURRENCY = 64
 FAST_BURST = 0.1
 
@@ -248,6 +248,22 @@ def pace_key(netloc: str, *, by_site: bool = True) -> str:
         if suffix in SHARED_HOST_SUFFIXES:
             return suffix
     return host
+
+
+def max_in_flight(privacy: PrivacyConfig) -> int:
+    """Most requests in flight at once: `privacy.concurrency`, or at least FAST_CONCURRENCY in fast mode
+
+    Under the default (4) was lowered on purpose, so fast mode follows it.
+    """
+    concurrency = max(1, privacy.concurrency)
+    if not privacy.fast_mode or concurrency < PrivacyConfig.concurrency:
+        return concurrency
+    return max(concurrency, FAST_CONCURRENCY)
+
+
+def request_gap(privacy: PrivacyConfig) -> tuple[float, float]:
+    """Shortest and longest random gap between requests: `privacy.jitter`, or FAST_JITTER in fast mode"""
+    return FAST_JITTER if privacy.fast_mode else privacy.jitter
 
 
 class _Host:
@@ -363,7 +379,7 @@ class Client:
         # With `user_agent: rotate`, the one each site is sent: a browser keeps its own
         self._agents: dict[str, str] = {}
         self._registry_lock = threading.Lock()
-        # `privacy.concurrency` caps requests in flight, at least FAST_CONCURRENCY in fast mode
+        # See max_in_flight
         self._in_flight = threading.BoundedSemaphore(self.max_in_flight())
 
         # One upstream document can back several targets: every Brave channel lives
@@ -393,7 +409,8 @@ class Client:
             follow_redirects=False,
             limits=httpx.Limits(
                 max_connections=max(100, self.max_in_flight()),
-                max_keepalive_connections=self.max_in_flight() if self.privacy.fast_mode else 20,
+                # 20 is httpx's default
+                max_keepalive_connections=max(20, self.max_in_flight()) if self.privacy.fast_mode else 20,
             ),
             transport=transport,
             headers={"Accept-Language": "en-US,en;q=0.9"},
@@ -437,9 +454,8 @@ class Client:
         self.close()
 
     def max_in_flight(self) -> int:
-        """Most requests in flight at once"""
-        concurrency = max(1, self.privacy.concurrency)
-        return max(concurrency, FAST_CONCURRENCY) if self.privacy.fast_mode else concurrency
+        """See :func:`max_in_flight`"""
+        return max_in_flight(self.privacy)
 
     def describe(self) -> str:
         proxy = self.privacy.proxy or "none (direct)"
@@ -545,7 +561,7 @@ class Client:
             return state
 
     def _jitter(self) -> tuple[float, float]:
-        return FAST_JITTER if self.privacy.fast_mode else self.privacy.jitter
+        return request_gap(self.privacy)
 
     def _gap(self, state: _Host | None = None) -> float:
         low, high = self._jitter()

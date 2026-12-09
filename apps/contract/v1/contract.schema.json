@@ -757,7 +757,7 @@
     "settings.set.reply": { "$ref": "#/$defs/settings.get.reply" },
 
     "Privacy": {
-      "description": "The config's `settings.privacy`. The apps can only change `proxy` and `fast_mode`",
+      "description": "The config's `settings.privacy`, with the `jitter` and `concurrency` checks use: fast mode changes both. The apps can only change `proxy` and `fast_mode`",
       "type": "object",
       "required": ["proxy", "fast_mode", "user_agent", "jitter", "concurrency", "timeout"],
       "additionalProperties": false,
@@ -772,7 +772,7 @@
           "minItems": 2,
           "maxItems": 2
         },
-        "concurrency": { "type": "integer", "minimum": 1 },
+        "concurrency": { "type": "integer", "minimum": 1, "description": "Most requests in flight at once" },
         "timeout": { "type": "number", "exclusiveMinimum": 0 }
       }
     },

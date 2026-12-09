@@ -401,6 +401,69 @@ def test_a_config_editor_can_be_a_mac_app(monkeypatch, value, expected):
     assert cli._editor_command(value) == expected
 
 
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        (["code"], True),
+        (["/usr/local/bin/code", "--wait"], True),
+        (["codium"], True),
+        (["cursor.cmd"], True),
+        (["Code.exe"], True),
+        (["open", "-a", "Visual Studio Code"], True),
+        (["open", "-a", "/Applications/VSCodium.app"], True),
+        (["open", "-a", "/Applications/Cursor.app/"], True),
+        (["open", "-a", "TextEdit"], False),
+        (["open", "-t"], False),
+        (["open", "-a"], False),
+        (["vim", "code"], False),
+    ],
+)
+def test_editors_with_a_local_history(command, expected):
+    assert cli._is_vscode(command) is expected
+
+
+def use_vscode(tmp_path, monkeypatch) -> Path:
+    """As `code`, an editor that logs its arguments and the settings of the folder it's given"""
+    log = tmp_path / "code.json"
+    script = tmp_path / "code.py"
+    script.write_text(
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "draft = Path(sys.argv[-1])\n"
+        "settings = draft.parent / '.vscode' / 'settings.json'\n"
+        f"Path({str(log)!r}).write_text(json.dumps({{'args': sys.argv[1:],"
+        " 'settings': json.loads(settings.read_text()) if settings.exists() else None}))\n",
+        encoding="utf-8",
+    )
+    run = cli._run_editor
+    monkeypatch.setattr(cli, "_run_editor", lambda command, path: run([sys.executable, str(script), *command[1:]], path))
+    monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+    monkeypatch.setenv("VISUAL", "code --wait -r")
+    return log
+
+
+@needs_crypto
+def test_vscode_keeps_no_history_of_a_decrypted_config(locked, tmp_path, monkeypatch, capsys):
+    log = use_vscode(tmp_path, monkeypatch)
+
+    assert main(["edit", "-c", str(locked)]) == 0
+    seen = json.loads(log.read_text())
+    folder, draft = map(Path, seen["args"][-2:])
+    assert seen["settings"] == {"workbench.localHistory.enabled": False}
+    assert seen["args"][:-2] == ["--wait", "--new-window"]
+    assert draft == folder / locked.name and not folder.exists()
+    assert "keeps a history of saved files, which is off for this one" in capsys.readouterr().out
+
+
+def test_vscode_opens_a_plain_config_as_usual(config, tmp_path, monkeypatch, capsys):
+    log = use_vscode(tmp_path, monkeypatch)
+
+    assert main(["edit", "-c", str(config)]) == 0
+    seen = json.loads(log.read_text())
+    assert seen["settings"] is None and seen["args"][:-1] == ["--wait", "-r"]
+    assert "history" not in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("value", [5, "", ["vim"]])
 def test_the_config_editor_must_be_a_string(value):
     with pytest.raises(ConfigError, match="`settings.editor` must be"):

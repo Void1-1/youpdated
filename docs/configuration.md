@@ -95,7 +95,7 @@ settings:                            # run-wide options
     # proxy: socks5://127.0.0.1:9050 # Tor's default SOCKS port
     user_agent: rotate               # 'rotate', 'youpdated', or a fixed UA string
     jitter: [0.5, 3.0]               # random gap between hits on one site
-    concurrency: 4                   # requests in flight at once
+    concurrency: 4                   # requests in flight at once; fast mode raises 4 or more to at least 64
     timeout: 20                      # seconds; connecting gets 8 of them, unless through a proxy
     # fast_mode: true                # faster, less private: see docs/privacy.md
   expiry: 1y                         # forget items missing from every fetch this long

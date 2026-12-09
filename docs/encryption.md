@@ -17,6 +17,17 @@ youpdated init --encrypt
 
 For any other edit, run `youpdated edit`. It asks for the passphrase, opens a decrypted copy in your editor, and writes it back encrypted with the same passphrase. The history is left alone.
 Note: an editor can only open a file, so the copy is plaintext on disk while the editor is open: in a folder only you can read, under `/dev/shm` (memory) where the system has one, or the temp folder otherwise. It is deleted once the editor closes, *but* it may survive in free space on disk, and editors might keep their own copies.
+
+VS Code, for example, keeps a copy of every file it saves in its local history, even after the file is deleted. `youpdated edit` turns that off for any decrypted copy when `settings.editor`, `$VISUAL`, or `$EDITOR` is VS Code, VSCodium, Cursor, Windsurf, or Positron: it opens the copy's folder in a new window, with folder settings that temporarily turn local history off. Your normal settings aren't changed. Changes you haven't saved can still be in the editor's backups until you save or discard them, and extensions can read the file without your knowledge.
+
+That doesn't cover VS Code opened any another way, like as the system's default text editor, or a file from `youpdated decrypt`. To cover those, add this to VS Code's user settings:
+
+```json
+"workbench.localHistory.exclude": { "**/youpdated*/**": true }
+```
+
+v0.7.0b2 and earlier left copies there. To remove them, run **Local History: Delete All** from VS Code's Command Palette, which deletes the local history of every file.
+
 > A config that also sets `settings.privacy.proxy` asks before writing the copy. (Considered 'advanced security')
 
 `youpdated decrypt`, edit, then `youpdated encrypt` still works, but it leaves both files in plaintext until you encrypt again.

@@ -359,7 +359,7 @@ struct PrivacySettings: View {
 
     /// "0.5-3 s", "20 s"
     static func seconds(_ values: [Double]) -> String {
-        let style = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...1))
+        let style = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...2))
         let parts = (values.first == values.last ? Array(values.prefix(1)) : values).map { $0.formatted(style) }
         return String(localized: "\(parts.joined(separator: "-")) s")
     }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -85,6 +86,38 @@ def test_a_feedparser_without_an_internal_leaves_feeds_to_it():
         "assert fastfeed.parse(b\"<rss version='2.0'><channel/></rss>\") is None\n"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_a_long_entity_name_is_not_compared_at_every_length():
+    """At every length, this took hours"""
+    name = "a" * 5_000_000
+    started = time.process_time()
+    assert fastfeed._text_survives(f"<p>&{name}</p>")
+    assert time.process_time() - started < 10
+    assert not fastfeed._text_survives("<p>&frac12" + name)
+
+
+def test_an_untested_feedparser_reads_feeds_itself(monkeypatch):
+    data = (FIXTURES / "github_releases.atom").read_bytes()
+    monkeypatch.setattr(feedparser, "__version__", "6.0.9")
+    assert fastfeed.parse(data) is None
+    assert parse_document(data).entries
+
+
+def test_a_bug_in_the_fast_path_is_logged_and_left_to_feedparser(monkeypatch, caplog):
+    def broken(self, content):
+        raise KeyError("bug")
+
+    monkeypatch.setattr(fastfeed._Machine, "run", broken)
+    with caplog.at_level("DEBUG", logger="youpdated"):
+        assert parse_document((FIXTURES / "github_releases.atom").read_bytes()).entries
+    assert "fastfeed failed" in caplog.text and "KeyError" in caplog.text
+
+
+def test_a_feed_only_feedparser_follows_is_not_logged_as_a_bug(caplog):
+    with caplog.at_level("DEBUG", logger="youpdated"):
+        assert fastfeed.parse(b"<rss version='2.0'><channel><item><title>unclosed</channel></rss>") is None
+    assert not caplog.records
 
 
 def test_a_body_whose_text_sanitizing_changes_is_sanitized():

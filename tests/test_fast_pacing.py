@@ -91,15 +91,27 @@ def test_a_stopped_client_sends_nothing_that_was_waiting_for_the_hosts_window():
 
 def test_fast_mode_lets_more_hosts_than_concurrency_be_fetched_at_once():
     net = _Host(delay=0.05)
-    client = Client(PrivacyConfig(concurrency=2, fast_mode=True), transport=httpx.MockTransport(net))
+    client = Client(PrivacyConfig(concurrency=4, fast_mode=True), transport=httpx.MockTransport(net))
     assert client.max_in_flight() == http.FAST_CONCURRENCY
     assert f"concurrency={http.FAST_CONCURRENCY}" in client.describe()
     with client:
         _fetch_all(client, [f"https://h{i}.example/" for i in range(16)])
-    assert net.total > 2
+    assert net.total > 4
 
 
-@pytest.mark.parametrize("fast,concurrency,expected", [(False, 4, 4), (False, 100, 100), (True, 4, 64), (True, 100, 100)])
+def test_fast_mode_follows_a_lowered_concurrency():
+    net = _Host(delay=0.01)
+    client = Client(PrivacyConfig(concurrency=1, fast_mode=True), transport=httpx.MockTransport(net))
+    assert "concurrency=1 " in client.describe()
+    with client:
+        _fetch_all(client, [f"https://h{i}.example/" for i in range(8)])
+    assert net.count == 8 and net.total == 1
+
+
+@pytest.mark.parametrize(
+    "fast,concurrency,expected",
+    [(False, 1, 1), (False, 4, 4), (False, 100, 100), (True, 1, 1), (True, 3, 3), (True, 4, 64), (True, 100, 100)],
+)
 def test_requests_in_flight_cap(fast, concurrency, expected):
     assert Client(PrivacyConfig(concurrency=concurrency, fast_mode=fast)).max_in_flight() == expected
 
@@ -273,9 +285,9 @@ def test_fast_mode_runs_more_workers_than_requests_in_flight(monkeypatch, fast, 
 
 
 def test_the_connection_pool_has_room_for_every_request_in_flight():
-    for fast, concurrency in [(False, 4), (True, 4), (False, 300), (True, 300)]:
+    for fast, concurrency in [(False, 4), (True, 1), (True, 4), (False, 300), (True, 300)]:
         client = Client(PrivacyConfig(concurrency=concurrency, fast_mode=fast))
         pool = client._client._transport._pool
         assert pool._max_connections >= client.max_in_flight()
-        assert pool._max_keepalive_connections == (client.max_in_flight() if fast else 20)
+        assert pool._max_keepalive_connections == (max(20, client.max_in_flight()) if fast else 20)
         client.close()

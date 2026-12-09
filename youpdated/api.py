@@ -60,7 +60,7 @@ from .edit import (
     write_config,
 )
 from .edit import watching as entries_watching
-from .http import Client, ProxyUnavailable, probe_proxy
+from .http import Client, ProxyUnavailable, max_in_flight, probe_proxy, request_gap
 from .importers import READERS, Found, read_file
 from .models import RunError, Target, TitleRules, Update
 from .registry import all_aliases, all_sources, canonical_name, get_source
@@ -1985,12 +1985,13 @@ class Engine:
 
 
 def _privacy(privacy: PrivacyConfig) -> dict[str, Any]:
+    """contract Privacy: `jitter` and `concurrency` are what checks use, which fast mode changes"""
     return {
         "proxy": privacy.proxy,
         "fast_mode": privacy.fast_mode,
         "user_agent": privacy.user_agent,
-        "jitter": list(privacy.jitter),
-        "concurrency": privacy.concurrency,
+        "jitter": list(request_gap(privacy)),
+        "concurrency": max_in_flight(privacy),
         "timeout": privacy.timeout,
     }
 
