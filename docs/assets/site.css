@@ -1,7 +1,7 @@
 /* Docs site theme */
 
 :root,
-[data-md-color-scheme="default"] {
+[data-md-color-scheme='default'] {
   --md-primary-fg-color: #006c7d;
   --md-primary-fg-color--light: #3abbb1;
   --md-primary-fg-color--dark: #005261;
@@ -9,7 +9,7 @@
   --md-accent-fg-color--transparent: rgba(0, 137, 158, 0.1);
 }
 
-[data-md-color-scheme="slate"] {
+[data-md-color-scheme='slate'] {
   --md-primary-fg-color: #006c7d;
   --md-primary-fg-color--light: #3abbb1;
   --md-primary-fg-color--dark: #005261;
@@ -42,7 +42,10 @@
   line-height: 1.4;
   /* Buttons starting with an icon and ones starting with text line up */
   vertical-align: middle;
-  transition: color 125ms, background-color 125ms, border-color 125ms;
+  transition:
+    color 125ms,
+    background-color 125ms,
+    border-color 125ms;
 }
 
 .md-typeset .md-button:focus,
@@ -132,7 +135,9 @@
   font-weight: 700;
   white-space: nowrap;
   opacity: 0.9;
-  transition: background-color 125ms, opacity 125ms;
+  transition:
+    background-color 125ms,
+    opacity 125ms;
 }
 
 .yp-official__link:hover,
@@ -232,7 +237,7 @@
 }
 
 .md-banner .md-typeset .yp-banner__text a::after {
-  content: " →";
+  content: ' →';
 }
 
 @media screen and (max-width: 59.984em) {
@@ -274,7 +279,7 @@
   line-height: 1.4;
 }
 
-[data-md-color-scheme="slate"] .yp-add__heading {
+[data-md-color-scheme='slate'] .yp-add__heading {
   color: #fff;
 }
 
@@ -393,7 +398,11 @@
   padding: 1rem 1.2rem 1.2rem;
   border: 0.05rem solid var(--md-default-fg-color--lightest);
   border-radius: 0.6rem;
-  background-color: color-mix(in srgb, var(--md-default-fg-color) 3%, transparent);
+  background-color: color-mix(
+    in srgb,
+    var(--md-default-fg-color) 3%,
+    transparent
+  );
 }
 
 .md-post--excerpt:hover {

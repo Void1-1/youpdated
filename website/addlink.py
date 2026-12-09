@@ -60,4 +60,6 @@ def shell_quote(value: str) -> str | None:
         else:
             return None
     text = "".join(out)
+    if "%cd%" in text.lower():
+        return None
     return text if PLAIN.fullmatch(text) else f'"{text}"'

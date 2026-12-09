@@ -4,8 +4,8 @@ name: docs
 # docs. It's published to GitHub Pages only when a CLI release is published,
 # so the site describes what `pipx install youpdated` gets, not main: main's
 # docs cover features that aren't released yet. Pre-releases don't count, since
-# pipx skips them. To publish a fix between releases, run this by hand and pick
-# the release's tag under "Use workflow from".
+# pipx skips them. To publish by hand, run this from main: it publishes the
+# latest CLI release's docs again, or main's until a release has the site.
 #
 # An app release publishes the latest CLI release's docs again, so the app
 # pages' download buttons (website/versions.py) get its version.
@@ -79,6 +79,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           RELEASE: ${{ github.event.release.tag_name }}
+          REF: ${{ github.ref }}
           GH_TOKEN: ${{ github.token }}
         run: |
           news="docs/blog overrides/announcement.html"
@@ -86,7 +87,10 @@ jobs:
           latest=false
           case "$EVENT:$RELEASE" in
             release:app-*) latest=true ;;
-            release:*|workflow_dispatch:*) deploy=true ;;
+            release:*) deploy=true ;;
+            workflow_dispatch:*)
+              # "Run workflow" starts on main, whose docs cover unreleased features
+              if [ "$REF" = refs/heads/main ]; then latest=true; else deploy=true; fi ;;
             push:*)
               # Exits 1 for a change, and also if BEFORE is unknown
               git diff --quiet "$BEFORE" HEAD -- $news || latest=true ;;
@@ -96,12 +100,15 @@ jobs:
             tag=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName \
               --jq '[.[].tagName | select(startswith("v"))][0] // empty')
             # Releases from before the banner can't carry news
-            if [ -z "$tag" ] || ! git cat-file -e "$tag:overrides/main.html" 2>/dev/null; then
-              echo "No release has the news page yet, so this only checks the site"
-            else
+            if [ -n "$tag" ] && git cat-file -e "$tag:overrides/main.html" 2>/dev/null; then
               echo "Publishing $tag's docs with main's news"
               git checkout --quiet "$tag"
               deploy=true
+            elif [ "$EVENT" = workflow_dispatch ]; then
+              echo "No release has the site yet, so this publishes main's docs"
+              deploy=true
+            else
+              echo "No release has the news page yet, so this only checks the site"
             fi
           fi
           if [ "$deploy" = true ]; then
