@@ -13,7 +13,7 @@ from typing import Any, Iterable, Mapping, Protocol
 from urllib.parse import urlsplit, urlunsplit
 
 from .config import PRIORITIES, NotifyConfig, Webhook
-from .crypto import PASSPHRASE_ENV
+from .crypto import PASSPHRASE_ENV, is_passphrase_env
 from .http import Client, FetchError, redact_url
 from .models import UPCOMING, RunError, Target, Update, is_burst
 from .registry import get_source
@@ -31,8 +31,13 @@ ENV_BODY_LIMIT = 4000
 _PLACEHOLDER_RE = re.compile(
     r"\{(source|target|label|title|url|version|installed|published|tags|body)\}"
 )
-# Secrets youpdated reads from environment
+# Secrets youpdated reads from environment. Named configs' passphrases too, see is_passphrase_env
 SECRET_ENV = (PASSPHRASE_ENV, "GITHUB_TOKEN", "GITLAB_TOKEN", "YOUTUBE_API_KEY")
+
+
+def command_env() -> dict[str, str]:
+    """Youpdated's environment without its secrets, for a command"""
+    return {k: v for k, v in os.environ.items() if k.upper() not in SECRET_ENV and not is_passphrase_env(k)}
 
 
 class Endpoint(Protocol):
@@ -448,7 +453,7 @@ def run_command(
     for update in updates:
         item = _item(update, labels, installed or {})
         fields = _fields(update, item["label"], item["installed"])
-        env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV}
+        env = command_env()
         # NUL can't be passed through the environment or argv
         env.update({f"YOUPDATED_{k.upper()}": v.replace("\0", "") for k, v in fields.items()})
         stdin = json.dumps(item, ensure_ascii=False)

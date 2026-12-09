@@ -262,6 +262,8 @@ def _recorder(tmp_path):
 def test_commands_do_not_inherit_youpdateds_secrets(tmp_path, monkeypatch):
     for name in notify.SECRET_ENV:
         monkeypatch.setenv(name, "secret")
+    # a named config's
+    monkeypatch.setenv("YOUPDATED_PASSPHRASE_WORK_STUFF", "secret")
     monkeypatch.setenv("UNRELATED_SETTING", "kept")
     out = tmp_path / "env.json"
     script = "import json, os, sys; json.dump(dict(os.environ), open(sys.argv[1], 'w'))"
@@ -270,6 +272,7 @@ def test_commands_do_not_inherit_youpdateds_secrets(tmp_path, monkeypatch):
 
     env = json.loads(out.read_text())
     assert not set(notify.SECRET_ENV) & set(env)
+    assert "YOUPDATED_PASSPHRASE_WORK_STUFF" not in env
     assert env["UNRELATED_SETTING"] == "kept"
     assert env["YOUPDATED_TITLE"] == "express 5.0.1"
 

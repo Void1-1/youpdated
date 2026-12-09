@@ -53,7 +53,7 @@ settings:
     command: [sh, -c, 'echo "$YOUPDATED_LABEL: $YOUPDATED_TITLE" >> ~/updates.txt']
 ```
 
-A command gets youpdated's environment without secrets: `YOUPDATED_PASSPHRASE`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and `YOUTUBE_API_KEY`. A `token_env:` variable of your own is allowed through.
+A command gets youpdated's environment without secrets: `YOUPDATED_PASSPHRASE` and every named config's `YOUPDATED_PASSPHRASE_<NAME>`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, and `YOUTUBE_API_KEY`. A `token_env:` variable of your own is allowed through.
 
 ## Priorities and the digest
 

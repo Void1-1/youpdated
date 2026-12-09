@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Youpdated.Core.Contract;
 using Youpdated.Core.Engine;
+using Youpdated.Core.Platform;
 using Youpdated.Core.Scheduling;
 using Youpdated.Core.ViewModels;
 
@@ -158,6 +159,17 @@ public class PresentationCasesTests
         {
             var connection = Enum.Parse<Connection>(item!["connection"]!.GetValue<string>(), ignoreCase: true);
             Assert.Equal(item["says"]?.GetValue<string>(), new FeedText().ConnectionText(connection));
+        }
+    }
+
+    [Fact]
+    public void LogRedaction()
+    {
+        foreach (var item in Cases["log_redaction"]!.AsArray())
+        {
+            Assert.Equal(
+                item!["says"]!.GetValue<string>(),
+                LogText.Redact(item["text"]!.GetValue<string>(), item["home"]!.GetValue<string>()));
         }
     }
 

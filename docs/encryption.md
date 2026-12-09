@@ -59,7 +59,7 @@ That exchanges the passphrase's secrecy for the crontab's. Ensure it is more pro
 
 ## What this does and does not protect
 
-Files are encrypted whole with AES-256-GCM under a key derived from the passphrase with scrypt (n=2¹⁶, r=8), and the tag is checked on every read, so a modified file is refused rather than trusted. It does **not** cover anything while Youpdated is running: the passphrase and the decrypted config are in the process's memory, and `YOUPDATED_PASSPHRASE` is visible to other processes of the same user. Nor does it erase the plaintext that was already on the disk. `encrypt` overwrites the file, but the old blocks may survive in free space until they are reused.
+Files are encrypted whole with AES-256-GCM under a key derived from the passphrase with scrypt (n=2¹⁶, r=8), and the tag is checked on every read, so a modified file is refused rather than trusted. It does **not** cover anything while Youpdated is running: the passphrase, the key derived from it, and the decrypted config are in the process's memory, and the apps keep them until they quit, so they only ask once. `YOUPDATED_PASSPHRASE` and a named config's `YOUPDATED_PASSPHRASE_<NAME>` are visible to other processes of the same user. Nor does it erase the plaintext that was already on the disk. `encrypt` overwrites the file, but the old blocks may survive in free space until they are reused.
 
 | | Encrypted | Plain |
 | --- | --- | --- |
