@@ -178,24 +178,43 @@ pymdownx.snippets.check_paths = true
 # A youpdated://add link on a line of its own is the Add to Youpdated button
 "website.buttons" = {}
 
-# Page tags and settings. website/pages.py gives these to Zensical
+# Page tags and settings. website/pages.py gives these to Zensical. A description is what search
+# engines and link previews show for the page, so it says what the page covers in a sentence or two
 [project.markdown_extensions."website.pages".pages]
 "index.md".title = "Youpdated"
 "index.md".tags = ["Install", "Sources", "Commands", "Privacy"]
+"index.md".description = "A free, private update tracker. Get notified about new releases of the games, apps, and packages you follow, from Steam, GitHub, npm, PyPI, the App Store, and more."
 "blog/index.md".tags = ["News", "RSS"]
+"blog/index.md".description = "News about Youpdated: status updates, new features, and what's coming next. Follow it in Youpdated or any feed reader."
 "macos-app.md".tags = ["Mac app", "Install", "Apps"]
+"macos-app.md".description = "Youpdated for Mac lives in your menu bar and notifies you when the games, apps, and packages you follow have updates. For macOS 15 on Apple silicon."
 "windows-app.md".tags = ["Windows app", "Install", "Apps"]
+"windows-app.md".description = "Youpdated for Windows lives in the system tray and notifies you when the games, apps, and packages you follow have updates. For Windows 10 and 11."
 "configuration.md".tags = ["Config", "Sources", "Versions", "Filtering"]
+"configuration.md".description = "How to write Youpdated's YAML config: where it lives, what each source watches, and how to filter updates by type or version."
 "usage.md".tags = ["Commands", "JSON output", "RSS", "Scheduling"]
+"usage.md".description = "Youpdated's commands, what happens on the first run, JSON and RSS output, and running checks on a schedule with cron or launchd."
 "notifications.md".tags = ["Notifications", "Webhooks", "Discord", "Slack", "ntfy"]
+"notifications.md".description = "Send the updates Youpdated finds to Discord, Slack, ntfy, any webhook, or your own command, with priorities and a digest."
 "privacy.md".tags = ["Privacy", "Proxy and Tor", "Network"]
+"privacy.md".description = "What Youpdated sends and stores: no accounts or telemetry, files kept on your machine, and an optional proxy or Tor for every request."
 "encryption.md".tags = ["Encryption", "Passphrase", "Security"]
+"encryption.md".description = "Encrypt Youpdated's config and history with a passphrase (AES-256-GCM), running unattended, and what encryption at rest does and doesn't protect."
 "troubleshooting.md".tags = ["Troubleshooting", "Uninstall"]
+"troubleshooting.md".description = "Fixes for common Youpdated errors and problems, and how to uninstall it."
 "library.md".tags = ["Python", "Library", "Developers"]
+"library.md".description = "Use Youpdated inside your own Python program to check for newer releases or track dependencies, with no CLI, config file, or data directory."
 "adding-sources.md".tags = ["Python", "Sources", "Plugins", "Developers"]
+"adding-sources.md".description = "Write your own Youpdated source in Python: one class with two methods, offline tests, and publishing it as a plugin."
 "add-buttons.md".tags = ["Developers", "Apps", "Links"]
+"add-buttons.md".description = "Put an Add to Youpdated button on your site or README, so people can follow your project, game, or package in one click."
 "contributing.md".tags = ["Developers", "Tests", "Releases"]
+"contributing.md".description = "How to contribute to Youpdated: project constraints, setting up, running tests, and submitting changes."
 "changelog.md".tags = ["Releases"]
+"changelog.md".description = "Every Youpdated release and what changed in it."
 "security.md".tags = ["Security"]
+"security.md".description = "Youpdated's security policy: which versions get fixes, and how to report a vulnerability privately."
 "tags.md".search = { exclude = true }
+"tags.md".description = "Every page of the Youpdated docs, by topic."
 "add.md".search = { exclude = true }
+"add.md".robots = "noindex"

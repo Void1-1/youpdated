@@ -15,10 +15,11 @@ name: docs
 # allow the tags app-* (and v*, to run this by hand from a release's tag), not
 # only main. After the release workflow, this runs on main.
 #
-# News (docs/blog/) and the banner (overrides/announcement.html) are the
-# exception: they're always published from main, on top of whatever release's
-# docs are published, and a push to main that changes them publishes the
-# latest CLI release's docs with them.
+# News (docs/blog/), the banner (overrides/announcement.html), and Google
+# Search Console's ownership check (docs/google*.html) are the exception:
+# they're always published from main, on top of whatever release's docs are
+# published, and a push to main that changes them publishes the latest CLI
+# release's docs with them.
 on:
   push:
     branches: [main]
@@ -99,7 +100,7 @@ jobs:
           REF: ${{ github.ref }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          news="docs/blog overrides/announcement.html"
+          from_main="docs/blog overrides/announcement.html docs/google100abb4e8866a8a6.html"
           deploy=false
           latest=false
           case "$EVENT:$RELEASE" in
@@ -116,7 +117,7 @@ jobs:
               if [ "$REF" = refs/heads/main ]; then latest=true; else deploy=true; fi ;;
             push:*)
               # Exits 1 for a change, and also if BEFORE is unknown
-              git diff --quiet "$BEFORE" HEAD -- $news || latest=true ;;
+              git diff --quiet "$BEFORE" HEAD -- $from_main || latest=true ;;
           esac
           if [ "$latest" = true ]; then
             # Releases list newest first. App releases' tags don't start with v
@@ -136,7 +137,7 @@ jobs:
           fi
           if [ "$deploy" = true ]; then
             rm -rf docs/blog
-            git checkout --quiet origin/main -- $news
+            git checkout --quiet origin/main -- $from_main
           fi
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v7
@@ -146,6 +147,8 @@ jobs:
       - run: python -m zensical build --clean --strict
       # Absolute links in news.xml. A release tag from before feed.py keeps relative ones
       - run: if [ -f website/feed.py ]; then python website/feed.py; fi
+      # noindex pages out of the sitemap. A release tag from before sitemap.py lists every page
+      - run: if [ -f website/sitemap.py ]; then python website/sitemap.py; fi
       # A release tag from before slim.py publishes unslimmed
       - run: if [ -f website/slim.py ]; then python website/slim.py; fi
       - run: python website/check_links.py
