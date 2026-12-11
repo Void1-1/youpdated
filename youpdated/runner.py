@@ -22,7 +22,7 @@ from .http import FAST_CONCURRENCY, Client, Validator
 from .models import UPCOMING, RunError, Target, TitleRules, Update, is_stale, is_upcoming
 from .registry import all_sources, canonical_name
 from .sources.base import is_versioned, item_noun
-from .state import State
+from .state import State, stamp
 from .versions import Highest, VersionRules, highest, release
 
 # ``(source, key)`` of a target
@@ -307,6 +307,8 @@ def run(
     showable: set[tuple[str, str, str]] = set()
     # Targets with an upcoming item at the last check, fetched fully
     waiting = state.upcoming_targets()
+    # The items behind `bump:` targets' highest releases
+    tops = state.latest("top") if any(t.versions.bump for t in targets) else {}
 
     def work(
         target: Target,
@@ -352,7 +354,7 @@ def run(
             dropped = len(items) - len(kept)
             previous = None
             if target.versions.bump and not show_all:
-                previous = Highest.parse(state.highest_version(target.source, target.key))
+                previous = _previous_highest(state, tops, target.source, target.key, kept)
             passed = target.versions.admit(kept, previous)
             shown = passed
             if target.versions.installed is not None:
@@ -471,7 +473,7 @@ def run(
             if (u.source, u.target) not in fresh and state.is_new_upcoming(u) and state.is_new(u)
         ]
     seen = [u for u in fetched if u.dedupe_key not in withheld]
-    highest_rows, top = _highest_versions(state, seen, targets, succeeded)
+    highest_rows, top = _highest_versions(state, tops, seen, targets, succeeded)
     result._pending = _Pending(
         seen=seen,
         validators=validators,
@@ -531,8 +533,34 @@ def _interleaved(targets: list[Target]) -> list[int]:
     return order
 
 
+def _previous_highest(
+    state: State, tops: dict[Key, dict[str, Any]], source: str, key: str, updates: list[Update]
+) -> Highest | None:
+    """A target's highest release from earlier checks, read again from the item behind it when it reads differently now"""
+    previous = Highest.parse(state.highest_version(source, key))
+    top = tops.get((source, key))
+    if previous is None or not top:
+        return previous
+    version = next(
+        (
+            u.version for u in updates
+            if u.title == top.get("title")
+            and (stamp(u.published) if u.published else None) == top.get("published")
+        ),
+        top.get("version"),
+    )
+    numbers = release(version)
+    if numbers is None or numbers == (previous.final or previous.overall):
+        return previous
+    return Highest(numbers if previous.final else None, numbers)
+
+
 def _highest_versions(
-    state: State, seen: list[Update], targets: list[Target], succeeded: dict[Key, Target]
+    state: State,
+    tops: dict[Key, dict[str, Any]],
+    seen: list[Update],
+    targets: list[Target],
+    succeeded: dict[Key, Target],
 ) -> tuple[list[tuple[str, str, str]], list[Update]]:
     """The highest releases of each target a `bump:` rule applies to, and the items before them"""
     measured = {(t.source, t.key) for t in targets if t.versions.bump} & succeeded.keys()
@@ -541,7 +569,7 @@ def _highest_versions(
         by_key.get((update.source, update.target), []).append(update)
     rows, items = [], []
     for (source, key), updates in by_key.items():
-        top = highest(updates, Highest.parse(state.highest_version(source, key)))
+        top = highest(updates, _previous_highest(state, tops, source, key, updates))
         if top is None:
             continue
         rows.append((source, key, str(top)))

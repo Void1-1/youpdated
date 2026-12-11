@@ -5,7 +5,8 @@
   (``source_kind`` ``local``, with a ``project_id``), is added with the instance's Minecraft version, and a mod with
   its loader, so only versions that fit the instance are reported
 - Each is added by slug, which the app's cache of Modrinth's projects has, and otherwise by id. The installed
-  version is the ``version_number`` of the version the instance has.
+  version is the ``version_number`` of the version the instance has, without the Minecraft version, as the source
+  reports it
 """
 
 from __future__ import annotations
@@ -20,6 +21,13 @@ from typing import Any, ClassVar, Iterable
 from youpdated.versions import release
 
 from .base import Installed, ScanError
+
+try:
+    from youpdated.sources.modrinth import own_version
+except ImportError:
+
+    def own_version(number: str, game_versions: Iterable[str]) -> str:
+        return number
 
 TABLES = frozenset({"instances", "instance_links", "instance_content_sets", "instance_content_entries", "cache"})
 LOADERS = {"quilt": ["quilt", "fabric"]}
@@ -138,9 +146,11 @@ class ModrinthScanner:
 
 
 def comparable(version: str | None, game_version: str | None) -> str | None:
-    """``version``, unless its first numbers are the Minecraft version: each release for it would compare as that"""
-    if version and game_version and release(version) == release(game_version):
-        return None
+    """``version`` as the source reports it, unless it reads as the Minecraft version: each release for it would compare as that"""
+    if version and game_version:
+        version = own_version(version, [game_version])
+        if release(version) == release(game_version):
+            return None
     return version
 
 
