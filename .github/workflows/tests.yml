@@ -46,10 +46,51 @@ jobs:
           echo "::error::This PR has the skip-actions label, so CI did not run. Remove the label to run CI and allow merging."
           exit 1
 
+  # A change only to the docs site (docs/, website/, overrides/, zensical.toml),
+  # such as a news post, can't change what test and build check: no test reads
+  # those files, and docs.yml builds and checks the site. test and build are
+  # required checks, so they still run and pass, with their steps skipped, and
+  # test on an Ubuntu runner whatever its matrix.os. Scheduled, manual, and
+  # release runs always do everything.
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # HEAD^1 is the base branch for a PR's merge commit
+          fetch-depth: 2
+
+      - name: Is it only the docs site?
+        id: diff
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=
+          case "$EVENT" in
+            pull_request) base=HEAD^1 ;;
+            # Every commit the push brought, not only the last. A new branch has no before
+            push) git fetch -q --depth=1 origin "$BEFORE" && base=$BEFORE ;;
+          esac
+          changed=
+          if [ -n "$base" ]; then changed=$(git diff --name-only "$base" HEAD); fi
+          if [ -n "$changed" ] && ! grep -qvE '^(docs/|website/|overrides/|zensical\.toml$)' <<< "$changed"; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Only the docs site changed, so test and build skip their steps. docs.yml checks the site"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
     name: ${{ matrix.os }} · py${{ matrix.python-version }}
+    needs: changes
     if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-actions') }}
-    runs-on: ${{ matrix.os }}
+    # Only the docs site changed: nothing runs, so the cheapest runner reports the check
+    runs-on: ${{ needs.changes.outputs.code == 'true' && matrix.os || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -57,13 +98,19 @@ jobs:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
 
     steps:
+      - name: Only the docs site changed
+        if: needs.changes.outputs.code != 'true'
+        run: echo "Nothing to test, see the changes job"
+
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.code == 'true'
         with:
           # HEAD^1 is what the scanning check below diffs against: the base branch
           # for a PR's merge commit, the previous main for a push
           fetch-depth: 2
 
       - uses: actions/setup-python@v7
+        if: needs.changes.outputs.code == 'true'
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -75,7 +122,9 @@ jobs:
       # always include them. A called workflow sees its
       # caller's event, so scanning-release.yml's run counts as a release. The
       # steps are skipped rather than the job, because the job is a required check.
+      # When only the docs site changed, this step is skipped, and so are the ones that read its output.
       - name: Did youpdated-scanning change?
+        if: needs.changes.outputs.code == 'true'
         id: scanning
         shell: bash
         env:
@@ -93,6 +142,7 @@ jobs:
           fi
 
       - name: Install
+        if: needs.changes.outputs.code == 'true'
         run: |
           python -m pip install --upgrade pip
           python -m pip install ".[dev]"
@@ -103,6 +153,7 @@ jobs:
         run: python -m pip install --no-deps ./scanning
 
       - name: Run tests
+        if: needs.changes.outputs.code == 'true'
         run: python -m pytest -q
 
       # Against the installed copy: scanning/tests has no __init__.py, so pytest doesn't put scanning/ on sys.path
@@ -111,6 +162,7 @@ jobs:
         run: python -m pytest -q scanning/tests
 
       - name: Smoke-test the installed command
+        if: needs.changes.outputs.code == 'true'
         run: |
           youpdated --version
           youpdated sources
@@ -125,12 +177,14 @@ jobs:
         run: youpdated scan --test
 
       - name: Uninstall
+        if: needs.changes.outputs.code == 'true'
         run: youpdated uninstall --yes
 
       # On Windows the package is removed in the background, once uninstall exits.
       # youpdated-scanning, when installed, goes with it. `pip show` fails only once
       # neither is installed
       - name: Uninstall must remove the package
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           for _ in $(seq 30); do
@@ -142,36 +196,48 @@ jobs:
 
   build:
     name: build + verify artifacts
+    needs: changes
     if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-actions') }}
     runs-on: ubuntu-latest
     steps:
+      - name: Only the docs site changed
+        if: needs.changes.outputs.code != 'true'
+        run: echo "Nothing to build, see the changes job"
+
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.code == 'true'
 
       - uses: actions/setup-python@v7
+        if: needs.changes.outputs.code == 'true'
         with:
           python-version: "3.12"
 
       - name: Build
+        if: needs.changes.outputs.code == 'true'
         run: |
           python -m pip install --upgrade pip
           python -m pip install ".[publish]"
           python -m build
 
       - name: Check metadata
+        if: needs.changes.outputs.code == 'true'
         run: twine check dist/*
 
       - name: Build and check youpdated-scanning
+        if: needs.changes.outputs.code == 'true'
         run: |
           python -m build scanning --outdir scanning-dist
           twine check scanning-dist/*
 
       - name: Install from the wheel and run it
+        if: needs.changes.outputs.code == 'true'
         run: |
           python -m venv /tmp/verify
           /tmp/verify/bin/pip install dist/*.whl
           /tmp/verify/bin/youpdated sources
 
       - uses: actions/upload-artifact@v7
+        if: needs.changes.outputs.code == 'true'
         with:
           name: dist
           path: dist/
@@ -182,11 +248,12 @@ jobs:
   # off in the repo settings or uploads from here are rejected.
   codeql:
     name: codeql · ${{ matrix.language }}
-    needs: [test, build]
+    needs: [changes, test, build]
     # The release workflow calls this file to run the test matrix. It doesn't
     # need a scan: the commit was already scanned when it landed on main. A
     # called workflow sees its caller's name here, so this skips on release.
-    if: github.workflow == 'tests'
+    # Nor when only the docs site changed: there's no code to scan
+    if: github.workflow == 'tests' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
