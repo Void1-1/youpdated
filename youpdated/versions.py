@@ -23,6 +23,8 @@ Release = tuple[int, ...]
 
 # first dotted numbers anywhere: `go1.21.0`, `pkg2@1.4.0`, `swift-6.0.3-RELEASE`
 _DOTTED_RE = re.compile(r"\d+(?:\.\d+)+")
+# Numbers stuck to a word
+_BUILT_FOR_RE = re.compile(r"(?:[A-Za-z][A-Za-z]|(?<![A-Za-z])[A-UW-Za-uw-z])$")
 # Otherwise only at the start, after a word like `REL_` or `curl-`: underscored (`REL_17_2`) or
 # lone (`10`), but not the year of a date (`bug-2026-08-12`) or a number mid-name (`fixes-v2`)
 _LEADING_RE = re.compile(r"^[A-Za-z]*[-_ ]?v?(\d+(?:_\d+)+|\d+(?![-_]?\d))")
@@ -33,7 +35,7 @@ def release(version: str | None) -> Release | None:
     """the numbers of a version, `v3.15.0rc1` is ``(3, 15)``"""
     if not version:
         return None
-    dotted = _DOTTED_RE.search(version)
+    dotted = _dotted(version)
     if dotted:
         parts = dotted.group().split(".")
     else:
@@ -47,6 +49,13 @@ def release(version: str | None) -> Release | None:
     while len(numbers) > 1 and numbers[-1] == 0:
         numbers.pop()
     return tuple(numbers)
+
+
+def _dotted(version: str) -> re.Match[str] | None:
+    """The dotted numbers :func:`release` reads: the first not stuck to a word, otherwise the first"""
+    found = list(_DOTTED_RE.finditer(version))
+    loose = (m for m in found if not _BUILT_FOR_RE.search(version, 0, m.start()))
+    return next(loose, found[0] if found else None)
 
 
 # `versions: {from: title}`
@@ -89,7 +98,7 @@ def format_release(numbers: Release) -> str:
 
 
 def _prefix(version: str) -> str | None:
-    found = _DOTTED_RE.search(version) or _LEADING_RE.match(version)
+    found = _dotted(version) or _LEADING_RE.match(version)
     if found is None or release(version) is None:
         return None
     return version[: found.start(found.lastindex or 0)]

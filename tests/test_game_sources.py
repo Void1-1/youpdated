@@ -12,6 +12,7 @@ from youpdated import preview
 from youpdated.edit import candidates
 from youpdated.http import FetchError
 from youpdated.sources.base import ConfigEntryError
+from youpdated.sources.modrinth import own_version
 
 from .conftest import fixture, get_source
 
@@ -70,12 +71,34 @@ def test_modrinth_reports_versions_by_id(client):
     first = updates[0]
     assert first.uid == "version:6etTPjD5"
     assert first.title == "Sodium 0.9.4-beta.1 for Fabric 26.3"
-    assert first.version == "mc26.3-0.9.4-beta.1-fabric"
+    # Without the Minecraft version
+    assert first.version == "0.9.4-beta.1-fabric"
     assert first.tags == ("release", "prerelease", "beta")
     assert first.url == "https://modrinth.com/project/AANobbMI/version/6etTPjD5"
-    assert [u.version for u in updates if "latest" in u.tags] == ["mc26.3-0.9.3-neoforge"]
+    assert [u.version for u in updates if "latest" in u.tags] == ["0.9.3-neoforge"]
     assert target.label == "Sodium"
     assert len({u.uid for u in updates}) == len(updates)
+
+
+@pytest.mark.parametrize(
+    "number,game_versions,version",
+    [
+        ("mc26.3-0.9.3-neoforge", ["26.3"], "0.9.3-neoforge"),
+        ("neoforge-1.21.1-26.6.0", ["1.21.1"], "neoforge-26.6.0"),
+        ("1.39.0_NeoForge_1.21", ["1.21", "1.21.1"], "1.39.0_NeoForge"),
+        ("0.100.0+1.21", ["1.21"], "0.100.0"),
+        ("mc1.21-0.5.11", ["1.21.1"], "0.5.11"),
+        ("1.21.x-3.2", ["1.21.4"], "3.2"),
+        ("mc-1.21.1-2.0", ["1.21.1"], "2.0"),
+        ("neoforge-1.21.1-1", ["1.21.1"], "neoforge-1"),
+        ("1.21.1", ["1.21.1"], "1.21.1"),
+        ("fabric-1.21.1", ["1.21.1"], "fabric-1.21.1"),
+        ("0.6.0", ["1.21.1"], "0.6.0"),
+        ("1.2-3", [], "1.2-3"),
+    ],
+)
+def test_modrinth_versions_leave_out_the_minecraft_version(number, game_versions, version):
+    assert own_version(number, game_versions) == version
 
 
 @respx.mock

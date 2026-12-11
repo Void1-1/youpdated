@@ -77,6 +77,12 @@ def _config(source: str, entries: list, versions=None) -> Config:
         ("INKSCAPE_1_4_BETA3", (1, 4)),
         ("llvmorg-24-init", (24,)),
         ("10", (10,)),
+        ("mc26.3-0.9.3-neoforge", (0, 9, 3)),
+        ("mc1.21.1-0.6.0-beta.3", (0, 6)),
+        ("3.12.1-alpine3.20", (3, 12, 1)),
+        ("alpine3.20-1.2", (1, 2)),
+        ("app-macos-v0.9.1", (0, 9, 1)),
+        ("x1.2-3.4", (3, 4)),
     ],
 )
 def test_a_version_is_read_by_its_numbers(version, numbers):
@@ -402,6 +408,41 @@ def test_a_source_listing_one_version_bumps_against_the_last_one_seen(state, cli
     route.mock(return_value=_brew("2.0.0"))
     assert _versions(run(config, state, client).updates) == ["2.0.0"]
     assert state.highest_version("homebrew", "formula:wget") == "2|2"
+
+
+@respx.mock
+def test_a_highest_version_read_another_way_before_is_read_again(state, client):
+    route = respx.get(BREW_WGET).mock(return_value=_brew("1.25.0"))
+    config = _config("homebrew", [{"formula": "wget", "versions": {"bump": "major"}}])
+    run(config, state, client)
+    state.mark_highest_versions([("homebrew", "formula:wget", "26.3|26.3")])
+
+    route.mock(return_value=_brew("2.0.0"))
+    assert _versions(run(config, state, client).updates) == ["2.0.0"]
+    assert state.highest_version("homebrew", "formula:wget") == "2|2"
+
+
+MODRINTH = "https://api.modrinth.com/v2/project/sodium"
+
+
+@respx.mock
+def test_a_highest_version_the_source_now_reports_another_way_is_read_again(state, client):
+    respx.get(f"{MODRINTH}/version").mock(return_value=httpx.Response(200, content=fixture("modrinth_sodium.json")))
+    respx.get(MODRINTH).mock(return_value=httpx.Response(200, content=fixture("modrinth_sodium_project.json")))
+    config = _config("modrinth", [{"project": "sodium", "versions": {"bump": "minor"}}])
+    run(config, state, client)
+    assert state.highest_version("modrinth", "sodium") == "0.9.3|0.9.4"
+    state.mark_highest_versions([("modrinth", "sodium", "1.21.1|1.21.1")])
+    state.mark_latest([
+        Update(
+            source="modrinth", target="sodium", uid="version:x", title="Sodium 0.9.3 for NeoForge 26.3",
+            url="http://x", published=datetime(2026, 11, 21, 18, 19, 30, tzinfo=timezone.utc),
+            version="neoforge-1.21.1-0.9.3",
+        )
+    ], kind="top")
+
+    run(config, state, client)
+    assert state.highest_version("modrinth", "sodium") == "0.9.3|0.9.4"
 
 
 @respx.mock
