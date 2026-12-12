@@ -54,7 +54,11 @@ gh pr create --fill
 
 CI runs the suite on Linux, macOS, and Windows across Python 3.11–3.14. All 13 jobs must be green, along with the `skip-actions label` check, and the branch must be up to date with `main`. No review approvals are required.
 
+Every commit on `main` must be [verified](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) (signed with GPG, SSH, or S/MIME). If a PR's commits aren't signed, it can still be squash-merged.
+
 To open a PR before it's ready without running CI on every push, add the `skip-actions` label. CI is skipped while it's on, and the PR can't be merged. Remove the label to run CI.
+
+A bot checks issues and PRs from people without write access. It comments, and can label the issue or PR `needs template`, when the description skips a section of the [PR template](.github/PULL_REQUEST_TEMPLATE.md) or an issue leaves a required field of its form empty. Editing the issue or PR reruns it. It can also label PRs `security review` and mention a maintainer when the change is very large or touches something sensitive, and it closes the PR when the change does something an ordinary contribution never needs, such as changing a workflow. A maintainer can reopen it. The rules are at the top of [`.github/gatekeeper/gatekeeper.py`](.github/gatekeeper/gatekeeper.py).
 
 ## Tests
 
@@ -149,6 +153,8 @@ Issue templates cover bugs, feature requests, and new-source requests. For secur
 
 ## Use of AI
 
-If you want to use AI to code for you or aid in your coding when contributing here, that's fine, just actually read it's output before submitting anything. No bloat or bad code is a goal you need to try to keep to.
+If you want to use AI to aid in your coding when contributing here (but not to fully replace you as a developer), that's fine, just actually read it's output before submitting anything. No bloat or bad code is a goal you need to try to keep to.
 
 Also, if you could acknowledge what AI did, that would be great!
+
+Maintainers reserve the right to decline code at any time if they determine the code to be unreviewed AI slop.
