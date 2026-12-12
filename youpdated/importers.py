@@ -23,6 +23,11 @@ COMPOSER_SECTIONS = ("require", "require-dev")
 _NPM_NAME_RE = re.compile(
     r"^(?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*$", re.IGNORECASE
 )
+# Composer platform packages (PHP/runtime/extension), not on Packagist
+_COMPOSER_PLATFORM_RE = re.compile(
+    r"^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9](?:[_.-]?[a-z0-9]+)*|composer(?:-(?:plugin|runtime)-api)?)$",
+    re.IGNORECASE,
+)
 # node-semver's range grammar, for yarn's `npm:^4`
 _XR = r"(?:[xX*]|\d+)"
 _PARTIAL = rf"v?{_XR}(?:\.{_XR}(?:\.{_XR}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?)?"
@@ -161,21 +166,82 @@ def read_composer_json(path: Path, found: Found) -> None:
         raise ConfigError(f"{path} is not valid JSON: {exc}") from exc
     if not isinstance(doc, dict):
         raise ConfigError(f"{path} is not a composer.json: its top level is not an object")
+
+    packagist_on, other_repos = _composer_repositories(doc.get("repositories"))
+    for repo in other_repos:
+        found.warn(
+            f"{path} also installs from {repo}; a package from there is watched on Packagist, "
+            "which may not be the same package"
+        )
+
     for section in COMPOSER_SECTIONS:
         listed = doc.get(section)
         if not isinstance(listed, dict):
             continue
         for name in listed:
-            if _composer_platform(name):
+            if _COMPOSER_PLATFORM_RE.match(name):
                 found.skip(name, "provided by PHP or Composer, not a Packagist package")
+            elif not packagist_on:
+                found.skip(name, "packagist.org is disabled in composer.json")
+            elif not _composer_package(name):
+                found.skip(name, "not a Packagist vendor/package name")
             else:
                 found.add("packagist", name)
 
 
-def _composer_platform(name: str) -> bool:
-    """a package PHP or Composer provides, which Packagist doesn't"""
-    name = name.lower()
-    return name == "php" or name.startswith(("ext-", "lib-")) or name == "composer-plugin-api"
+def _composer_package(name: str) -> bool:
+    return bool(re.match(r"^[a-z0-9_.-]+/[a-z0-9_.-]+$", name, re.IGNORECASE))
+
+
+def _composer_repositories(value: object) -> tuple[bool, list[str]]:
+    """(packagist enabled, non-Packagist repository sources)"""
+    packagist_on = True
+    other: list[str] = []
+    if isinstance(value, list):
+        for repo in value:
+            if not isinstance(repo, dict):
+                continue
+            kind = str(repo.get("type", "")).lower()
+            if kind == "composer" and _is_packagist_repo(repo.get("url")):
+                continue
+            if kind == "package" and isinstance(repo.get("package"), dict):
+                other.append(f"inline package repository ({repo['package'].get('name', 'package')})")
+            elif kind:
+                where = repo.get("url")
+                other.append(f"{kind} repository {where}" if isinstance(where, str) else f"{kind} repository")
+    elif isinstance(value, dict):
+        for key, repo in value.items():
+            if _is_packagist_key(key):
+                if repo is False or (isinstance(repo, dict) and repo.get("disable") is True):
+                    packagist_on = False
+                elif isinstance(repo, dict) and isinstance(repo.get("url"), str) and not _is_packagist_repo(repo.get("url")):
+                    other.append(repo["url"])
+                continue
+            if repo is False:
+                continue
+            if isinstance(repo, dict):
+                kind = str(repo.get("type", key)).lower()
+                where = repo.get("url")
+                if kind == "composer" and _is_packagist_repo(where):
+                    continue
+                other.append(f"{kind} repository {where}" if isinstance(where, str) else f"{kind} repository {key}")
+            else:
+                other.append(str(key))
+    return packagist_on, other
+
+
+def _is_packagist_key(key: object) -> bool:
+    if not isinstance(key, str):
+        return False
+    lowered = key.lower()
+    return lowered == "packagist" or lowered.startswith("packagist.org") or lowered.startswith("packagist.")
+
+
+def _is_packagist_repo(url: object) -> bool:
+    if not isinstance(url, str):
+        return False
+    parts = url_parts(url)
+    return bool(parts) and parts[0].lower() in ("packagist.org", "repo.packagist.org")
 
 
 def _npm_package(name: str, spec: str) -> str | None:

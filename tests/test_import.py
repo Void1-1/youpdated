@@ -136,11 +136,55 @@ def test_composer_require_and_require_dev_are_read_once(tmp_path):
     ]
 
 
-@pytest.mark.parametrize("name", ["php", "PHP", "ext-curl", "lib-curl", "composer-plugin-api"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "php",
+        "PHP",
+        "php-64bit",
+        "php-ipv6",
+        "php-zts",
+        "php-debug",
+        "ext-curl",
+        "lib-curl",
+        "composer",
+        "composer-plugin-api",
+        "composer-runtime-api",
+        "hhvm",
+    ],
+)
 def test_composer_platform_packages_are_skipped(tmp_path, name):
     found = read(composer_json(tmp_path, require={name: "*"}))
     assert found.entries == {}
     assert skipped(found) == [name]
+
+
+def test_composer_non_packagist_repository_warns(tmp_path):
+    path = composer_json(
+        tmp_path,
+        require={"acme/private": "^1.0"},
+        repositories=[{"type": "vcs", "url": "https://github.com/acme/private"}],
+    )
+    found = read(path)
+    assert found.entries == {"packagist": ["acme/private"]}
+    assert found.warnings == [
+        f"{path} also installs from vcs repository https://github.com/acme/private; "
+        "a package from there is watched on Packagist, which may not be the same package"
+    ]
+
+
+def test_composer_packagist_disabled_skips_packages(tmp_path):
+    path = composer_json(
+        tmp_path,
+        require={"acme/private": "^1.0", "php": ">=8.1"},
+        repositories={"packagist.org": False},
+    )
+    found = read(path)
+    assert found.entries == {}
+    assert found.skipped == [
+        ("acme/private", "packagist.org is disabled in composer.json"),
+        ("php", "provided by PHP or Composer, not a Packagist package"),
+    ]
 
 
 def test_a_composer_json_that_is_not_json_is_an_error(tmp_path):
