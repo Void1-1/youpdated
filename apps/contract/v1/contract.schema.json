@@ -44,6 +44,7 @@
             "unknown_op",
             "locked",
             "wrong_passphrase",
+            "stale_key",
             "encryption_unavailable",
             "no_config",
             "config_error",
@@ -379,14 +380,87 @@
     "unlock.request": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["passphrase"],
-      "properties": { "passphrase": { "type": "string", "minLength": 1 } }
+      "description": "The passphrase, or a key from `key.get`",
+      "oneOf": [{ "required": ["passphrase"] }, { "required": ["key"] }],
+      "properties": {
+        "passphrase": { "type": "string", "minLength": 1 },
+        "key": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "32 bytes, base64" }
+      }
     },
     "unlock.reply": {
       "type": "object",
       "additionalProperties": false,
       "required": ["encrypted"],
       "properties": { "encrypted": { "$ref": "#/$defs/Encrypted" } }
+    },
+
+    "key.get.request": { "type": "object", "additionalProperties": false },
+    "key.get.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key"],
+      "properties": {
+        "key": {
+          "type": ["string", "null"], "pattern": "^[A-Za-z0-9+/]{43}=$",
+          "description": "The setup's key, 32 bytes base64, for `unlock` in place of the passphrase"
+        },
+        "key_id": { "type": "string", "pattern": "^[0-9a-f]{16}$", "description": "Names the key; changes when it does" }
+      }
+    },
+
+    "encryption.enable.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Encrypt the config and history under a new key the passphrase wraps. The engine stays unlocked",
+      "required": ["passphrase"],
+      "properties": { "passphrase": { "type": "string", "minLength": 1 } }
+    },
+    "encryption.enable.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["encrypted"],
+      "properties": { "encrypted": { "$ref": "#/$defs/Encrypted" } }
+    },
+
+    "encryption.change.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A new passphrase and key, like `youpdated passphrase`",
+      "required": ["passphrase", "new_passphrase"],
+      "properties": {
+        "passphrase": { "type": "string", "minLength": 1, "description": "The current one" },
+        "new_passphrase": { "type": "string", "minLength": 1 }
+      }
+    },
+    "encryption.change.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["encrypted"],
+      "properties": { "encrypted": { "$ref": "#/$defs/Encrypted" } }
+    },
+
+    "encryption.disable.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Write the config and history back in plain text",
+      "required": ["passphrase"],
+      "properties": { "passphrase": { "type": "string", "minLength": 1 } }
+    },
+    "encryption.disable.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["encrypted"],
+      "properties": { "encrypted": { "$ref": "#/$defs/Encrypted" } }
+    },
+
+    "lock.request": { "type": "object", "additionalProperties": false },
+    "lock.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["locked"],
+      "properties": {
+        "locked": { "type": "boolean", "description": "False when nothing is encrypted" }
+      }
     },
 
     "status.request": { "type": "object", "additionalProperties": false },

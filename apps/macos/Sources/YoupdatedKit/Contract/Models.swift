@@ -307,6 +307,20 @@ public struct UnlockReply: Codable, Sendable {
     public var encrypted: Encrypted
 }
 
+public struct KeyReply: Codable, Sendable {
+    public var key: String?
+    public var keyId: String?
+}
+
+/// `encryption.enable`, `.change`, and `.disable`
+public struct EncryptionReply: Codable, Sendable {
+    public var encrypted: Encrypted
+}
+
+public struct LockReply: Codable, Sendable {
+    public var locked: Bool
+}
+
 public struct StatusReply: Codable, Sendable {
     public enum RunBy: String, Codable, Sendable {
         case app, cli
@@ -736,14 +750,15 @@ public enum EngineEvent: Sendable, Hashable {
 
 public struct EngineError: Error, Sendable, Hashable, Codable, LocalizedError {
     public enum Code: Sendable, Hashable {
-        case badRequest, unknownOp, locked, wrongPassphrase, encryptionUnavailable, noConfig
+        case badRequest, unknownOp, locked, wrongPassphrase, staleKey, encryptionUnavailable, noConfig
         case configError, historyBusy, busy, ambiguous, unrecognized, badEntry, notFound
         case ioError, unreachable, proxyUnreachable, userAgentUnconfirmed, notifyFailed, `internal`
         case other(String)
 
         static let wire: [String: Code] = [
             "bad_request": .badRequest, "unknown_op": .unknownOp, "locked": .locked,
-            "wrong_passphrase": .wrongPassphrase, "encryption_unavailable": .encryptionUnavailable,
+            "wrong_passphrase": .wrongPassphrase, "stale_key": .staleKey,
+            "encryption_unavailable": .encryptionUnavailable,
             "no_config": .noConfig, "config_error": .configError, "history_busy": .historyBusy,
             "busy": .busy, "ambiguous": .ambiguous, "unrecognized": .unrecognized,
             "bad_entry": .badEntry, "not_found": .notFound, "io_error": .ioError,

@@ -67,7 +67,8 @@
 
         <ProgressBar x:Name="CheckProgress" Grid.Row="1" Visibility="Collapsed" />
 
-        <StackPanel Grid.Row="2" Padding="16,0,16,0" Spacing="4">
+        <!-- Hidden, not closed, while locked -->
+        <StackPanel x:Name="NoticeBars" Grid.Row="2" Padding="16,0,16,0" Spacing="4">
             <InfoBar x:Name="UserAgentBar" x:Uid="UserAgentBar" Severity="Warning" IsOpen="False" IsClosable="False">
                 <InfoBar.ActionButton>
                     <Button x:Uid="UserAgentConfirm" Click="OnConfirmUserAgent" />
@@ -104,7 +105,7 @@
             </StackPanel>
 
             <!-- Locked -->
-            <StackPanel x:Name="LockedPanel" Visibility="Collapsed" MaxWidth="360" Spacing="12" Padding="24"
+            <StackPanel x:Name="LockedPanel" Visibility="Collapsed" Width="360" Spacing="12" Padding="24"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                 <FontIcon Glyph="&#xE72E;" FontSize="40" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <TextBlock x:Uid="LockedTitle" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />

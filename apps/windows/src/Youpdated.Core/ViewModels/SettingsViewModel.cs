@@ -14,7 +14,7 @@ public enum ProxyChoice
     Custom,
 }
 
-/// <summary>Settings. Start at login and Remember passphrase are OS-level (here)</summary>
+/// <summary>Settings. Start at login and Remember on this computer are OS-level (here)</summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
     /// <summary>Suggested when the digest is on</summary>
@@ -23,24 +23,24 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly EngineClient _engine;
     private readonly IStartupRegistration _startup;
     private readonly ICredentialStore _credentials;
-    private readonly Func<string?> _passphrase;
+    private readonly Func<string?> _key;
     private readonly ILocalStateStore _localState;
     private bool _applying;
 
     public SettingsViewModel(
         EngineClient engine, IStartupRegistration startup, ICredentialStore credentials,
-        Func<string?> passphrase, InstalledVersion appVersion, ILocalStateStore localState)
+        Func<string?> key, InstalledVersion appVersion, ILocalStateStore localState)
     {
         _engine = engine;
         _startup = startup;
         _credentials = credentials;
-        _passphrase = passphrase;
+        _key = key;
         _localState = localState;
         AppVersion = appVersion;
         _applying = true;
         StartAtLogin = startup.IsEnabled;
         StartAtLoginDisabledByUser = startup.IsDisabledByUser;
-        RememberPassphrase = credentials.Read() is not null;
+        Remember = credentials.Read() is not null;
         HideSelfWatchSuggestions = localState.Load().HideSelfWatchSuggestions;
         _applying = false;
     }
@@ -77,12 +77,36 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool StartAtLoginDisabledByUser { get; private set; }
 
+    /// <summary>"Remember on this computer": the key in Credential Manager</summary>
     [ObservableProperty]
-    public partial bool RememberPassphrase { get; set; }
+    public partial bool Remember { get; set; }
+
+    /// <summary>The engine gives a key to store; one without <c>key.get</c> can't be stored</summary>
+    [ObservableProperty]
+    public partial bool CanRemember { get; set; }
+
+    /// <summary>The engine can turn encryption on and off, and change the passphrase: it has the ops, and the
+    /// <c>cryptography</c> package needed</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsEncryption))]
+    public partial bool CanEncrypt { get; set; }
+
+    /// <summary>The engine has the ops but not <c>cryptography</c>. Only an engine from the command line
+    /// (<c>YOUPDATED_ENGINE</c>) can be missing it: the bundled one has it</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NeedsEncryptionExtra))]
+    public partial bool LacksCryptography { get; set; }
 
     /// <summary>Only an encrypted setup has a passphrase</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsEncryption), nameof(NeedsEncryptionExtra))]
     public partial bool IsEncrypted { get; private set; }
+
+    /// <summary>The Encryption card, to turn it on or off, or to show it's on</summary>
+    public bool ShowsEncryption => CanEncrypt || IsEncrypted;
+
+    /// <summary>An install note in place of the Encryption card</summary>
+    public bool NeedsEncryptionExtra => LacksCryptography && !IsEncrypted;
 
     [ObservableProperty]
     public partial string? EngineVersion { get; private set; }
@@ -260,6 +284,16 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             return exc.Message;
         }
+    }
+
+    /// <summary>Locking: the proxy, webhooks, and commands are from the config</summary>
+    public void Forget()
+    {
+        Privacy = null;
+        ProxyAddress = "";
+        PrivacyError = null;
+        Notify = null;
+        NotifyError = null;
     }
 
     /// <summary>Reads config privacy options</summary>
@@ -472,7 +506,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         StartAtLoginDisabledByUser = _startup.IsDisabledByUser;
     }
 
-    partial void OnRememberPassphraseChanged(bool value)
+    partial void OnRememberChanged(bool value)
     {
         if (_applying)
         {
@@ -482,15 +516,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             _credentials.Delete();
         }
-        else if (_passphrase() is { } passphrase)
+        else if (_key() is { } key)
         {
-            _credentials.Write(passphrase);
+            _credentials.Write(key);
         }
         else
         {
             // Nothing unlocked yet to remember
             _applying = true;
-            RememberPassphrase = false;
+            Remember = false;
             _applying = false;
         }
     }
@@ -498,11 +532,19 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The last change being saved</summary>
     internal Task PendingSave { get; private set; } = Task.CompletedTask;
 
-    /// <summary>The passphrase was entered with "Remember" checked</summary>
+    /// <summary>The passphrase was entered with "Remember", so its key is stored</summary>
     public void Remembered()
     {
         _applying = true;
-        RememberPassphrase = true;
+        Remember = true;
+        _applying = false;
+    }
+
+    /// <summary>The stored key went stale, or "Remember" was unchecked</summary>
+    public void Forgotten()
+    {
+        _applying = true;
+        Remember = false;
         _applying = false;
     }
 

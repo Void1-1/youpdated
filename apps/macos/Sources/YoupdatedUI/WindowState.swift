@@ -28,6 +28,8 @@ public final class WindowState {
     /// The + popover
     public func add(_ value: String? = nil, model: AppModel) {
         mode = .updates
+        // The window asks for the passphrase
+        guard !model.isLocked else { return }
         if let value, !value.isEmpty { model.add.fill(value) }
         showsAdd = true
     }

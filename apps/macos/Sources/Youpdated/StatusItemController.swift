@@ -137,6 +137,13 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
             menu.addItem(action(String(localized: "Unlock Youpdated…"), #selector(unlock)))
         }
         menu.addItem(action(String(localized: "Open Youpdated…"), #selector(openInbox)))
+        if model.offersLock && !locked {
+            let lock = action(String(localized: "Lock Youpdated"), #selector(lock))
+            lock.keyEquivalent = "l"
+            lock.keyEquivalentModifierMask = [.command, .shift]
+            lock.isEnabled = model.canLock
+            menu.addItem(lock)
+        }
         if model.hasProblems && !locked {
             menu.addItem(action(String(localized: "Show Problems…"), #selector(openProblems)))
         }
@@ -244,6 +251,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
     @objc private func openInbox() { router.show(.updates) }
     @objc private func openProblems() { router.showProblems() }
     @objc private func unlock() { router.show(.updates) }
+    @objc private func lock() { Task { await model.lock() } }
     @objc private func openSettings() { router.showSettings() }
     @objc private func checkNow() { Task { await model.checkNow() } }
     @objc private func resume() { Task { await model.resume() } }

@@ -7,6 +7,7 @@ What changes (0.7.0):
 - `github:` entries are listed under `git:` (see :func:`edit.rename_sources`)
 - `about: version:` marks the config's format (:data:`config.CONFIG_FORMAT`)
 - the history is upgraded and marked as its format (:func:`state.upgrade`)
+- encrypted files in the layout 0.x wrote (a key derived per file) are encrypted again under a random key the passphrase wraps (:mod:`crypto`)
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ class Plan:
     name: str | None
     config: Path
     state: Path
-    passphrase: str | None = None
+    passphrase: str | crypto.Unlocked | None = None
     moves: list[tuple[Path, Path]] = field(default_factory=list)
     text: str | None = None
     config_changes: list[str] = field(default_factory=list)
@@ -71,18 +72,21 @@ def plan(
     state: Path,
     *,
     name: str | None,
-    passphrase: str | None = None,
+    passphrase: str | crypto.Unlocked | None = None,
     move: bool = True,
 ) -> Plan:
     """What migrating ``config`` and its ``state`` would change"""
-    found = Plan(name=name, config=config, state=state, passphrase=passphrase)
+    secret = crypto.unlocked(passphrase) if passphrase is not None else None
+    found = Plan(name=name, config=config, state=state, passphrase=secret)
     try:
         found.moves = _moves(config, state) if move else []
         if config.is_file():
-            found.text, found.config_changes = migrate_config_text(
-                read_config_text(config, passphrase), config
-            )
-        found.history_changes = history_changes(state, passphrase)
+            text = read_config_text(config, secret)
+            found.text, found.config_changes = migrate_config_text(text, config)
+            if _legacy_layout(config):
+                found.text = found.text if found.text is not None else text
+                found.config_changes.append(REENCRYPT)
+        found.history_changes = history_changes(state, secret)
     except (ConfigError, StateError, crypto.EncryptionError) as exc:
         found.blocked = str(exc)
     return found
@@ -133,22 +137,32 @@ def _has_legacy_settings(text: str) -> bool:
     return isinstance(data, dict) and any(key in data for key in LEGACY_SETTINGS)
 
 
-def history_changes(path: Path, passphrase: str | None = None) -> list[str]:
+REENCRYPT = "encrypts it again under a random key the passphrase wraps"
+
+
+def _legacy_layout(path: Path) -> bool:
+    header = crypto.header_of(path)
+    return header is not None and header.legacy
+
+
+def history_changes(path: Path, passphrase: str | crypto.Unlocked | None = None) -> list[str]:
     """What :func:`state.upgrade` will change in the history at ``path``"""
     if not path.is_file():
         return []
     blob = path.read_bytes()
+    legacy = False
     if crypto.is_encrypted(blob):
         if passphrase is None:
             raise crypto.EncryptionError(f"{path} is encrypted; a passphrase is required")
-        blob = crypto.decrypt(blob, passphrase)
+        blob, header = crypto.unlocked(passphrase).open(blob, crypto.ROLE_HISTORY, what=str(path))
+        legacy = header.legacy
     conn = sqlite3.connect(":memory:")
     try:
         try:
             conn.deserialize(blob)
             # as State opens it
             conn.executescript(SCHEMA)
-            return upgrade(conn)
+            return upgrade(conn) + ([REENCRYPT] if legacy else [])
         except sqlite3.DatabaseError as exc:
             raise StateError(f"{path}: not a youpdated history database ({exc})") from exc
     finally:

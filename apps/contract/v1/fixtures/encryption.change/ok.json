@@ -1,0 +1,18 @@
+{
+  "description": "A new passphrase and a new key",
+  "request": {
+    "id": 62,
+    "op": "encryption.change",
+    "passphrase": "correct horse",
+    "new_passphrase": "battery staple"
+  },
+  "events": [],
+  "reply": {
+    "id": 62,
+    "ok": true,
+    "encrypted": {
+      "config": true,
+      "history": true
+    }
+  }
+}

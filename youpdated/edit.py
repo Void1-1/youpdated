@@ -308,8 +308,9 @@ def rename_sources(text: str) -> tuple[str, list[str]]:
 
 
 def _rename_source(body: str, data: dict[Any, Any], old: str, new: str) -> tuple[str, list[str]]:
-    sources = data.get("sources")
-    in_sources = isinstance(sources, dict) and old in sources
+    found_sources = data.get("sources")
+    sources: dict[Any, Any] = found_sources if isinstance(found_sources, dict) else {}
+    in_sources = old in sources
     sections = [s for s in _BY_SOURCE if isinstance(data.get(s), dict) and old in data[s]]
     if not in_sources and not sections:
         return body, []
@@ -781,11 +782,14 @@ def requested_urls(source: Source | None, targets: list[Target], state: State) -
         return set(client.requested_urls)
 
 
-def write_config(path: Path, text: str, passphrase: str | None = None) -> None:
-    """replace the config atomically, encrypted again if ``passphrase`` is given"""
+def write_config(path: Path, text: str, passphrase: str | crypto.Unlocked | None = None) -> None:
+    """replace the config atomically, encrypted again if ``passphrase`` is given
+
+    Pass the setup's :class:`crypto.Unlocked`, so the config stays under the history's key
+    """
     target = path.resolve()
     if passphrase is not None:
-        crypto.write_private(target, crypto.encrypt(text.encode("utf-8"), passphrase))
+        crypto.write_sealed(target, text.encode("utf-8"), passphrase, crypto.ROLE_CONFIG)
         return
     try:
         fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")

@@ -6,10 +6,14 @@ public protocol AppPlatform: AnyObject {
     func schedule(_ notifications: [NotificationContent], at date: Date)
     /// Withdraws delivered notifications for these items
     func withdraw(itemIds: [String])
-    /// The passphrase stored by "Remember on this computer"
-    func storedPassphrase() -> String?
+    /// The key stored by "Remember on this computer"
+    func storedKey() -> String?
     /// Stores it, or deletes it for nil
-    func storePassphrase(_ passphrase: String?)
+    func storeKey(_ key: String?)
+    func legacyPassphrase() -> String?
+    func forgetLegacyPassphrase()
+    /// Asks whoever is at the Mac to prove they're its user
+    func authenticate(reason: String) async -> Bool
     func open(_ url: URL)
     /// Where `snapshot.write` should put the widget's snapshot; nil without an app group
     var snapshotURL: URL? { get }

@@ -1,0 +1,13 @@
+{
+  "description": "Nothing is encrypted, so nothing locks",
+  "request": {
+    "id": 46,
+    "op": "lock"
+  },
+  "events": [],
+  "reply": {
+    "id": 46,
+    "ok": true,
+    "locked": false
+  }
+}

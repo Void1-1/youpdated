@@ -1,0 +1,13 @@
+{
+  "description": "Locking an encrypted setup: the engine forgets the setup's key",
+  "request": {
+    "id": 45,
+    "op": "lock"
+  },
+  "events": [],
+  "reply": {
+    "id": 45,
+    "ok": true,
+    "locked": true
+  }
+}

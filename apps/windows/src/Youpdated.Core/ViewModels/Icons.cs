@@ -102,6 +102,13 @@ public sealed class IconCache(EngineClient engine)
         return pending;
     }
 
+    /// <summary>Locking: the icons are from the history</summary>
+    public void Forget()
+    {
+        _cache.Clear();
+        Changed?.Invoke();
+    }
+
     /// <summary>A target's icon changed: views refetch it</summary>
     public event Action<TargetKey>? TargetChanged;
 

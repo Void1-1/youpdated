@@ -1,0 +1,17 @@
+{
+  "description": "The setup is already encrypted",
+  "request": {
+    "id": 61,
+    "op": "encryption.enable",
+    "passphrase": "correct horse"
+  },
+  "events": [],
+  "reply": {
+    "id": 61,
+    "ok": false,
+    "error": {
+      "code": "bad_request",
+      "message": "the setup is already encrypted: `encryption.change` changes its passphrase"
+    }
+  }
+}

@@ -35,7 +35,8 @@ Closing the window keeps Youpdated running. Look for the bell in the notificatio
 - Turn on **Start Youpdated when you sign in**, then sign out and back in.
 - Right-click Youpdated on the taskbar for **Check now** and **Add**.
 - Open a `youpdated://add?url=<link>` link from your browser.
-- Encrypt your setup, and try **Remember passphrase on this computer**.
+- Encrypt your setup in **Settings → Privacy → Encryption → Turn on encryption...**, and try **Remember on this computer**. It keeps the setup's key in Credential Manager, not the passphrase. **Change passphrase...** and **Turn off encryption...** are there too, and prompt for the current passphrase.
+- With an encrypted setup, choose **Lock Youpdated** (Ctrl+Shift+L, or from **...** or the notification area icon). The window hides your updates and what you follow, checks stop, and the engine forgets the setup's key until you type the passphrase again, even when the key is stored with **Remember on this computer**.
 
 ## Without a connection
 
@@ -74,7 +75,7 @@ The app has no accounts or analytics, and sends requests only to the sites your 
 
 ## Remove it
 
-1. In Settings, choose **Remove Youpdated from this PC**. That stops it starting when you sign in, and removes `youpdated://` links, notifications, the Start menu shortcut, and any stored passphrase. You can have it delete your follows and history too.
+1. In Settings, choose **Remove Youpdated from this PC**. That stops it starting when you sign in, and removes `youpdated://` links, notifications, the Start menu shortcut, and any stored key. You can have it delete your follows and history too.
 2. Delete the `Youpdated` folder.
 
 Your follows and history, if you kept them, are in `%LOCALAPPDATA%\youpdated`, shared with the command-line tool. Named configs with the CLI also are stored there.

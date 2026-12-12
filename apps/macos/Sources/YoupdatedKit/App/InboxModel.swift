@@ -101,6 +101,8 @@ public final class InboxModel {
                 app?.unread = page.unread
                 cursor = page.cursor
             } while cursor != nil && all.count < Self.cap
+            // locked while this was loading
+            if app?.needsPassphrase == true { return }
             items = all
             loaded = true
         } catch {
@@ -109,12 +111,22 @@ public final class InboxModel {
         await reloadUpcoming()
     }
 
+    /// Locking: nothing from the history stays on screen
+    func forget() {
+        items = []
+        upcoming = []
+        loaded = false
+        sourceFilter = nil
+    }
+
     public var canListUpcoming: Bool { app?.hello?.ops.contains("upcoming.list") == true }
 
     func reloadUpcoming() async {
         guard canListUpcoming, let engine = app?.engine else { return }
         do {
-            upcoming = try await engine.upcoming().items
+            let items = try await engine.upcoming().items
+            if app?.needsPassphrase == true { return }
+            upcoming = items
         } catch {
             app?.report(error, doing: String(localized: "Couldn't load what's upcoming."))
         }

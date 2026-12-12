@@ -1,0 +1,17 @@
+{
+  "description": "A remembered key the files are no longer under: `youpdated passphrase` gave them a new one. The app forgets it and asks for the passphrase",
+  "request": {
+    "id": 48,
+    "op": "unlock",
+    "key": "3q2+7wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhs="
+  },
+  "events": [],
+  "reply": {
+    "id": 48,
+    "ok": false,
+    "error": {
+      "code": "stale_key",
+      "message": "the remembered key doesn't open the config, so the passphrase is needed"
+    }
+  }
+}

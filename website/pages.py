@@ -12,7 +12,7 @@ from typing import Any
 
 from markdown import Extension, Markdown
 from markdown.preprocessors import Preprocessor
-from zensical.extensions.context import ContextPreprocessor
+from zensical.extensions.context import ContextPreprocessor  # type: ignore[import-not-found]
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"

@@ -64,7 +64,12 @@ public final class AppModel {
     @ObservationIgnored let supervisor: EngineSupervisor
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored public let calendar: Calendar
-    @ObservationIgnored private var passphrase: String?
+    /// The setup's key from `key.get`
+    @ObservationIgnored private var key: String?
+    /// Locked with Lock
+    public private(set) var lockedByUser = false
+    /// A stored key became stale (`youpdated passphrase` made a new one)
+    public private(set) var remembersByDefault = false
     @ObservationIgnored private var scheduler: Task<Void, Never>?
     /// A check didn't finish, so one is due whenever the last was. These two decide `nextCheck`, so are observed
     private var owesCheck = false
@@ -129,8 +134,15 @@ public final class AppModel {
     /// model's clock, so relative times agree with the schedule
     public var currentDate: Date { now() }
 
-    /// What this session unlocked with, for "Remember passphrase"
-    public var currentPassphrase: String? { passphrase }
+    /// The engine gives the app a key to remember instead of the passphrase
+    public var supportsKeys: Bool { hello?.ops.contains("key.get") == true }
+
+    /// "Remember on this computer" is enabled
+    public var remembersKey: Bool { platform.storedKey() != nil }
+
+    public func setRemembered(_ on: Bool) {
+        platform.storeKey(on ? key : nil)
+    }
 
     public var menuBarState: MenuBarState {
         if needsPassphrase || status?.locked == true { return .locked }
@@ -200,8 +212,10 @@ public final class AppModel {
         engineState = .ready
         guard await refreshStatus() else { return }
         if status?.locked == true {
-            if let known = passphrase ?? platform.storedPassphrase() {
-                await unlock(known, remember: nil)
+            if let known = key ?? (lockedByUser ? nil : platform.storedKey()) {
+                await unlock(key: known)
+            } else if !lockedByUser, let legacy = platform.legacyPassphrase() {
+                await unlock(legacy, remember: nil, converting: true)
             } else {
                 needsPassphrase = true
             }
@@ -210,18 +224,23 @@ public final class AppModel {
         await unlocked()
     }
 
-    /// Unlocks with a passphrase from the prompt (`remember` set) or a known one (nil)
+    /// Unlocks with a passphrase from the prompt. `remember` stores the key it gives, or forgets a stored one
     @discardableResult
     public func unlock(_ passphrase: String, remember: Bool?) async -> Bool {
+        await unlock(passphrase, remember: remember, converting: false)
+    }
+
+    /// `converting`: the passphrase app 0.11 and earlier remembered, replaced by the key once it unlocks
+    @discardableResult
+    private func unlock(_ passphrase: String, remember: Bool?, converting: Bool) async -> Bool {
         guard let engine else { return false }
         passphraseError = nil
         do {
             _ = try await engine.unlock(passphrase: passphrase)
         } catch let error as EngineError where error.code == .wrongPassphrase {
-            if remember == nil {
-                // a stored passphrase that stopped working is forgotten, and the prompt asks
-                if platform.storedPassphrase() == passphrase { platform.storePassphrase(nil) }
-                self.passphrase = nil
+            if converting {
+                platform.forgetLegacyPassphrase()
+                remembersByDefault = true
             } else {
                 passphraseError = String(localized: "That passphrase didn't unlock Youpdated.")
             }
@@ -232,14 +251,172 @@ public final class AppModel {
             needsPassphrase = true
             return false
         }
-        self.passphrase = passphrase
-        if let remember {
-            platform.storePassphrase(remember ? passphrase : nil)
+        key = supportsKeys ? (try? await engine.keyGet())?.key : nil
+        if converting {
+            if let key {
+                platform.storeKey(key)
+                platform.forgetLegacyPassphrase()
+            }
+        } else if let remember {
+            platform.storeKey(remember ? key : nil)
         }
+        remembersByDefault = false
+        lockedByUser = false
         needsPassphrase = false
         await refreshStatus()
         await unlocked()
         return true
+    }
+
+    /// Unlocks with a key from `key.get`
+    @discardableResult
+    private func unlock(key known: String) async -> Bool {
+        guard let engine else { return false }
+        passphraseError = nil
+        do {
+            _ = try await engine.unlock(key: known)
+        } catch let error as EngineError where [.staleKey, .wrongPassphrase, .badRequest].contains(error.code) {
+            forgetKey()
+            needsPassphrase = true
+            return false
+        } catch {
+            passphraseError = SourcesModel.message(for: error)
+            needsPassphrase = true
+            return false
+        }
+        key = known
+        lockedByUser = false
+        needsPassphrase = false
+        await refreshStatus()
+        await unlocked()
+        return true
+    }
+
+    private func forgetKey() {
+        if platform.storedKey() != nil {
+            platform.storeKey(nil)
+            remembersByDefault = true
+        }
+        key = nil
+    }
+
+    public var supportsEncryption: Bool { hello?.ops.contains("encryption.enable") == true }
+
+    /// Settings can encrypt: the engine has the ops, and the `cryptography` package needed
+    public var canEncrypt: Bool { supportsEncryption && hello?.encryption == true }
+
+    /// The engine has the ops but not `cryptography`, and nothing is encrypted yet. Only an engine from the
+    /// command line (`YOUPDATED_ENGINE`) can be missing it
+    public var needsEncryptionExtra: Bool {
+        supportsEncryption && hello?.encryption == false && status?.encrypted.any != true
+    }
+
+    public enum EncryptionOutcome: Equatable, Sendable {
+        case done
+        case wrongPassphrase
+        case failed(String)
+    }
+
+    /// Encrypts the setup. `remember` keeps the key
+    public func encrypt(passphrase: String, remember: Bool) async -> EncryptionOutcome {
+        await changingEncryption { engine in
+            _ = try await engine.encryptionEnable(passphrase: passphrase)
+            self.key = self.supportsKeys ? (try? await engine.keyGet())?.key : nil
+            self.platform.storeKey(remember ? self.key : nil)
+        }
+    }
+
+    /// A new passphrase and key
+    public func changePassphrase(current: String, new: String) async -> EncryptionOutcome {
+        await changingEncryption { engine in
+            _ = try await engine.encryptionChange(passphrase: current, newPassphrase: new)
+            let remembered = self.platform.storedKey() != nil
+            self.key = self.supportsKeys ? (try? await engine.keyGet())?.key : nil
+            self.platform.storeKey(remembered ? self.key : nil)
+        }
+    }
+
+    /// Writes the config and history back in plain text, and forgets the key
+    public func decrypt(passphrase: String) async -> EncryptionOutcome {
+        await changingEncryption { engine in
+            _ = try await engine.encryptionDisable(passphrase: passphrase)
+            self.key = nil
+            self.platform.storeKey(nil)
+        }
+    }
+
+    private func changingEncryption(_ change: (Engine) async throws -> Void) async -> EncryptionOutcome {
+        guard let engine else { return .failed(String(localized: "Youpdated isn't running.")) }
+        do {
+            try await change(engine)
+        } catch let error as EngineError where error.code == .wrongPassphrase {
+            return .wrongPassphrase
+        } catch let error as EngineError where error.code == .busy {
+            return .failed(String(localized: "A check is running. Try again after it's done."))
+        } catch {
+            return .failed(SourcesModel.message(for: error))
+        }
+        remembersByDefault = false
+        await refreshStatus()
+        return .done
+    }
+
+    public var isLocked: Bool { needsPassphrase || status?.locked == true }
+
+    public var offersLock: Bool {
+        status?.encrypted.any == true && hello?.ops.contains("lock") == true
+    }
+
+    public var canLock: Bool {
+        offersLock && engine != nil && !needsPassphrase && status?.locked == false
+    }
+
+    public var canUnlockWithStoredKey: Bool {
+        lockedByUser && needsPassphrase && platform.storedKey() != nil
+    }
+
+    public func lock() async {
+        guard canLock, let engine else { return }
+        scheduler?.cancel()
+        scheduler = nil
+        lockedByUser = true
+        needsPassphrase = true
+        passphraseError = nil
+        key = nil
+        forgetUnlocked()
+        do {
+            _ = try await engine.lock()
+        } catch {
+            // The engine still has the key
+            report(error, doing: String(localized: "Couldn't lock Youpdated."))
+            await supervisor.stop()
+            await launch()
+            return
+        }
+        await refreshStatus()
+    }
+
+    @discardableResult
+    public func unlockWithStoredKey() async -> Bool {
+        guard canUnlockWithStoredKey,
+              await platform.authenticate(reason: String(localized: "unlock Youpdated")),
+              let stored = platform.storedKey()
+        else { return false }
+        return await unlock(key: stored)
+    }
+
+    private func forgetUnlocked() {
+        inbox.forget()
+        sources.forget()
+        feed.forget()
+        add.reset()
+        icons.clear()
+        privacy = nil
+        notify = nil
+        problems = []
+        progress = nil
+        offersSelfWatchNow = false
+        showsCLINotice = false
     }
 
     private func unlocked() async {
@@ -309,6 +486,7 @@ public final class AppModel {
         }
         do {
             let reply = try await engine.check(targets: targets)
+            if needsPassphrase { return }
             if reply.unreachable == true {
                 couldNotConnect(reply, partial: targets != nil)
             } else {
@@ -326,6 +504,9 @@ public final class AppModel {
                 holdUntil = now().addingTimeInterval(300)
                 restartScheduler()
             case .locked:
+                needsPassphrase = true
+            case .staleKey:
+                forgetKey()
                 needsPassphrase = true
             case .userAgentUnconfirmed:
                 await refreshStatus()
@@ -787,6 +968,10 @@ public final class AppModel {
         if let error = error as? EngineError {
             switch error.code {
             case .locked:
+                needsPassphrase = true
+                return
+            case .staleKey:
+                forgetKey()
                 needsPassphrase = true
                 return
             case .historyBusy:

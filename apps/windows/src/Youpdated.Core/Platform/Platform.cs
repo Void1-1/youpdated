@@ -8,14 +8,18 @@ public interface IUiDispatcher
     void Post(Action action);
 }
 
-/// <summary>The passphrase in Credential Manager</summary>
+/// <summary>The setup's key from <c>key.get</c> in Credential Manager</summary>
 public interface ICredentialStore
 {
     string? Read();
 
-    void Write(string passphrase);
+    void Write(string key);
 
     void Delete();
+
+    string? ReadLegacyPassphrase();
+
+    void DeleteLegacyPassphrase();
 }
 
 /// <summary>Start at login</summary>

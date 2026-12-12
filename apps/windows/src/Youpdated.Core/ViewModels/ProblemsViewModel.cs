@@ -85,6 +85,15 @@ public sealed partial class ProblemsViewModel(EngineClient engine) : ObservableO
         }
     }
 
+    public void Forget()
+    {
+        _fromCheck = [];
+        _unrecorded = [];
+        _proxy = null;
+        CheckedAt = null;
+        Update();
+    }
+
     /// <summary>One target's server couldn't be connected to</summary>
     public void AddUnreachable(IReadOnlyList<Problem> errors)
     {

@@ -1,4 +1,5 @@
 import AppKit
+import LocalAuthentication
 import SwiftUI
 import YoupdatedKit
 
@@ -192,15 +193,29 @@ struct LockedView: View {
                 .controlSize(.large)
                 .focused($focused)
                 .onSubmit(unlock)
-            Toggle(String(localized: "Remember on this computer"), isOn: $remember)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(String(localized: "Keeps the passphrase in your keychain"))
+            if model.supportsKeys {
+                Toggle(String(localized: "Remember on this computer"), isOn: $remember)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(String(localized: "Stores a key to unlock Youpdated in your keychain. Not the passphrase"))
+            }
             if let error = model.passphraseError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack {
+                if model.canUnlockWithStoredKey {
+                    let touchID = Self.hasTouchID
+                    Button(action: unlockWithStored) {
+                        if touchID {
+                            Label(String(localized: "Use Touch ID"), systemImage: "touchid")
+                        } else {
+                            Label(String(localized: "Use Mac Password"), systemImage: "key.fill")
+                        }
+                    }
+                    .help(String(localized: "Unlocks with the key in your keychain"))
+                    .disabled(working)
+                }
                 Spacer()
                 if working { ProgressView().controlSize(.small) }
                 Button(String(localized: "Unlock"), action: unlock)
@@ -213,7 +228,26 @@ struct LockedView: View {
         .frame(width: 380)
         .cardSurface()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { focused = true }
+        .onAppear {
+            focused = true
+            remember = model.remembersByDefault
+        }
+    }
+
+    private func unlockWithStored() {
+        guard !working else { return }
+        working = true
+        Task {
+            await model.unlockWithStoredKey()
+            working = false
+        }
+    }
+
+    /// Touch ID when the Mac has it set up, otherwise the login password
+    private static var hasTouchID: Bool {
+        let context = LAContext()
+        return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+            && context.biometryType == .touchID
     }
 
     private func unlock() {

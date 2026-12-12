@@ -64,8 +64,14 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private FileSystemWatcher? _configWatcher;
     private ITimer? _configSettle;
-    private string? _passphrase;
+    /// <summary>The setup's key from <c>key.get</c>, to unlock an engine that restarts. Never the passphrase</summary>
+    private string? _key;
     private bool _syncing;
+    private bool _lockedByUser;
+    /// <summary>The engine has <c>lock</c></summary>
+    private bool _engineLocks;
+    /// <summary>The engine has <c>key.get</c></summary>
+    private bool _engineKeys;
 
     public AppViewModel(EngineHost host, AppServices services)
     {
@@ -81,8 +87,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Icons = new IconCache(_engine);
         Problems = new ProblemsViewModel(_engine);
         Settings = new SettingsViewModel(
-            _engine, services.Startup, services.Credentials, () => _passphrase, services.AppVersion, services.LocalState);
+            _engine, services.Startup, services.Credentials, () => _key, services.AppVersion, services.LocalState);
         Unlock = new UnlockViewModel(UnlockAsync);
+        Inbox.IsLockedNow = () => IsLocked;
+        Sources.IsLockedNow = () => IsLocked;
         Settings.UserAgentConfirmed += () => _ = RefreshStatusAsync();
         Downloader = new UpdateDownloader(services.Http);
 
@@ -200,7 +208,14 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public partial int Unread { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanLock))]
     public partial bool IsLocked { get; private set; }
+
+    /// <summary>When the setup is encrypted and the engine can forget its key without restarting</summary>
+    public bool OffersLock => _engineLocks && Status?.Encrypted is { } encrypted && (encrypted.Config || encrypted.History);
+
+    /// <summary>Lock is offered and Youpdated is unlocked</summary>
+    public bool CanLock => OffersLock && !IsLocked && Status?.Locked == false;
 
     /// <summary>Unlocked, synced: pages have something to show</summary>
     [ObservableProperty]
@@ -250,6 +265,8 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
 
     partial void OnStatusChanged(StatusReply? value)
     {
+        OnPropertyChanged(nameof(OffersLock));
+        OnPropertyChanged(nameof(CanLock));
         var needs = value?.NamedUserAgent == NamedUserAgent.Unconfirmed;
         if (needs == NeedsUserAgentConfirmation)
         {
@@ -323,6 +340,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         try
         {
             var reply = await _engine.CheckAsync(targets, sources: sources);
+            if (IsLocked)
+            {
+                return false;
+            }
             var everything = targets is null && sources is null;
             Problems.ClearEngineProblems();
             Problems.SetProxyProblem(null);
@@ -362,6 +383,13 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         }
         catch (EngineException exc) when (exc.Is(ErrorCodes.Locked))
         {
+            Locked();
+            return false;
+        }
+        catch (EngineException exc) when (exc.Is(ErrorCodes.StaleKey))
+        {
+            ForgetKey();
+            await RefreshStatusAsync();
             Locked();
             return false;
         }
@@ -487,6 +515,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public async Task AddAsync(string? value = null)
     {
         ShowRequested?.Invoke(AppPage.Updates);
+        if (IsLocked)
+        {
+            return;
+        }
         AddRequested?.Invoke(value);
         if (!string.IsNullOrWhiteSpace(value))
         {
@@ -593,7 +625,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         return path;
     }
 
-    /// <summary>Run key, <c>youpdated://</c>, notification registration, stored passphrase, and optionally the config and history</summary>
+    /// <summary>Run key, <c>youpdated://</c>, notification registration, stored key, and optionally the config and history</summary>
     public async Task<bool> RemoveFromThisPcAsync(bool alsoData)
     {
         Scheduler.Stop();
@@ -601,6 +633,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         _services.UrlScheme.Unregister();
         _services.Notifications.Unregister();
         _services.Credentials.Delete();
+        _services.Credentials.DeleteLegacyPassphrase();
         _services.LocalState.Delete();
         await _host.StopAsync();
         return !alsoData || await _services.DataRemover.RemoveDataAsync();
@@ -657,6 +690,14 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private async Task OnEngineStartedAsync(HelloReply hello)
     {
         EngineFailure = null;
+        _engineLocks = hello.Ops.Contains("lock");
+        _engineKeys = hello.Ops.Contains("key.get");
+        Settings.CanRemember = _engineKeys;
+        var encrypts = hello.Ops.Contains("encryption.enable");
+        Settings.CanEncrypt = encrypts && hello.Encryption;
+        Settings.LacksCryptography = encrypts && !hello.Encryption;
+        OnPropertyChanged(nameof(OffersLock));
+        OnPropertyChanged(nameof(CanLock));
         Settings.SetEngine(hello);
         Sources.SetEngine(hello);
         Inbox.SetEngine(hello);
@@ -685,7 +726,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             {
                 await UnlockedAsync(status);
             }
-            else if (await TryStoredPassphraseAsync())
+            else if (await TryKnownKeyAsync())
             {
                 await UnlockedAsync();
             }
@@ -704,30 +745,71 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    private async Task<bool> TryStoredPassphraseAsync()
+    /// <summary>The key in memory or Credential Manager, or the passphrase an older app stored</summary>
+    private async Task<bool> TryKnownKeyAsync()
     {
-        foreach (var (passphrase, stored) in new[] { (_passphrase, false), (_services.Credentials.Read(), true) })
+        // After Lock, the remembered key waits until the passphrase is typed again
+        var remembered = _lockedByUser ? null : _services.Credentials.Read();
+        foreach (var (key, stored) in new[] { (_key, false), (remembered, true) })
         {
-            if (passphrase is null)
+            if (key is null)
             {
                 continue;
             }
             try
             {
-                await _engine.UnlockAsync(passphrase);
-                _passphrase = passphrase;
+                await _engine.UnlockWithKeyAsync(key);
+                _key = key;
                 return true;
             }
-            catch (EngineException exc) when (exc.Is(ErrorCodes.WrongPassphrase))
+            catch (EngineException exc) when (
+                exc.Is(ErrorCodes.StaleKey) || exc.Is(ErrorCodes.WrongPassphrase) || exc.Is(ErrorCodes.BadRequest))
             {
-                if (stored)
-                {
-                    // Changed from the command line; ask again
-                    _services.Credentials.Delete();
-                }
+                ForgetKey();
             }
         }
-        return false;
+        return !_lockedByUser && await ConvertLegacyPassphraseAsync();
+    }
+
+    private async Task<bool> ConvertLegacyPassphraseAsync()
+    {
+        if (_services.Credentials.ReadLegacyPassphrase() is not { } passphrase)
+        {
+            return false;
+        }
+        try
+        {
+            await _engine.UnlockAsync(passphrase);
+        }
+        catch (EngineException exc) when (exc.Is(ErrorCodes.WrongPassphrase))
+        {
+            _services.Credentials.DeleteLegacyPassphrase();
+            Unlock.Remember = true;
+            return false;
+        }
+        _key = await KeyAsync();
+        if (_key is not null)
+        {
+            _services.Credentials.Write(_key);
+            _services.Credentials.DeleteLegacyPassphrase();
+            Settings.Remembered();
+        }
+        return true;
+    }
+
+    /// <summary>What <c>key.get</c> gives, or null from an engine without it</summary>
+    private async Task<string?> KeyAsync() => _engineKeys ? (await _engine.KeyGetAsync()).Key : null;
+
+    /// <summary>Forgets the key, here and in Credential Manager</summary>
+    private void ForgetKey()
+    {
+        if (_services.Credentials.Read() is not null)
+        {
+            _services.Credentials.Delete();
+            Settings.Forgotten();
+            Unlock.Remember = true;
+        }
+        _key = null;
     }
 
     /// <summary>The unlock prompt: null when unlocked, otherwise why not</summary>
@@ -745,14 +827,141 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         {
             return exc.Message;
         }
-        _passphrase = passphrase;
-        if (remember)
+        _lockedByUser = false;
+        try
         {
-            _services.Credentials.Write(passphrase);
+            _key = await KeyAsync();
+        }
+        catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException)
+        {
+            _key = null;
+        }
+        if (remember && _key is not null)
+        {
+            _services.Credentials.Write(_key);
             Settings.Remembered();
         }
+        else if (!remember && _services.Credentials.Read() is not null)
+        {
+            _services.Credentials.Delete();
+            Settings.Forgotten();
+        }
+        Unlock.Remember = false;
         await UnlockedAsync();
         return null;
+    }
+
+    /// <summary>Encrypts the setup. <paramref name="remember"/> stores the key</summary>
+    public Task<EncryptionOutcome> EncryptAsync(string passphrase, bool remember) => ChangingEncryptionAsync(async () =>
+    {
+        await _engine.EncryptionEnableAsync(passphrase);
+        _key = await KeyAsync();
+        Remember(remember);
+    });
+
+    /// <summary>A new passphrase and key</summary>
+    public Task<EncryptionOutcome> ChangePassphraseAsync(string current, string newPassphrase) =>
+        ChangingEncryptionAsync(async () =>
+        {
+            await _engine.EncryptionChangeAsync(current, newPassphrase);
+            var remembered = _services.Credentials.Read() is not null;
+            _key = await KeyAsync();
+            Remember(remembered);
+        });
+
+    /// <summary>Writes the config and history back in plain text and forgets the key</summary>
+    public Task<EncryptionOutcome> DecryptAsync(string passphrase) => ChangingEncryptionAsync(async () =>
+    {
+        await _engine.EncryptionDisableAsync(passphrase);
+        _key = null;
+        Remember(false);
+    });
+
+    private void Remember(bool remember)
+    {
+        if (remember && _key is not null)
+        {
+            _services.Credentials.Write(_key);
+            Settings.Remembered();
+        }
+        else
+        {
+            _services.Credentials.Delete();
+            Settings.Forgotten();
+        }
+    }
+
+    private async Task<EncryptionOutcome> ChangingEncryptionAsync(Func<Task> change)
+    {
+        try
+        {
+            await change();
+        }
+        catch (EngineException exc) when (exc.Is(ErrorCodes.WrongPassphrase))
+        {
+            return new EncryptionOutcome(EncryptionResult.WrongPassphrase);
+        }
+        catch (EngineException exc) when (exc.Is(ErrorCodes.Busy))
+        {
+            return new EncryptionOutcome(EncryptionResult.Busy);
+        }
+        catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException)
+        {
+            return new EncryptionOutcome(EncryptionResult.Failed, exc.Message);
+        }
+        await RefreshStatusAsync();
+        return new EncryptionOutcome(EncryptionResult.Done);
+    }
+
+    /// <summary>
+    /// Hides everything from the config and history, and has the engine forget the key.
+    /// A check that's running finishes in the engine, and what it found shows after unlocking
+    /// </summary>
+    [RelayCommand]
+    public async Task LockAsync()
+    {
+        if (!CanLock)
+        {
+            return;
+        }
+        _lockedByUser = true;
+        _key = null;
+        Locked();
+        Forget();
+        try
+        {
+            await _engine.LockAsync();
+        }
+        catch (EngineException)
+        {
+            try
+            {
+                await _engine.ShutdownAsync();
+            }
+            catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
+            {
+            }
+        }
+        catch (Exception exc) when (exc is EngineUnavailableException or EngineExitedException or EngineProtocolException)
+        {
+            // Gone already, and a new engine starts locked
+        }
+        await RefreshStatusAsync();
+    }
+
+    /// <summary>Clears what was read from the config and history once unlocked</summary>
+    private void Forget()
+    {
+        Inbox.Forget();
+        Sources.Forget();
+        Icons.Forget();
+        Problems.Forget();
+        Settings.Forget();
+        Feed.SourceFilter = null;
+        Feed.TargetFilter = null;
+        Following.Filter = "";
+        ShowCliNotice = false;
+        UpdateTray();
     }
 
     /// <param name="status">The status already read, when it was read unlocked</param>
@@ -1001,3 +1210,8 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             : TrayState.Idle;
     }
 }
+
+public enum EncryptionResult { Done, WrongPassphrase, Busy, Failed }
+
+/// <param name="Message">Why it failed, for <see cref="EncryptionResult.Failed"/></param>
+public sealed record EncryptionOutcome(EncryptionResult Result, string? Message = null);

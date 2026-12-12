@@ -33,6 +33,9 @@
         }
       }
     },
+    "%lld pending" : {
+
+    },
     "%lld problems" : {
 
     },
@@ -63,6 +66,9 @@
     "A URL or a header token is saved in the config." : {
 
     },
+    "A check is running. Try again after it's done." : {
+
+    },
     "A new browser each check" : {
 
     },
@@ -88,6 +94,9 @@
 
     },
     "Add Webhook…" : {
+
+    },
+    "Adding…" : {
 
     },
     "Address" : {
@@ -145,6 +154,21 @@
 
     },
     "Cancel" : {
+
+    },
+    "Cancel All" : {
+
+    },
+    "Cancel adding %@" : {
+
+    },
+    "Change Passphrase" : {
+
+    },
+    "Change Passphrase…" : {
+
+    },
+    "Change the passphrase?" : {
 
     },
     "Change these manually under `settings: privacy:`." : {
@@ -214,6 +238,9 @@
     "Config" : {
 
     },
+    "Confirm passphrase" : {
+
+    },
     "Confirm…" : {
 
     },
@@ -229,10 +256,19 @@
     "Couldn't add Youpdated's entry." : {
 
     },
+    "Couldn't add what was pending." : {
+
+    },
+    "Couldn't cancel the addition." : {
+
+    },
     "Couldn't change the priority." : {
 
     },
     "Couldn't change what's read." : {
+
+    },
+    "Couldn't connect to look this up. It will be added once properly connected." : {
 
     },
     "Couldn't create a config." : {
@@ -248,6 +284,12 @@
 
     },
     "Couldn't load what Youpdated watches." : {
+
+    },
+    "Couldn't load what's upcoming." : {
+
+    },
+    "Couldn't lock Youpdated." : {
 
     },
     "Couldn't mark everything read." : {
@@ -274,10 +316,16 @@
     "Couldn't stop watching %@." : {
 
     },
+    "Current passphrase" : {
+
+    },
     "Custom" : {
 
     },
     "Custom pattern" : {
+
+    },
+    "Date not known" : {
 
     },
     "Day" : {
@@ -313,6 +361,18 @@
     "Downloading Youpdated %@…" : {
 
     },
+    "Due %@" : {
+
+    },
+    "Due any time now" : {
+
+    },
+    "Due later today" : {
+
+    },
+    "Due tomorrow" : {
+
+    },
     "Each check posts new updates to these addresses." : {
 
     },
@@ -326,6 +386,15 @@
 
     },
     "Edit…" : {
+
+    },
+    "Encrypt" : {
+
+    },
+    "Encrypt your follows and history with a passphrase, so they can't be read without it." : {
+
+    },
+    "Encryption" : {
 
     },
     "Engine version" : {
@@ -374,6 +443,9 @@
 
     },
     "Follow" : {
+
+    },
+    "Follow Later" : {
 
     },
     "Follow something new" : {
@@ -427,6 +499,12 @@
     "Hide suggestions to watch Youpdated" : {
 
     },
+    "Hide upcoming items" : {
+
+    },
+    "Hides your updates and what you follow until it's unlocked again, and has Youpdated forget the key it unlocked with." : {
+
+    },
     "High" : {
 
     },
@@ -472,9 +550,6 @@
     "JSON" : {
 
     },
-    "Keeps the passphrase in your keychain" : {
-
-    },
     "Last 30 Days" : {
 
     },
@@ -482,6 +557,9 @@
 
     },
     "Learn More" : {
+
+    },
+    "Leaves unreleased updates out of Upcoming. They're still reported once released." : {
 
     },
     "Link" : {
@@ -497,6 +575,9 @@
 
     },
     "Listing versions…" : {
+
+    },
+    "Lock Youpdated" : {
 
     },
     "Locked: enter the passphrase to check" : {
@@ -559,10 +640,16 @@
     "New minor versions" : {
 
     },
+    "New passphrase" : {
+
+    },
     "New patch versions" : {
 
     },
     "Next check" : {
+
+    },
+    "No connection" : {
 
     },
     "No new updates" : {
@@ -598,7 +685,16 @@
     "Nothing before" : {
 
     },
+    "Nothing to filter for this source." : {
+
+    },
     "Nothing yet" : {
+
+    },
+    "Nothing you follow could be reached." : {
+
+    },
+    "Nothing you follow could be reached. Trying again at %@." : {
 
     },
     "Notification Settings…" : {
@@ -620,6 +716,15 @@
 
     },
     "OK" : {
+
+    },
+    "Off" : {
+
+    },
+    "Offline" : {
+
+    },
+    "On" : {
 
     },
     "Only later releases are reported, and Following will show when a new version is out." : {
@@ -656,6 +761,9 @@
 
     },
     "Paused until %@" : {
+
+    },
+    "Pending" : {
 
     },
     "Previews" : {
@@ -698,9 +806,6 @@
 
     },
     "Remember on this computer" : {
-
-    },
-    "Remember passphrase on this computer" : {
 
     },
     "Remove" : {
@@ -841,7 +946,16 @@
     "Since yesterday" : {
 
     },
+    "Skip Shorts" : {
+
+    },
+    "Skip live streams" : {
+
+    },
     "Skip prereleases" : {
+
+    },
+    "Skip “%@”" : {
 
     },
     "Skipped" : {
@@ -877,6 +991,9 @@
     "Stop following %@?" : {
 
     },
+    "Stores a key to unlock Youpdated in your keychain. Not the passphrase" : {
+
+    },
     "That passphrase didn't unlock Youpdated." : {
 
     },
@@ -910,6 +1027,9 @@
     "The config's user agent setting is \"youpdated\" which names Youpdated and its version. This setup is encrypted and uses a proxy, but that setting identifies its traffic. \"rotate\" blends in more." : {
 
     },
+    "The passphrases don't match." : {
+
+    },
     "The version you have. Only later releases are reported." : {
 
     },
@@ -926,6 +1046,9 @@
         }
       }
     },
+    "This also makes a new key. There is no recovery if you forget the new passphrase." : {
+
+    },
     "This development build uses its own config and history, existing ones are kept." : {
 
     },
@@ -935,7 +1058,10 @@
     "This engine can't change webhooks or commands. Edit `settings.notify` manually." : {
 
     },
-    "This turns off Start at login, clears notifications, passphrases, app settings, caches, and logs." : {
+    "This engine can't encrypt without the `cryptography` package. Add it with `youpdated extras install encryption`." : {
+
+    },
+    "This turns off Start at login, clears notifications, the saved key, app settings, caches, and logs." : {
 
     },
     "This week" : {
@@ -962,13 +1088,28 @@
     "Try Again" : {
 
     },
+    "Turn Off" : {
+
+    },
+    "Turn Off Encryption…" : {
+
+    },
+    "Turn On Encryption…" : {
+
+    },
     "Turn On Fast Mode" : {
+
+    },
+    "Turn off encryption?" : {
+
+    },
+    "Turn on encryption?" : {
 
     },
     "Turn on fast mode?" : {
 
     },
-    "Turns off Start at login, clears notifications, passphrases, and app settings." : {
+    "Turns off Start at login, clears notifications, the saved key, and app settings." : {
 
     },
     "URL" : {
@@ -978,6 +1119,9 @@
 
     },
     "Unlock Youpdated…" : {
+
+    },
+    "Unlocks with the key in your keychain" : {
 
     },
     "Unopened updates, newest first." : {
@@ -995,6 +1139,9 @@
     "Until Tomorrow" : {
 
     },
+    "Upcoming" : {
+
+    },
     "Update" : {
 
     },
@@ -1002,6 +1149,12 @@
 
     },
     "Use" : {
+
+    },
+    "Use Mac Password" : {
+
+    },
+    "Use Touch ID" : {
 
     },
     "User agent" : {
@@ -1013,10 +1166,19 @@
     "Version" : {
 
     },
+    "Versions can't be listed while you're offline." : {
+
+    },
     "View" : {
 
     },
     "Wait for the daily digest" : {
+
+    },
+    "Waiting for a connection" : {
+
+    },
+    "Waiting to connect" : {
 
     },
     "Watch" : {
@@ -1046,6 +1208,9 @@
     "When a digest is set, normal priority updates wait. High priority updates are sent immediately." : {
 
     },
+    "When you're back online" : {
+
+    },
     "Will Follow" : {
 
     },
@@ -1065,6 +1230,9 @@
         }
       }
     },
+    "You're offline. It will be added when you're back online." : {
+
+    },
     "You're up to date" : {
 
     },
@@ -1075,6 +1243,9 @@
 
     },
     "Youpdated %@ is available" : {
+
+    },
+    "Youpdated can only lock when its config or history is encrypted." : {
 
     },
     "Youpdated can't check" : {
@@ -1104,10 +1275,13 @@
     "Youpdated isn't running." : {
 
     },
+    "Youpdated key" : {
+
+    },
     "Youpdated on GitHub" : {
 
     },
-    "Youpdated passphrase" : {
+    "Youpdated will check when you're back online." : {
 
     },
     "Youpdated's engine isn't running." : {
@@ -1117,6 +1291,9 @@
 
     },
     "Youpdated, locked" : {
+
+    },
+    "Youpdated, offline" : {
 
     },
     "Youpdated, paused" : {
@@ -1129,6 +1306,15 @@
 
     },
     "Your config and history were kept." : {
+
+    },
+    "Your follows and history are encrypted with your passphrase. Changing it makes a new key, so keyfiles and keystore entries stop working." : {
+
+    },
+    "Your follows and history are written back as plain files." : {
+
+    },
+    "Your follows and history will need the passphrase to open. There is no recovery if you forget it." : {
 
     },
     "^[%lld new update](inflect: true)" : {
@@ -1153,6 +1339,9 @@
 
     },
     "ntfy" : {
+
+    },
+    "unlock Youpdated" : {
 
     },
     "· %@" : {

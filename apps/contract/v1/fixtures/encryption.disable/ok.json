@@ -1,0 +1,17 @@
+{
+  "description": "Back to plain files",
+  "request": {
+    "id": 64,
+    "op": "encryption.disable",
+    "passphrase": "correct horse"
+  },
+  "events": [],
+  "reply": {
+    "id": 64,
+    "ok": true,
+    "encrypted": {
+      "config": false,
+      "history": false
+    }
+  }
+}

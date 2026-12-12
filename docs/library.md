@@ -8,7 +8,7 @@ pip install youpdated                 # add youpdated[encryption] for encrypted 
 
 ## What you can rely on
 
-Only names in `youpdated.__all__`, imported from `youpdated` itself, are the library API. They follow [semantic versioning](https://semver.org/): a breaking change to anything this section promises is only allowed with a new major version. Every other module (`youpdated.cli`, `youpdated.edit`, `youpdated.render`, ...), and any member not listed below, is internal and can change in any release, see the [CHANGELOG.md](https://github.com/Void1-1/youpdated/blob/main/CHANGELOG.md).
+Only names in `youpdated.__all__`, imported from `youpdated` itself, are the library API, along with the names in `youpdated.crypto.__all__` described in [Encryption](encryption.md#using-it-as-a-module). They follow [semantic versioning](https://semver.org/): a breaking change to anything this section promises is only allowed with a new major version. Every other module (`youpdated.cli`, `youpdated.edit`, `youpdated.render`, ...), and any member not listed below, is internal and can change in any release, see the [CHANGELOG.md](https://github.com/Void1-1/youpdated/blob/main/CHANGELOG.md).
 
 | Name | What's covered |
 | --- | --- |
@@ -43,7 +43,7 @@ The rest of this page is promised too, as far as it describes behavior: what's u
 
 ## History files
 
-A `State` file written by any 1.x release opens in every later 1.x release. A later release may upgrade the file when it opens it, after which an older release may not be able to open it. History from any 0.x release must be opened once with the last 0.x release, which upgrades it to the full release version (v1.0.0).
+A `State` file written by any 1.x release opens in every later 1.x release. A later release may upgrade the file when it opens it, after which an older release may not be able to open it. The same for encryption: a config or history encrypted by any 1.x release opens in every later 1.x release, and a later one may re-encrypt it with a newer container version that an older release refuses with an `EncryptionError`. History from any 0.x release must be opened once with the last 0.x release, which upgrades it to the full release version (v1.0.0).
 
 ## No unexpected side effects
 

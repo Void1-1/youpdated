@@ -1,0 +1,17 @@
+{
+  "description": "Encrypting a plain setup",
+  "request": {
+    "id": 60,
+    "op": "encryption.enable",
+    "passphrase": "correct horse"
+  },
+  "events": [],
+  "reply": {
+    "id": 60,
+    "ok": true,
+    "encrypted": {
+      "config": true,
+      "history": true
+    }
+  }
+}

@@ -95,6 +95,9 @@
   <data name="MoreSettings" xml:space="preserve">
     <value>Settings</value>
   </data>
+  <data name="MoreLock" xml:space="preserve">
+    <value>Lock Youpdated</value>
+  </data>
   <data name="PausedUntil" xml:space="preserve">
     <value>Paused until {0}</value>
   </data>
@@ -429,14 +432,83 @@
   <data name="SettingsStartupApps.Content" xml:space="preserve">
     <value>Open Startup apps</value>
   </data>
-  <data name="SettingsGroupSecurity.Text" xml:space="preserve">
-    <value>Security</value>
+  <data name="SettingsEncryption.Header" xml:space="preserve">
+    <value>Encryption</value>
+  </data>
+  <data name="SettingsEncryptionOff" xml:space="preserve">
+    <value>Encrypt your follows and history with a passphrase, so they can't be read without it.</value>
+  </data>
+  <data name="SettingsEncryptionOn" xml:space="preserve">
+    <value>Your follows and history are encrypted with your passphrase. Changing it makes a new key, so keyfiles and keystore entries stop working.</value>
+  </data>
+  <data name="SettingsEncryptionExtra" xml:space="preserve">
+    <value>This engine can't encrypt without the `cryptography` package. Add it with `youpdated extras install encryption`.</value>
+  </data>
+  <data name="SettingsEncryptOn.Content" xml:space="preserve">
+    <value>Turn on encryption…</value>
+  </data>
+  <data name="SettingsEncryptChange.Content" xml:space="preserve">
+    <value>Change passphrase…</value>
+  </data>
+  <data name="SettingsEncryptOff.Content" xml:space="preserve">
+    <value>Turn off encryption…</value>
+  </data>
+  <data name="EncryptOnTitle" xml:space="preserve">
+    <value>Turn on encryption?</value>
+  </data>
+  <data name="EncryptOnBody" xml:space="preserve">
+    <value>Your follows and history will need the passphrase to open. There is no recovery if you forget it.</value>
+  </data>
+  <data name="EncryptOnButton" xml:space="preserve">
+    <value>Encrypt</value>
+  </data>
+  <data name="EncryptChangeTitle" xml:space="preserve">
+    <value>Change the passphrase?</value>
+  </data>
+  <data name="EncryptChangeBody" xml:space="preserve">
+    <value>This also makes a new key. There is no recovery if you forget the new passphrase.</value>
+  </data>
+  <data name="EncryptChangeButton" xml:space="preserve">
+    <value>Change passphrase</value>
+  </data>
+  <data name="EncryptOffTitle" xml:space="preserve">
+    <value>Turn off encryption?</value>
+  </data>
+  <data name="EncryptOffBody" xml:space="preserve">
+    <value>Your follows and history are written back as plain files.</value>
+  </data>
+  <data name="EncryptOffButton" xml:space="preserve">
+    <value>Turn off</value>
+  </data>
+  <data name="EncryptCurrent" xml:space="preserve">
+    <value>Current passphrase</value>
+  </data>
+  <data name="EncryptPassphrase" xml:space="preserve">
+    <value>Passphrase</value>
+  </data>
+  <data name="EncryptNew" xml:space="preserve">
+    <value>New passphrase</value>
+  </data>
+  <data name="EncryptConfirm" xml:space="preserve">
+    <value>Confirm passphrase</value>
+  </data>
+  <data name="EncryptRemember" xml:space="preserve">
+    <value>Remember on this computer</value>
+  </data>
+  <data name="EncryptMismatch" xml:space="preserve">
+    <value>The passphrases don't match.</value>
+  </data>
+  <data name="EncryptWrong" xml:space="preserve">
+    <value>That passphrase didn't unlock Youpdated.</value>
+  </data>
+  <data name="EncryptBusy" xml:space="preserve">
+    <value>A check is running. Try again after it's done.</value>
   </data>
   <data name="SettingsRemember.Header" xml:space="preserve">
-    <value>Remember passphrase on this computer</value>
+    <value>Remember on this computer</value>
   </data>
   <data name="SettingsRemember.Description" xml:space="preserve">
-    <value>Kept in Credential Manager</value>
+    <value>Stores a key to unlock Youpdated in Credential Manager. Not the passphrase</value>
   </data>
   <data name="SettingsAdvanced.Header" xml:space="preserve">
     <value>Advanced</value>
@@ -484,7 +556,7 @@
     <value>Remove Youpdated from this PC</value>
   </data>
   <data name="SettingsRemovePc.Description" xml:space="preserve">
-    <value>Clears start at sign-in, youpdated:// links, notifications, and the saved passphrase.</value>
+    <value>Clears start at sign-in, youpdated:// links, notifications, and the saved key.</value>
   </data>
   <data name="SettingsRemovePcButton.Content" xml:space="preserve">
     <value>Remove…</value>
@@ -502,7 +574,7 @@
     <value>Remove Youpdated from this PC?</value>
   </data>
   <data name="RemovePcBody" xml:space="preserve">
-    <value>This clears start at sign-in, youpdated:// links, notifications, the Jump List, the Start menu shortcut, and the saved passphrase.</value>
+    <value>This clears start at sign-in, youpdated:// links, notifications, the Jump List, the Start menu shortcut, and the saved key.</value>
   </data>
   <data name="RemovePcData" xml:space="preserve">
     <value>Also delete my config and history</value>
@@ -530,6 +602,9 @@
   </data>
   <data name="TrayUnlock" xml:space="preserve">
     <value>Unlock…</value>
+  </data>
+  <data name="TrayLock" xml:space="preserve">
+    <value>Lock Youpdated</value>
   </data>
   <data name="TrayPaused" xml:space="preserve">
     <value>Youpdated: checks paused</value>

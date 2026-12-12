@@ -31,6 +31,9 @@ public sealed partial class SettingsPage : Page
     public static string UpdateStatus(bool watching) =>
         Text.Get(watching ? "SettingsUpdatesWatching" : "SettingsUpdatesOff");
 
+    public static string EncryptionNote(bool encrypted) =>
+        Text.Get(encrypted ? "SettingsEncryptionOn" : "SettingsEncryptionOff");
+
     public static string UserAgent(string? fixedAgent) => fixedAgent switch
     {
         null => Text.Get("UserAgentRotate"),
@@ -73,6 +76,7 @@ public sealed partial class SettingsPage : Page
         SyncPrivacy();
         SyncNotify();
         ErrorBar.Show(NotifyErrorBar, Settings.NotifyError);
+        SyncEncryptionExtra();
         LoadNotify();
     }
 
@@ -99,7 +103,14 @@ public sealed partial class SettingsPage : Page
         {
             ErrorBar.Show(NotifyErrorBar, Settings.NotifyError);
         }
+        if (e.PropertyName is nameof(SettingsViewModel.NeedsEncryptionExtra))
+        {
+            SyncEncryptionExtra();
+        }
     }
+
+    private void SyncEncryptionExtra() =>
+        ErrorBar.Show(EncryptionExtraBar, Settings.NeedsEncryptionExtra ? Text.Get("SettingsEncryptionExtra") : null);
 
     private void SyncNotify()
     {
@@ -214,6 +225,33 @@ public sealed partial class SettingsPage : Page
         }
         await Settings.SetFastModeAsync(on);
         SyncPrivacy();
+    }
+
+    private async void OnEncrypt(object sender, RoutedEventArgs e)
+    {
+        if (XamlRoot is { } root && _app is { } app)
+        {
+            await Dialogs.EncryptionAsync(root, EncryptionMode.Enable, Settings.CanRemember,
+                (_, fresh, remember) => app.EncryptAsync(fresh, remember));
+        }
+    }
+
+    private async void OnChangePassphrase(object sender, RoutedEventArgs e)
+    {
+        if (XamlRoot is { } root && _app is { } app)
+        {
+            await Dialogs.EncryptionAsync(root, EncryptionMode.Change, canRemember: false,
+                (current, fresh, _) => app.ChangePassphraseAsync(current, fresh));
+        }
+    }
+
+    private async void OnDecrypt(object sender, RoutedEventArgs e)
+    {
+        if (XamlRoot is { } root && _app is { } app)
+        {
+            await Dialogs.EncryptionAsync(root, EncryptionMode.Disable, canRemember: false,
+                (current, _, _) => app.DecryptAsync(current));
+        }
     }
 
     private void OnShowConfig(object sender, RoutedEventArgs e)

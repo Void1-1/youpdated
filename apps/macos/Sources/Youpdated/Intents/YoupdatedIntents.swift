@@ -154,6 +154,23 @@ struct MarkAllReadIntent: AppIntent {
     }
 }
 
+struct LockIntent: AppIntent {
+    static let title: LocalizedStringResource = "Lock Youpdated"
+    static let description = IntentDescription(
+        "Hides your updates and followed sources until unlocked, and forgets the key Youpdated unlocked with.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard let model = AppDelegate.shared?.model else { throw IntentError.notReady }
+        guard model.canLock else {
+            if model.needsPassphrase { return .result() }
+            throw IntentError.message(String(localized: "Youpdated can only lock when its config or history is encrypted."))
+        }
+        await model.lock()
+        return .result()
+    }
+}
+
 struct YoupdatedShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(

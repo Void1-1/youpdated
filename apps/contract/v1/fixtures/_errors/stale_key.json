@@ -1,0 +1,16 @@
+{
+  "description": "Any op, after the files were re-keyed from the command line while unlocked. The engine is locked again; the app asks for the passphrase",
+  "request": {
+    "id": 51,
+    "op": "inbox.list"
+  },
+  "events": [],
+  "reply": {
+    "id": 51,
+    "ok": false,
+    "error": {
+      "code": "stale_key",
+      "message": "the file was re-keyed since it was read, so the passphrase is needed"
+    }
+  }
+}

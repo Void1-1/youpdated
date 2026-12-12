@@ -237,6 +237,7 @@ public static class ErrorCodes
     public const string UnknownOp = "unknown_op";
     public const string Locked = "locked";
     public const string WrongPassphrase = "wrong_passphrase";
+    public const string StaleKey = "stale_key";
     public const string EncryptionUnavailable = "encryption_unavailable";
     public const string NoConfig = "no_config";
     public const string ConfigError = "config_error";

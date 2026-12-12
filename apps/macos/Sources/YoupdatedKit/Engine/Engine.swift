@@ -49,7 +49,37 @@ public struct Engine: Sendable {
     }
 
     public func unlock(passphrase: String) async throws -> UnlockReply {
-        try await client.call("unlock", Params.Unlock(passphrase: passphrase))
+        try await client.call("unlock", Params.Unlock(passphrase: passphrase, key: nil))
+    }
+
+    /// With a key from `keyGet`
+    public func unlock(key: String) async throws -> UnlockReply {
+        try await client.call("unlock", Params.Unlock(passphrase: nil, key: key))
+    }
+
+    /// The setup's key
+    public func keyGet() async throws -> KeyReply {
+        try await client.call("key.get")
+    }
+
+    /// Encrypts a plain setup under a new key which the passphrase wraps; the engine stays unlocked
+    public func encryptionEnable(passphrase: String) async throws -> EncryptionReply {
+        try await client.call("encryption.enable", Params.Encryption(passphrase: passphrase, newPassphrase: nil))
+    }
+
+    /// A new passphrase and key
+    public func encryptionChange(passphrase: String, newPassphrase: String) async throws -> EncryptionReply {
+        try await client.call("encryption.change", Params.Encryption(passphrase: passphrase, newPassphrase: newPassphrase))
+    }
+
+    /// Writes the setup back in plain text
+    public func encryptionDisable(passphrase: String) async throws -> EncryptionReply {
+        try await client.call("encryption.disable", Params.Encryption(passphrase: passphrase, newPassphrase: nil))
+    }
+
+    /// Forgets the key and passphrase until `unlock`
+    public func lock() async throws -> LockReply {
+        try await client.call("lock")
     }
 
     public func status() async throws -> StatusReply {
@@ -256,7 +286,14 @@ public struct Engine: Sendable {
 /// Request params. nil fields excluded
 enum Params {
     struct Hello: Encodable, Sendable { let client: ClientInfo }
-    struct Unlock: Encodable, Sendable { let passphrase: String }
+    struct Unlock: Encodable, Sendable {
+        let passphrase: String?
+        let key: String?
+    }
+    struct Encryption: Encodable, Sendable {
+        let passphrase: String
+        let newPassphrase: String?
+    }
     struct Check: Encodable, Sendable {
         let sources: [String]?
         let targets: [TargetKey]?

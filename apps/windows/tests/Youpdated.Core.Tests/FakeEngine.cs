@@ -13,6 +13,7 @@ public sealed class FakeEngine : IEngineTransport
     private readonly ConcurrentDictionary<string, ConcurrentQueue<Func<JsonObject, IEnumerable<JsonObject>>>> _scripts = new();
     private readonly ConcurrentQueue<JsonObject> _requests = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource> _holds = new();
+    private readonly ConcurrentDictionary<string, Func<JsonObject, IEnumerable<JsonObject>>> _always = new();
 
     public ChannelReader<string> Lines => _lines.Reader;
 
@@ -35,6 +36,13 @@ public sealed class FakeEngine : IEngineTransport
     public FakeEngine Then(string op, Func<JsonObject, IEnumerable<JsonObject>> answer)
     {
         _scripts.GetOrAdd(op, _ => new ConcurrentQueue<Func<JsonObject, IEnumerable<JsonObject>>>()).Enqueue(answer);
+        return this;
+    }
+
+    /// <summary>Answer <paramref name="op"/> with what <paramref name="answer"/> writes whenever nothing is scripted</summary>
+    public FakeEngine Always(string op, Func<JsonObject, IEnumerable<JsonObject>> answer)
+    {
+        _always[op] = answer;
         return this;
     }
 
@@ -90,7 +98,7 @@ public sealed class FakeEngine : IEngineTransport
         }
         var answer = _scripts.TryGetValue(op, out var queue) && queue.TryDequeue(out var scripted)
             ? scripted
-            : Default(op);
+            : _always.TryGetValue(op, out var always) ? always : Default(op);
         foreach (var line in answer(request))
         {
             if (line["event"] is null)

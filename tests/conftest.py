@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -64,3 +65,10 @@ def _no_real_app_traces(monkeypatch):
 
 def _refuse_run(*command):
     raise AssertionError(f"a test ran {command[0]}; patch apptraces._run instead")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_keyring(monkeypatch):
+    for name in [name for name in sys.modules if name == "keyring" or name.startswith("keyring.")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "keyring", None)

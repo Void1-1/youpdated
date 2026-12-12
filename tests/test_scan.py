@@ -47,7 +47,7 @@ def test_without_the_extra_it_says_how_to_install_it(config, monkeypatch, capsys
     monkeypatch.setitem(sys.modules, "youpdated_scanning", None)
     assert main(["scan", "-c", str(config)]) == 1
     out = " ".join(capsys.readouterr().out.split())
-    assert "youpdated-scanning" in out and "pipx inject youpdated youpdated-scanning" in out
+    assert "youpdated-scanning" in out and "youpdated extras install scanning" in out
     assert config.read_text(encoding="utf-8") == EXAMPLE_CONFIG
 
 

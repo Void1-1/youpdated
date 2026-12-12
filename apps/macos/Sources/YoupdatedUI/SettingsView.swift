@@ -27,7 +27,6 @@ public struct SettingsView: View {
 struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
     @Environment(LoginItem.self) private var loginItem
-    @State private var remembered = Keychain.exists
 
     var body: some View {
         Form {
@@ -54,16 +53,6 @@ struct GeneralSettings: View {
             }
             if let error = loginItem.error {
                 Text(error).font(.caption).foregroundStyle(.red)
-            }
-
-            if model.status?.encrypted.any == true {
-                Toggle(String(localized: "Remember passphrase on this computer"), isOn: Binding(
-                    get: { remembered },
-                    set: { on in
-                        if on, let known = model.currentPassphrase { Keychain.write(known) } else if !on { Keychain.delete() }
-                        remembered = Keychain.exists
-                    }
-                ))
             }
         }
         .formStyle(.grouped)
@@ -227,6 +216,12 @@ struct PrivacySettings: View {
 
     var body: some View {
         Form {
+            if model.canEncrypt || model.status?.encrypted.any == true {
+                EncryptionSection()
+            } else if model.needsEncryptionExtra {
+                Text(LocalizedStringKey(String(localized: "This engine can't encrypt without the `cryptography` package. Add it with `youpdated extras install encryption`.")))
+                    .foregroundStyle(.secondary)
+            }
             if let privacy = model.privacy {
                 proxySection(privacy)
                 fastModeSection(privacy)
@@ -414,6 +409,168 @@ struct PrivacySettings: View {
 }
 
 /// Settings → Advanced
+/// Privacy's first section: encryption at rest, and if the key is remembered
+struct EncryptionSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var remembered = Keychain.exists(.key)
+    @State private var sheet: EncryptionSheet.Mode?
+
+    private var encrypted: Bool { model.status?.encrypted.any == true }
+
+    var body: some View {
+        Section {
+            LabeledContent(String(localized: "Encryption"), value: encrypted ? String(localized: "On") : String(localized: "Off"))
+            if encrypted && model.supportsKeys {
+                Toggle(String(localized: "Remember on this computer"), isOn: Binding(
+                    get: { remembered },
+                    set: { on in
+                        model.setRemembered(on)
+                        remembered = model.remembersKey
+                    }
+                ))
+                .help(String(localized: "Stores a key to unlock Youpdated in your keychain. Not the passphrase"))
+            }
+            if model.canEncrypt {
+                HStack {
+                    if encrypted {
+                        Button(String(localized: "Change Passphrase…")) { sheet = .change }
+                        Button(String(localized: "Turn Off Encryption…")) { sheet = .disable }
+                    } else {
+                        Button(String(localized: "Turn On Encryption…")) { sheet = .enable }
+                    }
+                }
+            }
+        } header: {
+            Text(String(localized: "Encryption"))
+        } footer: {
+            Text(LocalizedStringKey(encrypted
+                 ? String(localized: "Your follows and history are encrypted with your passphrase. Changing it makes a new key, so keyfiles and keystore entries stop working.")
+                 : String(localized: "Encrypt your follows and history with a passphrase, so they can't be read without it.")))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .sheet(item: $sheet, onDismiss: { remembered = model.remembersKey }) { mode in
+            EncryptionSheet(mode: mode)
+        }
+    }
+}
+
+/// Asks for the passphrases to turn encryption on, change, or turn it off
+struct EncryptionSheet: View {
+    enum Mode: String, Identifiable { case enable, change, disable; var id: String { rawValue } }
+
+    let mode: Mode
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var current = ""
+    @State private var new = ""
+    @State private var confirm = ""
+    @State private var remember = true
+    @State private var working = false
+    @State private var error: String?
+    @State private var mismatchShown = false
+
+    private var asksCurrent: Bool { mode != .enable }
+    private var asksNew: Bool { mode != .disable }
+
+    private var ready: Bool {
+        (!asksCurrent || !current.isEmpty) && (!asksNew || (!new.isEmpty && new == confirm)) && !working
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline)
+            Text(message).fixedSize(horizontal: false, vertical: true)
+            Form {
+                if asksCurrent {
+                    SecureField(mode == .change ? String(localized: "Current passphrase") : String(localized: "Passphrase"), text: $current)
+                }
+                if asksNew {
+                    SecureField(String(localized: "New passphrase"), text: $new)
+                    SecureField(String(localized: "Confirm passphrase"), text: $confirm)
+                }
+                if mode == .enable && model.supportsKeys {
+                    Toggle(String(localized: "Remember on this computer"), isOn: $remember)
+                }
+            }
+            .formStyle(.columns)
+            if mismatchShown {
+                Text(String(localized: "The passphrases don't match.")).font(.caption).foregroundStyle(.red)
+            } else if let error {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+            HStack {
+                if working {
+                    ProgressView().controlSize(.small)
+                }
+                Spacer()
+                Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(action: run) { Text(action) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!ready)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+        .interactiveDismissDisabled(working)
+        .task(id: [new, confirm]) {
+            mismatchShown = false
+            guard asksNew && !confirm.isEmpty && new != confirm else { return }
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled {
+                mismatchShown = true
+            }
+        }
+    }
+
+    private var title: String {
+        switch mode {
+        case .enable: String(localized: "Turn on encryption?")
+        case .change: String(localized: "Change the passphrase?")
+        case .disable: String(localized: "Turn off encryption?")
+        }
+    }
+
+    private var message: String {
+        switch mode {
+        case .enable: String(localized: "Your follows and history will need the passphrase to open. There is no recovery if you forget it.")
+        case .change: String(localized: "This also makes a new key. There is no recovery if you forget the new passphrase.")
+        case .disable: String(localized: "Your follows and history are written back as plain files.")
+        }
+    }
+
+    private var action: String {
+        switch mode {
+        case .enable: String(localized: "Encrypt")
+        case .change: String(localized: "Change Passphrase")
+        case .disable: String(localized: "Turn Off")
+        }
+    }
+
+    private func run() {
+        working = true
+        error = nil
+        Task {
+            let outcome = switch mode {
+            case .enable: await model.encrypt(passphrase: new, remember: remember)
+            case .change: await model.changePassphrase(current: current, new: new)
+            case .disable: await model.decrypt(passphrase: current)
+            }
+            working = false
+            switch outcome {
+            case .done:
+                dismiss()
+            case .wrongPassphrase:
+                current = ""
+                error = String(localized: "That passphrase didn't unlock Youpdated.")
+            case .failed(let problem):
+                error = problem
+            }
+        }
+    }
+}
+
 struct AdvancedSettings: View {
     @Environment(AppModel.self) private var model
     @Environment(Removal.self) private var removal
@@ -458,7 +615,7 @@ struct AdvancedSettings: View {
                     Button(String(localized: "Remove…")) { confirmingRemoval = true }
                 } label: {
                     Text(String(localized: "Remove Youpdated from this Mac"))
-                    Text(String(localized: "Turns off Start at login, clears notifications, passphrases, and app settings."))
+                    Text(String(localized: "Turns off Start at login, clears notifications, the saved key, and app settings."))
                 }
             }
         }
@@ -502,7 +659,7 @@ struct RemoveFromMacSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(String(localized: "Remove Youpdated from this Mac?"))
                 .font(.headline)
-            Text(String(localized: "This turns off Start at login, clears notifications, passphrases, app settings, caches, and logs."))
+            Text(String(localized: "This turns off Start at login, clears notifications, the saved key, app settings, caches, and logs."))
                 .fixedSize(horizontal: false, vertical: true)
             Toggle(String(localized: "Also delete my config and history"), isOn: $alsoData)
                 .disabled(!removal.canRemoveData)

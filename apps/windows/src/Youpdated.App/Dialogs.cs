@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Youpdated.Core.Contract;
@@ -174,6 +175,127 @@ internal static class Dialogs
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? data.IsChecked == true : null;
     }
 
+    /// <summary>
+    /// Asks for the passphrases to turn encryption on, change, or turn it off.
+    /// <paramref name="apply"/> gets the current passphrase, the new one, and if it should remember the key
+    /// </summary>
+    public static async Task EncryptionAsync(XamlRoot root, EncryptionMode mode, bool canRemember,
+        Func<string, string, bool, Task<EncryptionOutcome>> apply)
+    {
+        var name = mode switch
+        {
+            EncryptionMode.Enable => "EncryptOn",
+            EncryptionMode.Change => "EncryptChange",
+            _ => "EncryptOff",
+        };
+        var asksCurrent = mode != EncryptionMode.Enable;
+        var asksNew = mode != EncryptionMode.Disable;
+        var current = new PasswordBox { Header = Text.Get(mode == EncryptionMode.Change ? "EncryptCurrent" : "EncryptPassphrase") };
+        var fresh = new PasswordBox { Header = Text.Get("EncryptNew") };
+        var confirm = new PasswordBox { Header = Text.Get("EncryptConfirm") };
+        var remember = new CheckBox { Content = Text.Get("EncryptRemember"), IsChecked = true };
+        var error = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false };
+        var body = new StackPanel { Spacing = 12, MaxWidth = 420 };
+        body.Children.Add(new TextBlock { Text = Text.Get(name + "Body"), TextWrapping = TextWrapping.Wrap });
+        if (asksCurrent)
+        {
+            body.Children.Add(current);
+        }
+        if (asksNew)
+        {
+            body.Children.Add(fresh);
+            body.Children.Add(confirm);
+        }
+        if (mode == EncryptionMode.Enable && canRemember)
+        {
+            body.Children.Add(remember);
+        }
+        body.Children.Add(error);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            Title = Text.Get(name + "Title"),
+            Content = body,
+            PrimaryButtonText = Text.Get(name + "Button"),
+            CloseButtonText = Text.Get("Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        string? failure = null;
+        var mismatchShown = false;
+        var mismatchTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        mismatchTimer.Interval = TimeSpan.FromSeconds(1);
+        mismatchTimer.IsRepeating = false;
+
+        bool Mismatched() => asksNew && confirm.Password.Length > 0 && fresh.Password != confirm.Password;
+        void Show()
+        {
+            var message = mismatchShown ? Text.Get("EncryptMismatch") : failure;
+            error.Message = message ?? "";
+            error.IsOpen = message is not null;
+        }
+        void Validate()
+        {
+            dialog.IsPrimaryButtonEnabled = (!asksCurrent || current.Password.Length > 0)
+                && (!asksNew || (fresh.Password.Length > 0 && fresh.Password == confirm.Password));
+        }
+        void Edited()
+        {
+            failure = null;
+            mismatchShown = false;
+            mismatchTimer.Stop();
+            if (Mismatched())
+            {
+                mismatchTimer.Start();
+            }
+            Show();
+            Validate();
+        }
+        mismatchTimer.Tick += (_, _) =>
+        {
+            mismatchShown = Mismatched();
+            Show();
+        };
+        foreach (var box in new[] { current, fresh, confirm })
+        {
+            box.PasswordChanged += (_, _) => Edited();
+        }
+        confirm.LostFocus += (_, _) =>
+        {
+            mismatchTimer.Stop();
+            mismatchShown = Mismatched();
+            Show();
+        };
+        dialog.Closed += (_, _) => mismatchTimer.Stop();
+        Validate();
+
+        dialog.PrimaryButtonClick += async (_, args) =>
+        {
+            var deferral = args.GetDeferral();
+            dialog.IsPrimaryButtonEnabled = false;
+            var outcome = await apply(current.Password, fresh.Password, remember.IsChecked == true);
+            if (outcome.Result != EncryptionResult.Done)
+            {
+                args.Cancel = true;
+                failure = outcome.Result switch
+                {
+                    EncryptionResult.WrongPassphrase => Text.Get("EncryptWrong"),
+                    EncryptionResult.Busy => Text.Get("EncryptBusy"),
+                    _ => outcome.Message,
+                };
+                if (outcome.Result == EncryptionResult.WrongPassphrase)
+                {
+                    current.SelectAll();
+                    current.Focus(FocusState.Programmatic);
+                }
+                Show();
+                Validate();
+            }
+            deferral.Complete();
+        };
+        await dialog.ShowAsync();
+    }
+
     /// <summary>The folder is left after removal</summary>
     public static async Task RemovedAsync(XamlRoot root, string folder, bool dataRemoved)
     {
@@ -208,3 +330,5 @@ internal static class Dialogs
         }
     }
 }
+
+public enum EncryptionMode { Enable, Change, Disable }

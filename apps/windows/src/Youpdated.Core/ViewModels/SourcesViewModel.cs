@@ -76,6 +76,19 @@ public sealed partial class SourcesViewModel : ObservableObject
 
     public bool HasWaiting => Pending.Any(item => item.Error is null);
 
+    /// <summary>Locked while a refresh was waiting on the engine</summary>
+    public Func<bool> IsLockedNow { get; set; } = () => false;
+
+    public void Forget()
+    {
+        Targets = [];
+        Pending = [];
+        Error = null;
+        Add.Reset();
+        Import.Reset();
+        OnPropertyChanged(nameof(WatchingSelf));
+    }
+
     /// <summary>If Youpdated's entry is watched</summary>
     public bool WatchingSelf => Targets.Any(target => target.Starred);
 
@@ -87,6 +100,10 @@ public sealed partial class SourcesViewModel : ObservableObject
         try
         {
             var reply = await _engine.TargetsListAsync(cancellationToken);
+            if (IsLockedNow())
+            {
+                return;
+            }
             Targets = Order(reply.Targets);
             Error = null;
             OnPropertyChanged(nameof(WatchingSelf));
@@ -154,7 +171,11 @@ public sealed partial class SourcesViewModel : ObservableObject
         }
         try
         {
-            Pending = (await _engine.PendingListAsync()).Items;
+            var pending = (await _engine.PendingListAsync()).Items;
+            if (!IsLockedNow())
+            {
+                Pending = pending;
+            }
         }
         catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
         {

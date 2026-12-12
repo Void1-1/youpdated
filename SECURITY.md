@@ -35,10 +35,15 @@ Youpdated is a local CLI that reads public endpoints. The interesting attack sur
 - **`youpdated uninstall`.** It deletes files and uninstalls the package. Any way to make it remove
   something outside its own config and data directories, or uninstall anything but the running copy of
   Youpdated, is in scope.
-- **Encryption at rest.** When the config or history is encrypted, the passphrase and the decrypted
-  contents must exist only in memory. Anything that writes plaintext to disk, logs the passphrase,
-  accepts a file whose authentication tag does not verify, lets the KDF parameters be weakened, or
-  lets a crafted file run the KDF at a cost large enough to exhaust memory or CPU is in scope. So is a way to read an encrypted file's contents without the passphrase.
+- **Encryption at rest.** When the config or history is encrypted, the passphrase, the setup's key, and
+  the decrypted contents must exist only in memory, except where the user asked for the key to be kept:
+  the apps' and `youpdated keystore add`'s OS keystore entries, and a keyfile from `keystore export`. The
+  passphrase itself is never kept anywhere. Anything that writes plaintext to disk, logs the passphrase
+  or the key, accepts a file whose authentication tag does not verify, lets a passphrase slot's KDF
+  parameters be weakened, or lets a crafted file run the KDF more than once or at a cost large enough to
+  exhaust memory or CPU is in scope. So is a way to read an encrypted file's contents without the
+  passphrase or the key, a key that still opens files after `youpdated passphrase` made a new one, or
+  the key reaching a command Youpdated runs.
 
 ## What's out of scope
 
@@ -47,9 +52,12 @@ Youpdated is a local CLI that reads public endpoints. The interesting attack sur
 - Rate limiting or blocking by an upstream service (YouTube's feed does this intermittently by
   design: see [docs/troubleshooting.md](docs/troubleshooting.md)).
 - Requiring a proxy or Tor to be running. Youpdated does not start or manage one.
-- Anything reachable while Youpdated is running with an unlocked setup: the passphrase is in the
-  process's memory by necessity, and `YOUPDATED_PASSPHRASE` is readable by other processes of the
-  same user. Encryption at rest protects the files, not a live session.
+- Anything reachable while Youpdated is running with an unlocked setup: the key is in the process's
+  memory by necessity, and `YOUPDATED_PASSPHRASE` and `YOUPDATED_KEYFILE` are readable by other
+  processes of the same user. So is the OS keystore entry, to whatever extent the OS allows it.
+  Encryption at rest protects the files, not a live session.
+- Someone who can write the encrypted files making them unreadable (the apps then ask for the
+  passphrase again), or putting back an older copy. There is no rollback protection.
 - Plaintext left in free space by `youpdated encrypt`. It overwrites the file; recovering the old
   blocks from the underlying device is out of scope, and not something a userspace tool can
   reliably prevent on modern storage.

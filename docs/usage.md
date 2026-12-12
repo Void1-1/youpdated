@@ -83,6 +83,8 @@ youpdated migrate --test               # what updating every config to the v1 fo
 youpdated migrate                      # update them (needed once before v1.0.0)
 youpdated encrypt                      # lock the config and history behind a passphrase
 youpdated decrypt                      # convert them back to plain files
+youpdated extras                       # the optional packages, what each adds, and which you have
+youpdated extras install encryption    # add one, with the command for how Youpdated was installed
 youpdated uninstall --test             # list all tool files and the package
 ```
 
@@ -126,7 +128,7 @@ If the config is written in a way these can't edit safely, they refuse and say t
 
 If a dependency is found that no source can watch, it is listed as skipped: a dependency installed from a path, URL, git repo, editable install, formula from a third-party tap, or `mas` and `vscode` lines.
 
-`scan` finds existing installed sources and adds them, the way `import` adds a file's dependencies. It needs the optional youpdated-scanning package: `pipx install 'youpdated[scanning]'`, or `pipx inject youpdated youpdated-scanning` for an existing install. While the release with `scan` is a beta, pipx installs it only when asked: `pipx install 'youpdated[scanning]' --pip-args=--pre`. Each scanner runs only where it applies, and `--only` (repeatable) picks some:
+`scan` finds existing installed sources and adds them, the way `import` adds a file's dependencies. It needs the optional youpdated-scanning package: `youpdated extras install scanning` adds it, or `pipx install 'youpdated[scanning]'` for a new install. While the release with `scan` is a beta, pipx installs it only when asked: `pipx install 'youpdated[scanning]' --pip-args=--pre`. Each scanner runs only where it applies, and `--only` (repeatable) picks some:
 
 - **steam**: games in every Steam library, from their app manifests. On macOS, a library on another drive (`/Volumes/...`) or in Desktop, Documents, Downloads, or iCloud Drive is passed over with a warning, because macOS asks before the terminal can read those. `scan --only steam` reads it, after macOS asks you.
 - **modrinth**: Minecraft modpacks and mods from the Modrinth App, under `modrinth`. An instance installed from a modpack adds the pack, not the mods within. Each mod, resource pack, or shader you added from Modrinth to an instance is added with that instance's Minecraft version as `game_versions:`, and a mod with its loader as `loaders:`, so only versions that fit the instance are reported: `{project: create, loaders: neoforge, game_versions: 1.21.1}`.
@@ -145,6 +147,16 @@ If a dependency is found that no source can watch, it is listed as skipped: a de
 Each find's installed version is written as its entry's [`installed:`](configuration.md#installed-versions), so the first check reports what's out since. Scanning again updates it on entries that already have one, and leaves alone those that don't. A version that's numbered differently from the source's releases isn't written.
 
 Scanning is local: it reads files, the registry, and the Modrinth App's database, and runs `brew`, `flatpak`, `pipx`, `uv`, `npm`, `dotnet`, and `mdls` (Spotlight's index), which only read what's installed. Each is run from the drive's root folder, so a project's settings don't apply, and with its own update checks, telemetry, and downloads turned off. cargo's and Go's programs are read from their files, without running `cargo` or `go`. Nothing is fetched.
+
+### Optional packages
+
+Encryption, the OS keystore, and scanning each need an additional package for the default install. `youpdated extras` lists the options, what each adds, and which are installed. `youpdated extras install NAME` (one or more of `encryption`, `keyring`, `scanning`) shows the command that adds what's missing, asks, and runs it:
+
+- **pipx**: `pipx inject youpdated ...`, which `pipx upgrade` and `pipx reinstall` keep.
+- **pip** or **uv pip**: installs into the Python Youpdated runs on.
+- **uv tool**: shown, but not run. uv adds to a tool by reinstalling it, and that drops extras and `--with` packages it was installed with that aren't specified again. The command shown names every extra you have; add any `--with` yourself.
+
+Only the missing packages are installed, never Youpdated itself, so its version doesn't change. The installer downloads them itself, so Youpdated's [proxy](privacy.md#the-settingsprivacy-block) settings don't apply; it uses its own, like `$HTTPS_PROXY`. `--test` shows the command without running it, and `-y` runs it without asking.
 
 ## Machine-readable output
 

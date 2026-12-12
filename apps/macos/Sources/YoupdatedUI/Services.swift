@@ -5,23 +5,28 @@ import ServiceManagement
 import UserNotifications
 import YoupdatedKit
 
-/// The passphrase, as a generic password, if "Remember on this computer" is on
+/// What "Remember on this computer" stores, as generic passwords: the setup's key
 public enum Keychain {
     public static let service = Bundle.main.object(forInfoDictionaryKey: "YoupdatedDevelopment") as? Bool ?? false
         ? "Youpdated Dev" : "Youpdated"
-    public static let account = "passphrase"
 
-    private static var query: [String: Any] {
+    public enum Account: String {
+        /// The key from the engine's `key.get`, base64
+        case key
+        case passphrase
+    }
+
+    private static func query(_ account: Account) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: account.rawValue,
         ]
     }
 
-    public static func read() -> String? {
+    public static func read(_ account: Account) -> String? {
         var item: CFTypeRef?
-        var search = query
+        var search = query(account)
         search[kSecReturnData as String] = true
         search[kSecMatchLimit as String] = kSecMatchLimitOne
         guard SecItemCopyMatching(search as CFDictionary, &item) == errSecSuccess,
@@ -29,24 +34,26 @@ public enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
-    public static func write(_ passphrase: String) {
-        let data = Data(passphrase.utf8)
+    public static func write(_ value: String, as account: Account) {
+        let data = Data(value.utf8)
         let update = [kSecValueData as String: data]
-        if SecItemUpdate(query as CFDictionary, update as CFDictionary) == errSecItemNotFound {
-            var add = query
+        if SecItemUpdate(query(account) as CFDictionary, update as CFDictionary) == errSecItemNotFound {
+            var add = query(account)
             add[kSecValueData as String] = data
-            add[kSecAttrLabel as String] = String(localized: "Youpdated passphrase")
+            add[kSecAttrLabel as String] = String(localized: "Youpdated key")
+            // The file-based login keychain: an ad-hoc signed app can't use the data protection keychain, where
+            // the ThisDeviceOnly classes and biometric access control live
             add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
             SecItemAdd(add as CFDictionary, nil)
         }
     }
 
-    public static func delete() {
-        SecItemDelete(query as CFDictionary)
+    public static func delete(_ account: Account) {
+        SecItemDelete(query(account) as CFDictionary)
     }
 
-    public static var exists: Bool {
-        var search = query
+    public static func exists(_ account: Account) -> Bool {
+        var search = query(account)
         search[kSecMatchLimit as String] = kSecMatchLimitOne
         return SecItemCopyMatching(search as CFDictionary, nil) == errSecSuccess
     }
@@ -191,7 +198,8 @@ public final class Removal {
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
         center.removeAllPendingNotificationRequests()
-        Keychain.delete()
+        Keychain.delete(.key)
+        Keychain.delete(.passphrase)
         var dataRemoved: Bool?
         if alsoData, let command = EngineCommand.uninstall() {
             dataRemoved = await command.run()
