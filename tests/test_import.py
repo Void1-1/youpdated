@@ -1,4 +1,4 @@
-"""`import`: entries read from a package.json, requirements.txt, pyproject.toml, or Brewfile"""
+"""`import`: entries read from a package.json, requirements.txt, pyproject.toml, Brewfile, or Gemfile"""
 
 from __future__ import annotations
 
@@ -444,6 +444,115 @@ def test_ruby_that_is_not_a_brewfile_entry_is_ignored(tmp_path):
     assert found.entries == {"homebrew": ["wget"]}
     assert found.skipped == [("cargo ripgrep", "no source watches `cargo` entries")]
 
+# Gemfile
+
+def gemfile(tmp_path, text: str) -> Path:
+    path = tmp_path / "Gemfile"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_gems_are_read_with_versions_options_and_groups(tmp_path):
+    path = gemfile(
+        tmp_path,
+        'source "https://rubygems.org"\n'
+        'gem "rails", "~> 7.0"\n'
+        "gem 'pg', '>= 0.18', '< 2.0'\n"
+        'gem "bcrypt", require: false\n'
+        'gem("puma", ">= 5")\n'
+        "group :development, :test do\n"
+        '  gem "rspec-rails"\n'
+        '  gem "factory_bot_rails", require: false\n'
+        "end\n"
+        '# gem "commented-out"\n'
+        'gem "quiet" # git: "https://example.com/not-an-option"\n',
+    )
+    assert read(path).entries == {
+        "rubygems": ["rails", "pg", "bcrypt", "puma", "rspec-rails", "factory_bot_rails", "quiet"]
+    }
+
+
+@pytest.mark.parametrize(
+    "options, why",
+    [
+        ('git: "https://github.com/owner/thing"', "installed from https://github.com/owner/thing, not rubygems.org"),
+        ('github: "owner/thing"', "installed from https://github.com/owner/thing, not rubygems.org"),
+        ('path: "../thing"', "installed from ../thing, not rubygems.org"),
+        ('source: "https://gems.example.com"', "installed from https://gems.example.com, not rubygems.org"),
+        (':git => "https://github.com/owner/thing"', "installed from https://github.com/owner/thing, not rubygems.org"),
+    ],
+)
+def test_gems_from_elsewhere_are_skipped(tmp_path, options, why):
+    found = read(gemfile(tmp_path, f'gem "thing", "~> 1", {options}\n'))
+    assert found.entries == {}
+    assert found.skipped == [("thing", why)]
+
+
+def test_a_source_block_only_covers_the_gems_inside_it(tmp_path):
+    path = gemfile(
+        tmp_path,
+        'source "https://rubygems.org"\n'
+        'source "https://gems.example.com" do\n'
+        '  gem "private"\n'
+        "  group :test do\n"
+        '    gem "private-test"\n'
+        "  end\n"
+        '  if RUBY_VERSION >= "3.0"\n'
+        '    gem "private-new"\n'
+        "  end\n"
+        '  gem "also-private"\n'
+        "end\n"
+        'gem "public"\n',
+    )
+    found = read(path)
+    assert found.entries == {"rubygems": ["public"]}
+    assert found.skipped == [
+        ("private", "installed from https://gems.example.com, not rubygems.org"),
+        ("private-test", "installed from https://gems.example.com, not rubygems.org"),
+        ("private-new", "installed from https://gems.example.com, not rubygems.org"),
+        ("also-private", "installed from https://gems.example.com, not rubygems.org"),
+    ]
+
+
+def test_a_gem_source_line_applies_to_the_gems_after_it(tmp_path):
+    path = gemfile(
+        tmp_path,
+        'gem "first"\n'
+        'source "https://gems.example.com"\n'
+        'gem "second"\n'
+        'source "https://rubygems.org"\n'
+        'gem "third"\n',
+    )
+    found = read(path)
+    assert found.entries == {"rubygems": ["first", "third"]}
+    assert found.skipped == [
+        ("second", "installed from https://gems.example.com, not rubygems.org")
+    ]
+
+
+def test_a_gem_naming_rubygems_is_added_even_under_another_source(tmp_path):
+    path = gemfile(
+        tmp_path,
+        'source "https://gems.example.com" do\n'
+        '  gem "thing", source: "https://rubygems.org"\n'
+        "end\n",
+    )
+    assert read(path).entries == {"rubygems": ["thing"]}
+
+
+def test_a_gem_listed_twice_is_watched_once(tmp_path):
+    path = gemfile(tmp_path, 'gem "rails"\ngroup :test do\n  gem "rails"\nend\n')
+    assert read(path).entries == {"rubygems": ["rails"]}
+
+
+def test_credentials_in_a_gem_source_are_never_shown(tmp_path):
+    path = gemfile(tmp_path, 'gem "thing", git: "https://user:ghp_SECRET@github.com/owner/thing"\n')
+    found = read(path)
+    assert "ghp_SECRET" not in repr(found.skipped)
+    assert found.skipped == [
+        ("thing", "installed from https://github.com/owner/thing, not rubygems.org")
+    ]
+
 # what a file is
 
 @pytest.mark.parametrize(
@@ -459,6 +568,7 @@ def test_ruby_that_is_not_a_brewfile_entry_is_ignored(tmp_path):
         ("requirements.in", "requirements.txt"),
         ("requirements/base.txt", "requirements.txt"),
         ("pyproject.toml", "pyproject.toml"),
+        ("Gemfile", "Gemfile"),
     ],
 )
 def test_a_file_is_known_by_its_name(tmp_path, name, kind):
@@ -467,7 +577,7 @@ def test_a_file_is_known_by_its_name(tmp_path, name, kind):
 
 @pytest.mark.parametrize("name", ["deps.json", "Brewfile.lock.json", "notes.txt", "constraints.txt"])
 def test_a_file_named_otherwise_needs_a_format(tmp_path, name):
-    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| requirements.txt \| pyproject.toml \| Brewfile\)"):
+    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| requirements.txt \| pyproject.toml \| Brewfile \| Gemfile\)"):
         file_kind(tmp_path / name)
 
 
