@@ -107,7 +107,7 @@ def file_kind(path: Path, fallback: str | None = None) -> str:
     if name == "pyproject.toml":
         return "pyproject.toml"
     if name == "cargo.toml":
-        return "cargo.toml"
+        return "Cargo.toml"
     if fallback is not None:
         return fallback
     raise ConfigError(
@@ -424,20 +424,27 @@ def read_cargo_toml(path: Path, found: Found) -> None:
     try:
         doc = tomllib.loads(_read(path))
     except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"{path} is not valid TOML: {exc}")
+        raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
+    workspace = _table(_table(doc, "workspace"), "dependencies")
     for name, spec in _cargo_deps(doc):
         if isinstance(spec, dict):
-            crate = spec["package"] if isinstance(spec.get("package"), str) else name
-            if "path" in spec:
-                found.skip(crate, f"installed from `{spec['path']}`, not crates.io")
-                continue
-            if "git" in spec:
-                found.skip(crate, f"installed from `{spec['git']}`, not crates.io")
-                continue
-            registry = spec.get("registry")
-            if registry is not None and registry != "crates.io":
-                found.skip(crate, f"installed from registry `{registry}`, not crates.io")
-                continue
+            if spec.get("workspace") is True:
+                spec = workspace.get(name)
+                if not isinstance(spec, (dict, str)):
+                    found.add("crates", name)
+                    continue
+            crate = spec["package"] if isinstance(spec, dict) and isinstance(spec.get("package"), str) else name
+            if isinstance(spec, dict):
+                if "path" in spec:
+                    found.skip(crate, f"installed from `{spec['path']}`, not crates.io")
+                    continue
+                if "git" in spec:
+                    found.skip(crate, f"installed from `{spec['git']}`, not crates.io")
+                    continue
+                registry = spec.get("registry")
+                if registry is not None and registry != "crates-io":
+                    found.skip(crate, f"installed from registry `{registry}`, not crates.io")
+                    continue
         elif not isinstance(spec, str):
             found.skip(name, "a dependency that isn't a name or table")
             continue
@@ -481,6 +488,6 @@ READERS: dict[str, Callable[[Path, Found], None]] = {
     "package.json": read_package_json,
     "requirements.txt": read_requirements,
     "pyproject.toml": read_pyproject,
-    "cargo.toml": read_cargo_toml,
+    "Cargo.toml": read_cargo_toml,
     "Brewfile": read_brewfile,
 }

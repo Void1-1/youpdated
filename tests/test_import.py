@@ -487,7 +487,7 @@ def test_a_dependency_from_the_crates_io_registry_is_watched(tmp_path):
     path = cargo_toml(
         tmp_path,
         '[dependencies]\n'
-        'thing = { version = "1", registry = "crates.io" }\n',
+        'thing = { version = "1", registry = "crates-io" }\n',
     )
     found = read(path)
     assert found.entries == {"crates": ["thing"]}
@@ -502,6 +502,20 @@ def test_a_cargo_toml_that_is_not_toml_is_an_error(tmp_path):
 def test_a_cargo_toml_without_dependencies_finds_nothing(tmp_path):
     found = read(cargo_toml(tmp_path, "[workspace]\nmembers = ['crates']\n"))
     assert (found.entries, found.skipped, found.warnings) == ({}, [], [])
+
+
+def test_a_workspace_dependency_from_git_is_not_watched_when_inherited(tmp_path):
+    path = cargo_toml(
+        tmp_path,
+        "[workspace.dependencies]\n"
+        'thing = { git = "https://github.com/owner/thing" }\n'
+        "[dependencies]\n"
+        "thing = { workspace = true }\n",
+    )
+    found = read(path)
+    assert found.entries == {}
+    assert found.skipped == [("thing", "installed from `https://github.com/owner/thing`, not crates.io")]
+
 
 
 # Brewfile

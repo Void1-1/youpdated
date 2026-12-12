@@ -127,7 +127,7 @@ If the config is written in a way these can't edit safely, they refuse and say t
 - **Cargo.toml**: `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, `[target.'...'.dependencies]`, and `[workspace.dependencies]`, under `crates`. A dependency renamed with `package = "..."` watches the crate it names; a dependency with `path =`, `git =`, or a `registry =` other than crates.io is skipped.
 - **Brewfile**: `brew` lines as formulae and `cask` lines as casks, under `homebrew`.
 
-If a dependency is found that no source can watch, it is listed as skipped: a dependency installed from a path, URL, git repo, editable install, formula from a third-party tap, or `mas` and `vscode` lines, or a crate installed from a path, git repo, or another registry.
+If a dependency is found that no source can watch, it is listed as skipped: a dependency installed from a path, URL, git repo, or editable install; a formula from a third-party tap; `mas` or `vscode` Brewfile lines; or a crate installed from a path, git repo, or another registry.
 
 `scan` finds existing installed sources and adds them, the way `import` adds a file's dependencies. It needs the optional youpdated-scanning package: `youpdated extras install scanning` adds it, or `pipx install 'youpdated[scanning]'` for a new install. While the release with `scan` is a beta, pipx installs it only when asked: `pipx install 'youpdated[scanning]' --pip-args=--pre`. Each scanner runs only where it applies, and `--only` (repeatable) picks some:
 
