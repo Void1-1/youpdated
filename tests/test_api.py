@@ -421,12 +421,12 @@ def test_a_check_starting_as_an_op_opens_the_history_does_not_overtake_it(engine
     check = threading.Thread(target=lambda: replies.append(engine("check")))
     open_state = engine._open_state
 
-    def open_late(config):
+    def open_late(config, *unlocked):
         # the op found nothing to share, and doesn't have the lock yet
         if threading.current_thread() is not check:
             check.start()
             time.sleep(0.3)
-        return open_state(config)
+        return open_state(config, *unlocked)
 
     monkeypatch.setattr(engine, "_open_state", open_late)
 
@@ -954,7 +954,8 @@ def test_a_check_running_when_locked_finishes_then_the_key_is_forgotten(tmp_path
     replies = []
     first = threading.Thread(target=lambda: replies.append(engine("check")))
     first.start()
-    while not engine.checking:
+    # once it's fetching, with its history open
+    while engine._shared is None:
         time.sleep(0.01)
 
     assert engine("lock")["locked"]
@@ -967,6 +968,26 @@ def test_a_check_running_when_locked_finishes_then_the_key_is_forgotten(tmp_path
     assert crypto.is_encrypted_file(tmp_path / "state.db")
     with State(tmp_path / "state.db", passphrase="pw") as state:
         assert state.last_run() is not None
+
+
+@encryption
+def test_a_lock_before_a_first_check_opens_the_history_still_encrypts_it(tmp_path, fake, monkeypatch):
+    """The check reads the key once as it starts, not again after `lock` has cleared it"""
+    config = make_config(tmp_path)
+    crypto.write_private(config, crypto.encrypt(config.read_bytes(), "pw"))
+    engine = Engine(config, tmp_path / "state.db")
+    engine("unlock", passphrase="pw")
+    write_items(fake, {"alpha": {"items": [item("1.1")]}})
+    open_state = engine._open_state
+
+    def lock_first(config, *unlocked):
+        assert engine("lock")["locked"]
+        return open_state(config, *unlocked)
+
+    monkeypatch.setattr(engine, "_open_state", lock_first)
+    assert engine("check")["ok"]
+    assert crypto.is_encrypted_file(tmp_path / "state.db")
+    assert not holds_keys(engine)
 
 
 @encryption

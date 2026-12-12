@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import EllipsisType
 from typing import IO, Any, Callable, Iterator
 
 import yaml
@@ -605,19 +606,22 @@ class Engine:
     def locked(self) -> bool:
         return self._unlocked is None and any(self.encrypted().values())
 
-    def _passphrase_for(self, path: Path) -> crypto.Unlocked | None:
-        return self._unlocked if crypto.is_encrypted_file(path) else None
+    def _passphrase_for(self, path: Path, unlocked: crypto.Unlocked | None | EllipsisType = ...) -> crypto.Unlocked | None:
+        """``unlocked`` is a check's key, kept from its start; ``...`` is the engine's now"""
+        if unlocked is ...:
+            unlocked = self._unlocked
+        return unlocked if crypto.is_encrypted_file(path) else None
 
     def _setup_passphrase(self) -> crypto.Unlocked | None:
         """Like CLI: either file encrypted means both are"""
         return self._unlocked if any(self.encrypted().values()) else None
 
-    def _config(self) -> Config:
+    def _config(self, unlocked: crypto.Unlocked | None | EllipsisType = ...) -> Config:
         path = self.config_path()
         if not path.is_file():
             raise ApiError("no_config", f"no config at {path}; `config.init` creates one")
         # watching nothing is a state the app shows, not an error
-        return load_config(path, passphrase=self._passphrase_for(path), allow_empty=True)
+        return load_config(path, passphrase=self._passphrase_for(path, unlocked), allow_empty=True)
 
     def _config_text(self) -> tuple[Path, str]:
         path = self.config_path()
@@ -642,10 +646,11 @@ class Engine:
         if self._names_itself(config) and not self._named_ua_confirmed(config):
             raise ApiError("user_agent_unconfirmed", _UNCONFIRMED_UA)
 
-    def _open_state(self, config: Config | None) -> State:
+    def _open_state(self, config: Config | None, unlocked: crypto.Unlocked | None | EllipsisType = ...) -> State:
+        """``unlocked`` as for ``_passphrase_for``"""
         return State(
             self.state_path,
-            passphrase=self._setup_passphrase(),
+            passphrase=self._setup_passphrase() if unlocked is ... else unlocked,
             expiry=config.expiry if config is not None else DEFAULT_EXPIRY,
             lock_timeout=self.lock_timeout,
         )
@@ -1025,11 +1030,15 @@ class Engine:
             if unknown:
                 raise _bad(f"unknown source(s): {', '.join(sorted(unknown))}")
         self._take_checking()
+        unlocked = self._setup_passphrase()
         try:
+            if unlocked is None and self.locked():
+                raise ApiError("locked", "the config and history are encrypted; unlock first")
             reply = self._check(
                 sources,
                 None if only is None else [(t["source"], t["key"]) for t in only],
                 send,
+                unlocked,
             )
         except BaseException:
             self._checking.release()
@@ -1056,9 +1065,9 @@ class Engine:
             self._forget_keys_if_locked()
 
     def _check(
-        self, sources: list[str] | None, only: list[Key] | None, send: bool
+        self, sources: list[str] | None, only: list[Key] | None, send: bool, unlocked: crypto.Unlocked | None
     ) -> dict[str, Any]:
-        config = self._config()
+        config = self._config(unlocked)
         self._require_named_ua_confirmed(config)
         if config.privacy.proxy:
             probe_proxy(config.privacy.proxy, timeout=config.privacy.timeout)
@@ -1067,7 +1076,7 @@ class Engine:
                 self._cond.wait()
             self._opening = True
         try:
-            state = self._open_state(config)
+            state = self._open_state(config, unlocked)
         except BaseException:
             with self._cond:
                 self._opening = False
