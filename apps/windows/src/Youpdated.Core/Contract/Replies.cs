@@ -6,6 +6,15 @@ public sealed record HelloReply(string Engine, int Contract, IReadOnlyList<strin
 
 public sealed record UnlockReply(Encrypted Encrypted);
 
+/// <param name="Key">base64; null when nothing is encrypted</param>
+public sealed record KeyReply(string? Key, string? KeyId = null);
+
+/// <summary><c>encryption.enable</c>, <c>.change</c>, and <c>.disable</c></summary>
+public sealed record EncryptionReply(Encrypted Encrypted);
+
+/// <param name="Locked">false when nothing is encrypted</param>
+public sealed record LockReply(bool Locked);
+
 public sealed record StatusReply(
     bool Locked,
     Encrypted Encrypted,

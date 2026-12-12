@@ -19,12 +19,12 @@ _app_traces, _app_locations = apptraces.app_traces, apptraces.app_locations
 
 
 class FakeKeychain:
-    """``security`` and ``defaults``, with passphrase items by service"""
+    """``security`` and ``defaults``, with items by service: a bare service is its `passphrase` item"""
 
-    def __init__(self, stored: bool | set[str] = True, refuse_delete: bool = False) -> None:
+    def __init__(self, stored: bool | set[str | tuple[str, str]] = True, refuse_delete: bool = False) -> None:
         if isinstance(stored, bool):
             stored = {"Youpdated"} if stored else set()
-        self.stored = stored
+        self.stored = {item if isinstance(item, tuple) else (item, "passphrase") for item in stored}
         self.refuse_delete = refuse_delete
         self.commands: list[tuple[str, ...]] = []
 
@@ -32,14 +32,15 @@ class FakeKeychain:
         self.commands.append(command)
         tool, action = Path(command[0]).name, command[1]
         service = command[command.index("-s") + 1] if "-s" in command else None
+        item = (service, command[command.index("-a") + 1]) if "-a" in command else None
         code, error = 0, ""
         if tool == "security" and action == "find-generic-password":
-            code = 0 if service in self.stored else 44
+            code = 0 if item in self.stored else 44
         elif tool == "security" and action == "delete-generic-password":
             if self.refuse_delete:
                 code, error = 1, "SecKeychainItemDelete: User interaction is not allowed."
-            elif service in self.stored:
-                self.stored.discard(service)
+            elif item in self.stored:
+                self.stored.discard(item)
             else:
                 code = 44
         return subprocess.CompletedProcess(command, code, "", error)
@@ -125,11 +126,24 @@ def test_the_dev_apps_own_passphrase_is_removed_too(tmp_path, monkeypatch):
 
     traces = apptraces._mac_traces(tmp_path)
     assert [(t.shown, t.note) for t in traces] == [
-        ("keychain: Youpdated (passphrase)", "Mac app: the stored passphrase"),
-        ("keychain: Youpdated Dev (passphrase)", "Mac dev app: the stored passphrase"),
+        ("keychain: Youpdated (passphrase)", "Mac app: the passphrase an older version remembered"),
+        ("keychain: Youpdated Dev (passphrase)", "Mac dev app: the passphrase an older version remembered"),
     ]
     removed, failed = remove_traces(traces)
     assert len(removed) == 2 and not failed
+    assert not keychain.stored
+
+
+def test_the_stored_key_is_removed_before_an_older_versions_passphrase(tmp_path, monkeypatch):
+    keychain = FakeKeychain(stored={("Youpdated", "key"), "Youpdated"})
+    monkeypatch.setattr(apptraces, "_run", keychain)
+
+    traces = apptraces._mac_traces(tmp_path)
+    assert [(t.shown, t.note) for t in traces] == [
+        ("keychain: Youpdated (key)", "Mac app: the remembered key"),
+        ("keychain: Youpdated (passphrase)", "Mac app: the passphrase an older version remembered"),
+    ]
+    remove_traces(traces)
     assert not keychain.stored
 
 
@@ -233,7 +247,7 @@ def windows(tmp_path, monkeypatch):
     (sdk / "Someone.Else.png").write_bytes(b"png")
     registry = _windows_registry()
     monkeypatch.setattr(apptraces, "registry", registry)
-    monkeypatch.setattr(apptraces, "credentials", FakeCredentials(apptraces.WINDOWS_CREDENTIAL, "git:https://github.com"))
+    monkeypatch.setattr(apptraces, "credentials", FakeCredentials(*apptraces.WINDOWS_CREDENTIALS, "git:https://github.com"))
     return SimpleNamespace(data=data, roaming=roaming, local=tmp_path / "Local", sdk=sdk, registry=registry)
 
 
@@ -249,6 +263,7 @@ def test_finds_what_the_windows_app_left(windows):
         rf"HKCU\{URL_SCHEME_KEY}",
         rf"HKCU\{AUMID_KEY}",
         str(windows.sdk / "Void1-1.Youpdated.png"),
+        "Credential Manager: Youpdated/key",
         "Credential Manager: Youpdated/passphrase",
     ]
 

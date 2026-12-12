@@ -18,6 +18,11 @@
     "ops": [
       "hello",
       "unlock",
+      "lock",
+      "key.get",
+      "encryption.enable",
+      "encryption.change",
+      "encryption.disable",
       "status",
       "check",
       "inbox.list",

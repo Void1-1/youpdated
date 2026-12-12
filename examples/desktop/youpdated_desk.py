@@ -219,7 +219,10 @@ class Prefs:
                     if level in PRIORITIES:
                         prefs.set_priority(source, target, level)
         except (OSError, ValueError, AttributeError, TypeError, crypto.EncryptionError):
-            pass  # missing or unreadable: start from defaults rather than refuse to open
+            # missing or unreadable: start from defaults rather than refuse to open. After `youpdated passphrase`
+            # it's unreadable too: the public `crypto.encrypt()` gave it a key of its own, which only the old
+            # passphrase opens
+            pass
         return prefs
 
     def priority(self, source: str, target: str) -> str:

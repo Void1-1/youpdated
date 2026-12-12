@@ -126,6 +126,28 @@
                 <!-- The config's settings.privacy -->
                 <StackPanel Visibility="{x:Bind Settings.CanEditPrivacy, Mode=OneWay}" Spacing="4">
                     <TextBlock x:Uid="SettingsGroupPrivacy" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="1,24,0,4" />
+                    <controls:SettingsCard x:Uid="SettingsEncryption"
+                                           Description="{x:Bind local:SettingsPage.EncryptionNote(Settings.IsEncrypted), Mode=OneWay}"
+                                           Visibility="{x:Bind Settings.ShowsEncryption, Mode=OneWay}">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE72E;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind Settings.CanEncrypt, Mode=OneWay}">
+                            <Button x:Uid="SettingsEncryptOn" Click="OnEncrypt"
+                                    Visibility="{x:Bind local:Bind.Hide(Settings.IsEncrypted), Mode=OneWay}" />
+                            <Button x:Uid="SettingsEncryptChange" Click="OnChangePassphrase"
+                                    Visibility="{x:Bind Settings.IsEncrypted, Mode=OneWay}" />
+                            <Button x:Uid="SettingsEncryptOff" Click="OnDecrypt"
+                                    Visibility="{x:Bind Settings.IsEncrypted, Mode=OneWay}" />
+                        </StackPanel>
+                    </controls:SettingsCard>
+                    <InfoBar x:Name="EncryptionExtraBar" Severity="Informational" IsClosable="False" />
+                    <controls:SettingsCard x:Uid="SettingsRemember" Visibility="{x:Bind Settings.IsEncrypted, Mode=OneWay}">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE8D7;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ToggleSwitch IsOn="{x:Bind Settings.Remember, Mode=TwoWay}" IsEnabled="{x:Bind Settings.CanRemember, Mode=OneWay}" />
+                    </controls:SettingsCard>
                     <controls:SettingsExpander x:Uid="SettingsProxy"
                                                IsEnabled="{x:Bind Settings.HasPrivacy, Mode=OneWay}"
                                                IsExpanded="{x:Bind Settings.ProxyIsCustom, Mode=OneWay}">
@@ -200,15 +222,6 @@
                     </InfoBar.ActionButton>
                 </InfoBar>
 
-                <StackPanel Visibility="{x:Bind Settings.IsEncrypted, Mode=OneWay}" Spacing="4">
-                    <TextBlock x:Uid="SettingsGroupSecurity" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="1,24,0,4" />
-                    <controls:SettingsCard x:Uid="SettingsRemember">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE72E;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <ToggleSwitch IsOn="{x:Bind Settings.RememberPassphrase, Mode=TwoWay}" />
-                    </controls:SettingsCard>
-                </StackPanel>
 
                 <!-- Collapsed: none of it is needed day to day -->
                 <controls:SettingsExpander x:Uid="SettingsAdvanced" Margin="0,24,0,0">

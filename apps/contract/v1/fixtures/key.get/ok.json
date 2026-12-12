@@ -1,0 +1,14 @@
+{
+  "description": "The key to remember, after unlocking with the passphrase",
+  "request": {
+    "id": 49,
+    "op": "key.get"
+  },
+  "events": [],
+  "reply": {
+    "id": 49,
+    "ok": true,
+    "key": "3q2+7wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhs=",
+    "key_id": "6b1f0c2d9e3a4f57"
+  }
+}

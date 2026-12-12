@@ -39,6 +39,11 @@ public sealed partial class InboxViewModel : ObservableObject
 
     public void SetEngine(HelloReply hello) => CanListUpcoming = hello.Ops.Contains("upcoming.list");
 
+    /// <summary>Locked while a refresh was waiting on the engine: what it read isn't kept</summary>
+    public Func<bool> IsLockedNow { get; set; } = () => false;
+
+    private bool IsForgotten => IsLockedNow();
+
     /// <summary>Sources with items, for ... → Filter by source</summary>
     [ObservableProperty]
     public partial IReadOnlyList<string> Sources { get; private set; } = [];
@@ -58,13 +63,22 @@ public sealed partial class InboxViewModel : ObservableObject
         try
         {
             var (items, unread) = await _engine.InboxListAllAsync(new InboxQuery(), cancellationToken: cancellationToken);
+            if (IsForgotten)
+            {
+                return;
+            }
             _items = items;
             Error = null;
             if (CanListUpcoming)
             {
                 try
                 {
-                    Upcoming = (await _engine.UpcomingListAsync(cancellationToken)).Items;
+                    var upcoming = (await _engine.UpcomingListAsync(cancellationToken)).Items;
+                    if (IsForgotten)
+                    {
+                        return;
+                    }
+                    Upcoming = upcoming;
                 }
                 catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
                 {
@@ -82,6 +96,15 @@ public sealed partial class InboxViewModel : ObservableObject
         {
             IsLoading = false;
         }
+    }
+
+    public void Forget()
+    {
+        _items = [];
+        Upcoming = [];
+        Error = null;
+        SetUnread(0);
+        Changed(refreshed: true);
     }
 
     /// <summary>Opens an upcoming item's page</summary>

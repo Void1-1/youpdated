@@ -57,6 +57,8 @@ dependencies = [
 
 [project.optional-dependencies]
 encryption = ["cryptography>=42.0"]
+# `youpdated keystore add`: the key in the OS keystore
+keyring = ["cryptography>=42.0", "keyring>=25"]
 # for `youpdated scan`
 scanning = ["youpdated-scanning>=0.1"]
 dev = ["pytest>=8.0", "respx>=0.21", "cryptography>=42.0", "jsonschema>=4.18"]

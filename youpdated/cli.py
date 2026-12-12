@@ -32,9 +32,9 @@ from rich.progress import (
 from rich.segment import ControlType, Segment
 from rich.table import Column
 
-from . import __version__, apptraces, crypto, notify, preview
+from . import __version__, apptraces, crypto, extras, keystore, notify, preview
 from . import migrate as migration
-from .cleanup import Trace, find_package, find_traces, remove_package, remove_traces
+from .cleanup import Trace, find_package, find_traces, forget_keys, remove_package, remove_traces, setup_keys
 from .configs import CONFIG_ENV, Selected, check_name, chosen, named, select
 from .config import (
     INIT_CONFIG,
@@ -274,6 +274,61 @@ def build_parser() -> argparse.ArgumentParser:
         crypt.add_argument("-c", "--config", metavar="CONFIG", help=CONFIG_HELP)
         crypt.add_argument("--state", help="path to the state database")
 
+    rekey = sub.add_parser(
+        "passphrase",
+        help="change an encrypted setup's passphrase, and its key",
+        description=(
+            "Changes the passphrase and makes a new key. The apps ask for the passphrase again, and a key in "
+            "the OS keystore or a keyfile will stop working."
+        ),
+    )
+    rekey.add_argument("-c", "--config", metavar="CONFIG", help=CONFIG_HELP)
+    rekey.add_argument("--state", help="path to the state database")
+    keeping = rekey.add_mutually_exclusive_group()
+    keeping.add_argument(
+        "--keep-key", action="store_true",
+        help="keep the key, so remembered keys keep working (an old backup will still open to it with the old passphrase)",
+    )
+    keeping.add_argument(
+        "--rotate-only", action="store_true", help="keep the passphrase and only make a new key",
+    )
+
+    keys = sub.add_parser(
+        "keystore",
+        help="remember an encrypted setup's key, so it can open without the passphrase",
+        description=(
+            "The key for encrypted setup opens it without the passphrase. `add` keeps it in the OS "
+            "keystore, read on a terminal or with $YOUPDATED_KEYRING=1. `export` prints a keyfile for "
+            "$YOUPDATED_KEYFILE for cron. Both will stop working when `youpdated passphrase` makes a new key."
+        ),
+    )
+    keys.add_argument(
+        "action", choices=["status", "add", "remove", "export"], nargs="?", default="status",
+        help="status (default), add, remove, or export (to stdout, which must not be a terminal)",
+    )
+    keys.add_argument("-c", "--config", metavar="CONFIG", help=CONFIG_HELP)
+    keys.add_argument("--state", help="path to the state database")
+
+    optional = sub.add_parser(
+        "extras",
+        help="list the optional packages, or add one",
+        description=(
+            "With no action, lists the optional packages, what each adds, and if they're installed. "
+            "`install` adds one with the correct command (based on how Youpdated was installed): pipx, uv, or pip."
+        ),
+    )
+    optional_actions = optional.add_subparsers(dest="action", metavar="ACTION")
+    adding = optional_actions.add_parser(
+        "install", help="add optional packages to this install",
+        description="Runs the command to add them to this install.",
+    )
+    adding.add_argument(
+        "names", nargs="+", metavar="EXTRA", choices=list(extras.BY_NAME),
+        help=f"one or more of: {', '.join(extras.BY_NAME)}",
+    )
+    adding.add_argument("--test", action="store_true", help="show the command without running it")
+    adding.add_argument("-y", "--yes", action="store_true", help="skip confirmation")
+
     configs = sub.add_parser(
         "configs",
         help="list or remove configs",
@@ -315,7 +370,7 @@ def build_parser() -> argparse.ArgumentParser:
     uninstall.add_argument(
         "--keep-app",
         action="store_true",
-        help="keep desktop app settings, stored passphrase, and registrations",
+        help="keep desktop app settings, remembered key, and registrations",
     )
     uninstall.add_argument(
         "--test", action="store_true", help="list removals without deleting"
@@ -367,8 +422,8 @@ def cmd_list(args: argparse.Namespace, console: Console) -> int:
     state_path = args.state
     passphrase = None
     if _setup_is_encrypted(find_config(args.config), state_path):
-        passphrase = crypto.prompt_passphrase(name=args.config_name)
-        crypto.derive_ahead(state_path, passphrase)
+        passphrase = _unlock(args.config_name, find_config(args.config), state_path)
+        passphrase.derive_ahead(state_path)
     config = load_config(args.config, passphrase=passphrase, allow_empty=True)
     targets, _ = build_targets(config)
 
@@ -445,8 +500,8 @@ def _edit_plan(command: str, words: list[str]) -> list[tuple[str, list[str]]]:
 
 # An entry is a string, or from a scan a mapping. Mappings are named by their `entry_text`
 Plan = list[tuple[str, list[Any]]]
-# Picks what to add once the config is read: (text, path, passphrase) -> plan, or None to cancel
-Picker = Callable[[str, Path, "str | None"], "Plan | None"]
+# Picks what to add once the config is read: (text, path, unlocked) -> plan, or None to cancel
+Picker = Callable[[str, Path, "crypto.Unlocked | None"], "Plan | None"]
 
 
 class _Canceled(Exception):
@@ -475,7 +530,7 @@ def cmd_add(args: argparse.Namespace, console: Console) -> int:
         return cmd_edit(args, console, _grouped(plain))
     interactive = sys.stdin.isatty()
 
-    def pick(text: str, path: Path, passphrase: str | None) -> Plan | None:
+    def pick(text: str, path: Path, passphrase: crypto.Unlocked | None) -> Plan | None:
         try:
             fetching = args.yes or (interactive and _fetch_allowed(console, checked))
         except _Canceled:
@@ -635,7 +690,7 @@ def _looked_up(
     text: str,
     path: Path,
     state_path: Path,
-    passphrase: str | None,
+    passphrase: crypto.Unlocked | None,
     choosing: bool,
 ) -> list[tuple[str, str]] | None:
     """``(source, entry)`` to add"""
@@ -759,9 +814,7 @@ def cmd_edit(
     state_path = args.state
     config_locked = crypto.is_encrypted_file(path)
     state_locked = wipe and state_path.is_file() and crypto.is_encrypted_file(state_path)
-    passphrase = (
-        crypto.prompt_passphrase(name=args.config_name) if config_locked or state_locked else None
-    )
+    passphrase = _unlock(args.config_name, path, state_path) if config_locked or state_locked else None
 
     text = edited = read_config_text(path, passphrase)
     if pick is not None:
@@ -901,7 +954,7 @@ def cmd_installed(args: argparse.Namespace, console: Console) -> int:
 
     path = require_config(args.config)
     locked = crypto.is_encrypted_file(path)
-    passphrase = crypto.prompt_passphrase(name=args.config_name) if locked else None
+    passphrase = _unlock(args.config_name, path, args.state) if locked else None
     text = read_config_text(path, passphrase)
     found = [hit for key in keys for hit in watching(text, source, key)]
     if not found:
@@ -937,7 +990,7 @@ def cmd_installed(args: argparse.Namespace, console: Console) -> int:
 
 
 def _recorded_newest(
-    state_path: Path, source: str, keys: list[str], passphrase: str | None
+    state_path: Path, source: str, keys: list[str], passphrase: crypto.Unlocked | None
 ) -> str | None:
     """The highest version earlier checks recorded for ``keys``, if the history can be read without asking"""
     if not state_path.is_file() or (crypto.is_encrypted_file(state_path) and passphrase is None):
@@ -966,18 +1019,15 @@ def cmd_import(args: argparse.Namespace, console: Console) -> int:
     return _add_found(args, console, found, "Nothing to watch in these files.")
 
 
-SCANNING_HINT = (
-    "Scanning this machine needs youpdated-scanning, which isn't part of the default install. "
-    "Add it with `pipx install 'youpdated[scanning]'` or `pipx inject youpdated youpdated-scanning`."
-)
-
-
 def cmd_scan(args: argparse.Namespace, console: Console) -> int:
     # The scanners live in their own package. This hands their findings to the config editor, like `import`.
     try:
         import youpdated_scanning  # type: ignore[import-not-found]
     except ImportError:
-        console.print(f"[red]Error:[/] {escape(SCANNING_HINT)}")
+        hint = extras.install_hint(
+            "scanning", "Scanning this machine needs youpdated-scanning, which isn't part of the default install"
+        )
+        console.print(f"[red]Error:[/] {escape(hint)}")
         return 1
     known = list(youpdated_scanning.SCANNERS)
     unknown = [name for name in args.only or () if name not in known]
@@ -1146,7 +1196,7 @@ def _scratch_dir() -> str | None:
 
 
 def _run_editor(command: list[str], path: Path) -> int:
-    env = {k: v for k, v in os.environ.items() if not crypto.is_passphrase_env(k)}
+    env = {k: v for k, v in os.environ.items() if not keystore.is_unlocking_env(k)}
     process = subprocess.Popen([*command, str(path)], env=env)
     previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
@@ -1205,7 +1255,7 @@ def _confirm_named_ua(console: Console) -> bool:
     return _ask("Send requests as Youpdated anyway? [y/N] ") in ("y", "yes")
 
 
-def _named_ua_confirmed_at(state_path: Path, passphrase: str | None) -> bool:
+def _named_ua_confirmed_at(state_path: Path, passphrase: crypto.Unlocked | None) -> bool:
     """If the history records the confirmation"""
     if not state_path.is_file():
         return False
@@ -1216,7 +1266,7 @@ def _named_ua_confirmed_at(state_path: Path, passphrase: str | None) -> bool:
         return False
 
 
-def _record_named_ua(state_path: Path, passphrase: str | None, console: Console) -> None:
+def _record_named_ua(state_path: Path, passphrase: crypto.Unlocked | None, console: Console) -> None:
     try:
         with State(state_path, passphrase=passphrase) as state:
             state.cache_set(*NAMED_UA_CONFIRMED, datetime.now(timezone.utc).isoformat())
@@ -1232,7 +1282,7 @@ def cmd_editor(args: argparse.Namespace, console: Console) -> int:
     path = require_config(args.config)
     state_path = args.state
     locked = crypto.is_encrypted_file(path)
-    passphrase = crypto.prompt_passphrase(name=args.config_name) if locked else None
+    passphrase = _unlock(args.config_name, path, state_path) if locked else None
     before = path.read_bytes()
     named_confirmed = False
     original = read_config_text(path, passphrase)
@@ -1409,7 +1459,7 @@ def cmd_init(args: argparse.Namespace, console: Console) -> int:
         "The config and history will be the only copy.\n"
     )
     passphrase = crypto.prompt_passphrase("New passphrase: ", confirm=True, name=selected.name)
-    crypto.write_private(path, crypto.encrypt(INIT_CONFIG.encode("utf-8"), passphrase))
+    crypto.write_sealed(path, INIT_CONFIG.encode("utf-8"), crypto.Unlocked(passphrase), crypto.ROLE_CONFIG)
 
     console.print(f"Wrote encrypted starter config to [bold]{escape(str(path))}[/]")
     console.print(
@@ -1428,6 +1478,14 @@ def _passphrase_variable(name: str | None) -> str:
     if name in (None, DEFAULT_NAME):
         return crypto.PASSPHRASE_ENV
     return crypto.passphrase_env(name)
+
+
+def _unlock(name: str | None, *paths: Path | None) -> crypto.Unlocked:
+    return keystore.unlock(name, *paths)
+
+
+def _role(path: Path, state_path: Path) -> int:
+    return crypto.ROLE_HISTORY if path == state_path else crypto.ROLE_CONFIG
 
 
 def _crypt_paths(args: argparse.Namespace) -> tuple[Path | None, Path]:
@@ -1478,17 +1536,21 @@ def cmd_encrypt(args: argparse.Namespace, console: Console) -> int:
         console.print("[dim]Enter the passphrase the rest of the setup already uses.[/]")
     console.print()
 
-    passphrase = crypto.prompt_passphrase(
-        "New passphrase: ", confirm=not locked, name=args.config_name
+    passphrase = crypto.Unlocked(
+        crypto.prompt_passphrase("New passphrase: ", confirm=not locked, name=args.config_name)
     )
 
     for path in locked:
-        crypto.decrypt(path.read_bytes(), passphrase)
+        passphrase.open(path.read_bytes(), _role(path, state_path), what=str(path))
 
     # A running check would write its own copy over converted state
     with state_lock(state_path):
+        # Both or neither, so a failure leaves the setup as it was
+        crypto.write_together([
+            (path, passphrase.seal(path.read_bytes(), _role(path, state_path), crypto.header_of(path)))
+            for path in todo
+        ])
         for path in todo:
-            crypto.write_private(path, crypto.encrypt(path.read_bytes(), passphrase))
             console.print(f"[green]encrypted[/] {escape(str(path))}")
 
     console.print(
@@ -1499,6 +1561,87 @@ def cmd_encrypt(args: argparse.Namespace, console: Console) -> int:
         "[dim]The previous plaintext contents may still be recoverable from free "
         "space on the disk[/]"
     )
+    return 0
+
+
+def _new_passphrase() -> str:
+    """Never from $YOUPDATED_PASSPHRASE, which holds the current one"""
+    import getpass
+
+    if not crypto.stdin_is_terminal():
+        raise crypto.EncryptionError("a new passphrase is typed on a terminal, and there is none to ask on")
+    try:
+        passphrase = getpass.getpass("New passphrase: ")
+        if not passphrase:
+            raise crypto.EncryptionError("passphrase must not be empty")
+        if getpass.getpass("Confirm passphrase: ") != passphrase:
+            raise crypto.EncryptionError("passphrases did not match")
+    except (EOFError, KeyboardInterrupt) as exc:
+        raise crypto.EncryptionError("canceled") from exc
+    return passphrase
+
+
+def cmd_passphrase(args: argparse.Namespace, console: Console) -> int:
+    """`passphrase`: a new passphrase and a new key, or one of them"""
+    crypto.require_backend()
+    config_path, state_path = _crypt_paths(args)
+    files = [p for p in (config_path, state_path) if p is not None and crypto.is_encrypted_file(p)]
+    if not files:
+        console.print("[dim]Nothing is encrypted.[/] `youpdated encrypt` encrypts the setup.")
+        return 1
+
+    current = _unlock(args.config_name, *files)
+    if args.rotate_only:
+        if current.passphrase is None:
+            raise crypto.EncryptionError("making a new key under the same passphrase needs the passphrase")
+        new = crypto.Unlocked(current.passphrase)
+    else:
+        console.print("[red]There is no recovery if you forget the passphrase.[/]\n")
+        passphrase = _new_passphrase()
+        new = crypto.Unlocked(passphrase)
+
+    with state_lock(state_path):
+        opened = [
+            (path, current.open(path.read_bytes(), _role(path, state_path), what=str(path))[0]) for path in files
+        ]
+        old_key = current.key
+        if args.keep_key and old_key is not None:
+            new = crypto.Unlocked(new.passphrase, key=old_key)
+            new.rewrap()
+        # Both or neither: a config and history under different passphrases would need both to open
+        crypto.write_together([
+            (path, new.seal(payload, _role(path, state_path), crypto.header_of(path))) for path, payload in opened
+        ])
+        for path, _ in opened:
+            console.print(f"[green]re-encrypted[/] {escape(str(path))}")
+
+    new_key = new.key
+    if old_key is not None and (new_key is None or new_key.key_id != old_key.key_id) and keystore.forget(
+        old_key.key_id
+    ):
+        console.print("[dim]Removed the old key from the OS keystore: `youpdated keystore add` to store the new one.[/]")
+    if args.keep_key and old_key is None:
+        console.print(
+            "\n[dim]There was no key to keep: these files were an older version's layout, so they're now "
+            "under a new key. An older copy of these files still opens with the old passphrase, but can't give "
+            "the key for these files.[/]"
+        )
+    elif args.keep_key:
+        console.print(
+            "\n[dim]The key was kept the same, so apps will keep unlocking with it. An older copy of these files still "
+            "opens with the old passphrase and can give that key: run `youpdated passphrase` without --keep-key "
+            "to make a new one.[/]"
+        )
+    else:
+        console.print(
+            "\n[dim]A new key: the apps will ask for the passphrase again, and keyfiles from `youpdated keystore "
+            "export` will stop working. An older copy of these files still opens with the passphrase it was written "
+            "with, but can no longer give the key for these files.[/]"
+        )
+    if not args.rotate_only:
+        console.print(
+            f"[dim]Update ${_passphrase_variable(args.config_name)} wherever it's set for unattended runs.[/]"
+        )
     return 0
 
 
@@ -1518,13 +1661,94 @@ def cmd_decrypt(args: argparse.Namespace, console: Console) -> int:
         console.print(f"  [yellow]{escape(str(path))}[/]")
     console.print()
 
-    passphrase = crypto.prompt_passphrase(name=args.config_name)
+    passphrase = _unlock(args.config_name, *todo)
     with state_lock(state_path):
         # Decrypt everything before writing
-        plain = [(path, crypto.decrypt(path.read_bytes(), passphrase)) for path in todo]
-        for path, payload in plain:
-            crypto.write_private(path, payload)
+        plain = [
+            (path, passphrase.open(path.read_bytes(), _role(path, state_path), what=str(path))[0])
+            for path in todo
+        ]
+        crypto.write_together(plain)
+        for path, _ in plain:
             console.print(f"[green]decrypted[/] {escape(str(path))}")
+    if passphrase.key is not None and keystore.forget(passphrase.key.key_id):
+        console.print("[dim]Removed the key from the OS keystore.[/]")
+    return 0
+
+
+def _setup_key(args: argparse.Namespace, files: list[Path], state_path: Path) -> crypto.Key:
+    """The key the setup's ``files`` are under, unlocking them"""
+    if any(header is not None and header.legacy for header in map(crypto.header_of, files)):
+        raise crypto.EncryptionError(
+            "this setup is encrypted by an older Youpdated, without a key of its own: run `youpdated migrate` first"
+        )
+    unlocked = _unlock(args.config_name, *files)
+    unlocked.open(files[0].read_bytes(), _role(files[0], state_path), what=str(files[0]))
+    assert unlocked.key is not None
+    return unlocked.key
+
+
+def cmd_keystore(args: argparse.Namespace, console: Console) -> int:
+    """`keystore`: the setup's key in the OS keystore, or a keyfile"""
+    config_path, state_path = _crypt_paths(args)
+    files = [p for p in (config_path, state_path) if p is not None and crypto.is_encrypted_file(p)]
+    action = args.action
+    if not files:
+        console.print("[dim]Nothing is encrypted, so there's no key.[/] `youpdated encrypt` to encrypt this setup.")
+        return 0 if action == "status" else 1
+
+    if action == "status":
+        key_id = keystore.key_id_of(*files)
+        if key_id is None:
+            console.print("Encrypted by an older Youpdated, without a key of its own: `youpdated migrate` to give it one.")
+            return 0
+        console.print(f"Key [bold]{key_id.hex()}[/]")
+        if not keystore.keyring_installed():
+            console.print("[dim]The OS keystore needs the `keyring` package: `youpdated extras install keyring`.[/]")
+            return 0
+        try:
+            secret = keystore.stored(key_id)
+        except crypto.EncryptionError as exc:
+            console.print(f"[dim]{escape(str(exc))}[/]")
+            return 0
+        if secret is not None and crypto.Key(secret).key_id == key_id:
+            console.print("[green]In the OS keystore.[/] It unlocks on a terminal, or with $YOUPDATED_KEYRING=1.")
+        else:
+            console.print("[dim]Not in the OS keystore.[/] `youpdated keystore add` to store it there.")
+        return 0
+
+    if action == "remove":
+        key_id = keystore.key_id_of(*files)
+        if key_id is not None and keystore.remove(key_id):
+            console.print("[green]removed[/] the key from the OS keystore")
+        else:
+            console.print("[dim]The key wasn't in the OS keystore.[/]")
+        return 0
+
+    crypto.require_backend()
+    if action == "export":
+        if sys.stdout.isatty():
+            raise crypto.EncryptionError(
+                "`keystore export` prints the key: redirect it to a file, like `youpdated keystore export > FILE`"
+            )
+        key = _setup_key(args, files, state_path)
+        sys.stdout.buffer.write(keystore.keyfile_text(key).encode("ascii"))
+        sys.stdout.buffer.flush()
+        # The id from the file's header, which unlocking checked equals key.key_id
+        key_id = keystore.key_id_of(*files)
+        assert key_id is not None
+        print(
+            f"Youpdated: wrote the keyfile for key {key_id.hex()}. Anyone who can read it can open this setup: "
+            "put `chmod 600` on it",
+            file=sys.stderr,
+        )
+        return 0
+
+    if not keystore.keyring_installed():
+        raise crypto.EncryptionError(keystore.install_hint())
+    key = _setup_key(args, files, state_path)
+    keystore.store(key)
+    console.print(f"[green]added[/] key {key.key_id.hex()} to the OS keystore")
     return 0
 
 
@@ -1630,6 +1854,63 @@ def _confirmed(console: Console, args: argparse.Namespace, prompt: str) -> bool:
     return False
 
 
+def cmd_extras(args: argparse.Namespace, console: Console) -> int:
+    if args.action == "install":
+        return cmd_extras_install(args, console)
+    for extra in extras.EXTRAS:
+        installed = extras.is_installed(extra.name)
+        status = "[green]installed[/]" if installed else "[yellow]not installed[/]"
+        console.print(f"[bold]{extra.name:<11}[/] {status}")
+        console.print(f"  {escape(extra.summary)}", soft_wrap=False)
+        if not installed:
+            found = extras.plan([extra.name])
+            if found.manual is None:
+                console.print(
+                    f"  [dim]Add with[/] youpdated extras install {extra.name}  "
+                    f"[dim](runs {escape(found.display)})[/]"
+                )
+            elif found.command:
+                console.print(f"  [dim]Add with[/] {escape(found.display)}")
+    return 0
+
+
+def cmd_extras_install(args: argparse.Namespace, console: Console) -> int:
+    names = list(dict.fromkeys(args.names))
+    if not extras.missing(*names):
+        console.print(f"Already installed: {', '.join(names)}.")
+        return 0
+    found = extras.plan(names)
+    if found.manual is not None:
+        console.print(f"[red]Not run:[/] {escape(found.manual)}.")
+        if found.command:
+            console.print(f"  {escape(found.display)}")
+        return 1
+
+    console.print(f"This runs:\n  {escape(found.display)}")
+    tool = {"pipx": "pipx", "uv": "uv"}.get(found.installer, "pip")
+    console.print(
+        f"[yellow]Warning:[/] this passes the command to {tool}, which downloads the packages itself. Youpdated's proxy "
+        f"setting doesn't apply. {tool} may use its own, like $HTTPS_PROXY."
+    )
+    if args.test:
+        return 0
+    if not _confirmed(console, args, "Run it? [y/N] "):
+        return 1
+    failure = extras.run(found)
+    if failure is not None:
+        console.print(f"[red]Error:[/] {escape(failure)}")
+        return 1
+    still = extras.missing(*names)
+    if still:
+        console.print(
+            f"[red]Error:[/] finished, but {escape(', '.join(still))} isn't where this copy of Youpdated "
+            f"runs from ({escape(sys.prefix)})"
+        )
+        return 1
+    console.print(f"[green]Added[/] {', '.join(names)}.")
+    return 0
+
+
 def cmd_configs_remove(args: argparse.Namespace, console: Console) -> int:
     name = check_name(args.name)
     if name == DEFAULT_NAME:
@@ -1657,9 +1938,11 @@ def cmd_configs_remove(args: argparse.Namespace, console: Console) -> int:
         return 1
 
     lock = lock_path(state_path)
+    key_ids = setup_keys(traces)
     # A running check would write its history back
     with state_lock(state_path) if state_path.is_file() else nullcontext():
-        _, failed = remove_traces([t for t in traces if t.path != lock])
+        removed, failed = remove_traces([t for t in traces if t.path != lock])
+    forget_keys(removed, failed, key_ids)
     # Once released: the lock is taken again as it's deleted
     _, failed_lock = remove_traces([Trace(lock, "state", "history database lock")])
     failed += failed_lock
@@ -1686,7 +1969,7 @@ def cmd_migrate(args: argparse.Namespace, console: Console) -> int:
             continue
         passphrase = None
         if _setup_is_encrypted(path, selected.state):
-            passphrase = crypto.prompt_passphrase(name=selected.name)
+            passphrase = _unlock(selected.name, path, selected.state)
         plans.append(migration.plan(path, selected.state, name=selected.name, passphrase=passphrase))
     if not plans:
         console.print("[dim]No configs to migrate.[/]")
@@ -1875,7 +2158,9 @@ def cmd_uninstall(args: argparse.Namespace, console: Console) -> int:
 
     failed: list[tuple[Trace, str]] = []
     if traces:
+        key_ids = {} if args.keep_config else setup_keys(traces)
         removed, failed = remove_traces(traces)
+        forget_keys(removed, failed, key_ids)
 
         for trace in removed:
             console.print(f"[green]removed[/] {escape(trace.shown)}")
@@ -2085,9 +2370,8 @@ def cmd_check(args: argparse.Namespace, console: Console) -> int:
     state_path = args.state
     passphrase = None
     if _setup_is_encrypted(find_config(args.config), state_path):
-        passphrase = crypto.prompt_passphrase(name=args.config_name)
-        # derived while the config is decrypted
-        crypto.derive_ahead(state_path, passphrase)
+        passphrase = _unlock(args.config_name, find_config(args.config), state_path)
+        passphrase.derive_ahead(state_path)
 
     config: Config = load_config(args.config, passphrase=passphrase)
     if args.fast:
@@ -2230,7 +2514,7 @@ def cmd_check(args: argparse.Namespace, console: Console) -> int:
 # Commands that take -c NAME / $YOUPDATED_CONFIG, with that config's own history
 _SELECTING = frozenset({
     "check", "list", "add", "remove", "rm", "installed", "import", "scan", "edit",
-    "encrypt", "set-encrypted", "decrypt", "set-decrypted",
+    "encrypt", "set-encrypted", "decrypt", "set-decrypted", "passphrase", "keystore",
 })
 
 
@@ -2281,8 +2565,14 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_encrypt(args, console)
         if args.command in ("decrypt", "set-decrypted"):
             return cmd_decrypt(args, console)
+        if args.command == "passphrase":
+            return cmd_passphrase(args, console)
+        if args.command == "keystore":
+            return cmd_keystore(args, console)
         if args.command == "configs":
             return cmd_configs(args, console)
+        if args.command == "extras":
+            return cmd_extras(args, console)
         if args.command == "migrate":
             return cmd_migrate(args, console)
         if getattr(args, "all_configs", False):

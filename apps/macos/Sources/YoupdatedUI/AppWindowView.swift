@@ -17,12 +17,11 @@ public struct AppWindowView: View {
         @Bindable var window = window
         @Bindable var feed = model.feed
         content
-            .frame(minWidth: 420, minHeight: 480)
+            .modifier(FilterField(shown: !locked, text: $feed.filter, focused: $filterFocused))
+            .frame(minWidth: 460, minHeight: 480)
             .safeAreaInset(edge: .top, spacing: 0) { bars }
             .toolbar { toolbar }
             .toolbar(removing: .title)
-            .searchable(text: $feed.filter, placement: .toolbar, prompt: String(localized: "Filter"))
-            .searchFocused($filterFocused)
             .onChange(of: window.mode) { model.feed.filter = "" }
             .onChange(of: window.focusesFilter) { _, focuses in
                 guard focuses else { return }
@@ -37,6 +36,18 @@ public struct AppWindowView: View {
                 if case .success(let url) = result { importFile(url) }
             }
             .background { TypeToFilter(enabled: !locked) }
+            .onChange(of: locked) { _, locked in
+                guard locked else { return }
+                model.feed.filter = ""
+                window.showsAdd = false
+                window.showsProblems = false
+                window.choosesImport = false
+                window.importFile = nil
+                window.removing = nil
+                window.filtering = nil
+                window.settingInstalled = nil
+                window.highlighted = nil
+            }
             .dropDestination(for: URL.self) { urls, _ in dropped(urls) }
             .onAppear { model.feed.settle() }
             .animation(Motion.fade, value: model.isChecking)
@@ -93,7 +104,7 @@ public struct AppWindowView: View {
         }
     }
 
-    private var locked: Bool { model.needsPassphrase || model.status?.locked == true }
+    private var locked: Bool { model.isLocked }
 
     private var progress: Double {
         guard let progress = model.progress, progress.of > 0 else { return 0 }
@@ -157,6 +168,23 @@ public struct AppWindowView: View {
     }
 }
 
+/// The toolbar's Filter field
+private struct FilterField: ViewModifier {
+    let shown: Bool
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+
+    func body(content: Content) -> some View {
+        if shown {
+            content
+                .searchable(text: $text, placement: .toolbar, prompt: String(localized: "Filter"))
+                .searchFocused(focused)
+        } else {
+            content
+        }
+    }
+}
+
 /// Typing in the window, outside a text field, goes to the filter
 private struct TypeToFilter: NSViewRepresentable {
     let enabled: Bool
@@ -171,6 +199,7 @@ private struct TypeToFilter: NSViewRepresentable {
     final class Monitor: NSView {
         var enabled = true
         private var monitor: Any?
+        private var adds: NSObjectProtocol?
 
         private var search: NSSearchToolbarItem? {
             window?.toolbar?.items.lazy.compactMap { $0 as? NSSearchToolbarItem }.first
@@ -178,6 +207,10 @@ private struct TypeToFilter: NSViewRepresentable {
 
         func fitSearch() {
             guard let search else { return }
+            Self.fit(search)
+        }
+
+        private static func fit(_ search: NSSearchToolbarItem) {
             if search.preferredWidthForSearchField != 170 { search.preferredWidthForSearchField = 170 }
         }
 
@@ -185,9 +218,23 @@ private struct TypeToFilter: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
+            if let adds { NotificationCenter.default.removeObserver(adds) }
+            adds = nil
             guard window != nil else { return }
             // build the toolbar after the view joins the window
             DispatchQueue.main.async { [weak self] in self?.fitSearch() }
+            adds = NotificationCenter.default.addObserver(
+                forName: NSToolbar.willAddItemNotification, object: nil, queue: .main
+            ) { [weak self] note in
+                let toolbar = note.object as? NSToolbar
+                let item = note.userInfo?["item"] as? NSToolbarItem
+                MainActor.assumeIsolated {
+                    guard let self, toolbar != nil, toolbar === self.window?.toolbar,
+                          let search = item as? NSSearchToolbarItem
+                    else { return }
+                    Self.fit(search)
+                }
+            }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 MainActor.assumeIsolated { self?.redirect(event) }
                 return event
@@ -309,11 +356,22 @@ public struct WindowCommands: Commands {
         self.show = show
     }
 
+    private var locked: Bool { model.isLocked }
+
     public var body: some Commands {
+        CommandGroup(after: .appSettings) {
+            if model.offersLock {
+                Button(String(localized: "Lock Youpdated")) { Task { await model.lock() } }
+                    .keyboardShortcut("l", modifiers: [.command, .shift])
+                    .disabled(!model.canLock)
+            }
+        }
         CommandGroup(after: .newItem) {
             Button(String(localized: "Follow something new…")) { show(); window.add(model: model) }
                 .keyboardShortcut("n")
+                .disabled(locked)
             Button(String(localized: "Import a file…")) { show(); window.choosesImport = true }
+                .disabled(locked)
         }
         CommandGroup(after: .toolbar) {
             Button(String(localized: "Updates")) { show(); window.mode = .updates }
@@ -322,6 +380,7 @@ public struct WindowCommands: Commands {
                 .keyboardShortcut("2")
             Button(String(localized: "Filter")) { show(); window.focusFilter() }
                 .keyboardShortcut("f")
+                .disabled(locked)
             Divider()
         }
         CommandMenu(String(localized: "Update")) {

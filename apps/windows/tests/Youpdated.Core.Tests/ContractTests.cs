@@ -13,6 +13,11 @@ public class ContractTests
     {
         ["hello"] = ContractJson.Default.HelloReply,
         ["unlock"] = ContractJson.Default.UnlockReply,
+        ["lock"] = ContractJson.Default.LockReply,
+        ["key.get"] = ContractJson.Default.KeyReply,
+        ["encryption.enable"] = ContractJson.Default.EncryptionReply,
+        ["encryption.change"] = ContractJson.Default.EncryptionReply,
+        ["encryption.disable"] = ContractJson.Default.EncryptionReply,
         ["status"] = ContractJson.Default.StatusReply,
         ["check"] = ContractJson.Default.CheckReply,
         ["inbox.list"] = ContractJson.Default.InboxListReply,
@@ -212,12 +217,17 @@ public class ContractTests
         Assert.Equal("2026-10-29T08:00:06Z", TimestampConverter.ToWire(local));
     }
 
+    private const string Key = "3q2+7wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhs=";
+
     public static TheoryData<string> RequestCases() => [.. RequestsByFixture.Keys];
 
     private static readonly Dictionary<string, Func<EngineClient, Task>> RequestsByFixture = new()
     {
         ["hello/ok"] = client => client.HelloAsync(new ClientInfo("Youpdated", "1.0.0", "macos")),
         ["unlock/ok"] = client => client.UnlockAsync("correct horse"),
+        ["unlock/key"] = client => client.UnlockWithKeyAsync(Key),
+        ["key.get/ok"] = client => client.KeyGetAsync(),
+        ["lock/ok"] = client => client.LockAsync(),
         ["status/ok"] = client => client.StatusAsync(),
         ["check/ok"] = client => client.CheckAsync(),
         ["check/targets"] = client => client.CheckAsync([new TargetKey("itch", "https://foo.itch.io/bar")]),

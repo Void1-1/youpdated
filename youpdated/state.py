@@ -360,7 +360,7 @@ class State:
     def __init__(
         self,
         path: str | Path | None = None,
-        passphrase: str | None = None,
+        passphrase: str | crypto.Unlocked | None = None,
         *,
         expiry: timedelta | None = None,
         lock_timeout: float = LOCK_TIMEOUT,
@@ -368,7 +368,8 @@ class State:
     ):
         """``read_only`` reads the last saved history without waiting for the file lock"""
         self.path = Path(path) if path is not None else None
-        self.passphrase = passphrase
+        # A bare passphrase gets an Unlocked of its own; Youpdated passes the setup's, shared with its config
+        self.unlocked = crypto.unlocked(passphrase) if passphrase is not None else None
         # Seen items absent from every fetch this long are pruned. ``None`` keeps
         self.expiry = expiry
         self.encrypted = passphrase is not None and self.path is not None
@@ -377,8 +378,6 @@ class State:
         self._dirty = False
         # A VACUUM that couldn't run when it was due (another reader held the file): retried on close
         self._vacuum_due = False
-        # Salt the file was read or first written with
-        self._salt: bytes | None = None
         self._file_lock: _FileLock | None = None
         if self.path is not None and not read_only:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -461,7 +460,7 @@ class State:
 
     def _read_encrypted(self) -> bytes | None:
         """Decrypt the state file into a database image, or None if there is no file yet."""
-        assert self.path is not None and self.passphrase is not None
+        assert self.path is not None and self.unlocked is not None
         if not hasattr(sqlite3.Connection, "deserialize"):
             raise crypto.EncryptionError(
                 "this Python is built against a SQLite too old for in-memory databases "
@@ -475,8 +474,10 @@ class State:
                 f"{self.path} is not encrypted, but a passphrase was given. "
                 "Run `youpdated encrypt` to convert it."
             )
-        payload = crypto.decrypt(blob, self.passphrase)
-        self._salt = crypto.salt_of(blob)
+        payload, header = self.unlocked.open(blob, crypto.ROLE_HISTORY, what=str(self.path))
+        key = self.unlocked.key
+        if header.legacy or key is None or header.key_id != key.key_id:
+            self._dirty = True
         return payload
 
     def _page_count(self) -> int:
@@ -497,13 +498,11 @@ class State:
         """Write the in-memory database back out, encrypted."""
         if not self.encrypted or self.read_only or self._closed or not self._dirty:
             return
-        assert self.path is not None and self.passphrase is not None
+        assert self.path is not None and self.unlocked is not None
         self._pack()
         with self._lock:
             image = self._conn.serialize()
-        blob = crypto.encrypt(image, self.passphrase, salt=self._salt)
-        crypto.write_private(self.path, blob)
-        self._salt = crypto.salt_of(blob)
+        crypto.write_sealed(self.path, image, self.unlocked, crypto.ROLE_HISTORY)
         self._dirty = False
 
     def close(self) -> None:

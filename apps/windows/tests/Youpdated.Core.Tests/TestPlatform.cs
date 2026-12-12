@@ -9,11 +9,17 @@ public sealed class FakeCredentials : ICredentialStore
 {
     public string? Stored { get; set; }
 
+    public string? Legacy { get; set; }
+
     public string? Read() => Stored;
 
-    public void Write(string passphrase) => Stored = passphrase;
+    public void Write(string key) => Stored = key;
 
     public void Delete() => Stored = null;
+
+    public string? ReadLegacyPassphrase() => Legacy;
+
+    public void DeleteLegacyPassphrase() => Legacy = null;
 }
 
 public sealed class FakeStartup : IStartupRegistration

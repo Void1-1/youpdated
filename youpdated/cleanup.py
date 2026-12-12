@@ -24,6 +24,7 @@ from .config import (
     project_config_paths,
     tool_dir,
 )
+from .keystore import is_unlocking_env
 from .state import lock_path
 
 APP_DIR_NAME = "youpdated"
@@ -118,6 +119,32 @@ def _is_app_dir(path: Path) -> bool:
     if path.name == APP_DIR_NAME:
         return True
     return path.name in SUB_DIR_NAMES and path.parent.name == APP_DIR_NAME
+
+
+def forget_keys(removed: list[Trace], failed: list[tuple[Trace, str]], key_ids: dict[Path, bytes]) -> None:
+    """Remove the CLI keystore's entries for keys that no longer open anything
+
+    ``key_ids`` is from :func:`setup_keys`, read before the files were deleted
+    """
+    from . import keystore
+
+    gone = {key_ids[t.path] for t in removed if t.path in key_ids}
+    kept = {key_ids[t.path] for t, _ in failed if t.path in key_ids}
+    for key_id in gone - kept:
+        keystore.forget(key_id)
+
+
+def setup_keys(traces: list[Trace]) -> dict[Path, bytes]:
+    """The key each encrypted config or history in ``traces`` is under"""
+    from . import keystore
+
+    found: dict[Path, bytes] = {}
+    for trace in traces:
+        if trace.kind in ("config", "state") and trace.path is not None:
+            key_id = keystore.key_id_of(trace.path)
+            if key_id is not None:
+                found[trace.path] = key_id
+    return found
 
 
 def remove_traces(traces: list[Trace]) -> tuple[list[Trace], list[tuple[Trace, str]]]:
@@ -257,7 +284,7 @@ def remove_package(package: Package) -> str | None:
     if program is None:
         return f"{package.command[0]} not found on PATH"
     command = [program, *package.command[1:]]
-    env = {**os.environ, **package.env}
+    env = {**{k: v for k, v in os.environ.items() if not is_unlocking_env(k)}, **package.env}
     if package.after_exit:
         return _remove_after_exit(command, env)
     try:

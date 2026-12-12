@@ -152,6 +152,28 @@ public sealed partial class MainWindow : Window, IMainWindow
     /// <summary>Locked</summary>
     public void ShowUnlock()
     {
+        // On when a remembered key went stale, so it's offered again
+        RememberBox.IsChecked = _app.Unlock.Remember;
+        RememberBox.Visibility = _app.Settings.CanRemember ? Visibility.Visible : Visibility.Collapsed;
+        if (_app.IsLocked)
+        {
+            // Locking leaves nothing from the config or history on screen: Settings, the Add flyout, and dialogs close
+            _settingsOpen = false;
+            if (Content.XamlRoot is { } root)
+            {
+                foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
+                {
+                    if (popup.Child is ContentDialog dialog)
+                    {
+                        dialog.Hide();
+                    }
+                    else
+                    {
+                        popup.IsOpen = false;
+                    }
+                }
+            }
+        }
         UpdateContent();
         if (_app.IsLocked)
         {
@@ -165,6 +187,10 @@ public sealed partial class MainWindow : Window, IMainWindow
     /// <summary>+, Ctrl+N, paste, dropped link, or youpdated://add</summary>
     public void OpenAdd()
     {
+        if (_app.IsLocked)
+        {
+            return;
+        }
         CloseSettings();
         if (_app.WindowState == WindowState.Welcome)
         {
@@ -232,6 +258,7 @@ public sealed partial class MainWindow : Window, IMainWindow
         StartingRing.IsActive = state == WindowState.Starting;
         StartingRing.Visibility = Bind.Show(state == WindowState.Starting && !_settingsOpen);
         LockedPanel.Visibility = Bind.Show(state == WindowState.Locked && !_settingsOpen);
+        NoticeBars.Visibility = Bind.Hide(state == WindowState.Locked);
         EngineFailedPanel.Visibility = Bind.Show(state == WindowState.EngineFailed && !_settingsOpen);
         EngineFailedMessage.Text = _app.EngineFailure ?? "";
         WelcomePanel.Visibility = Bind.Show(state == WindowState.Welcome && !following && !_settingsOpen);
@@ -379,6 +406,18 @@ public sealed partial class MainWindow : Window, IMainWindow
         var settings = new MenuFlyoutItem { Text = Text.Get("MoreSettings"), Icon = new FontIcon { Glyph = "\uE713" } };
         settings.Click += (_, _) => OpenSettings();
         MoreMenu.Items.Add(settings);
+        if (_app.OffersLock)
+        {
+            var lockItem = new MenuFlyoutItem
+            {
+                Text = Text.Get("MoreLock"),
+                Icon = new FontIcon { Glyph = "\uE72E" },
+                KeyboardAcceleratorTextOverride = "Ctrl+Shift+L",
+                IsEnabled = _app.CanLock,
+            };
+            lockItem.Click += async (_, _) => await _app.LockAsync();
+            MoreMenu.Items.Add(lockItem);
+        }
     }
 
     private static MenuFlyoutSubItem Choices<T>(string title, string glyph, T current, (T Value, string Key)[] choices, Action<T> pick)
@@ -513,6 +552,7 @@ public sealed partial class MainWindow : Window, IMainWindow
             Following.FocusFilter();
         });
         Add(VirtualKey.U, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, () => _ = _app.Feed.MarkAllReadAsync());
+        Add(VirtualKey.L, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => _ = _app.LockAsync());
         Add(VirtualKey.Escape, VirtualKeyModifiers.None, () =>
         {
             if (_settingsOpen)

@@ -26,10 +26,14 @@ from .cleanup import Trace
 MAC_BUNDLE_IDS = ("io.github.void1-1.Youpdated", "io.github.void1-1.Youpdated.dev")
 MAC_APP_NAMES = ("Youpdated.app", "Youpdated Dev.app")
 MAC_KEYCHAIN_SERVICES = ("Youpdated", "Youpdated Dev")
-MAC_KEYCHAIN_ACCOUNT = "passphrase"
+# The key the app remembers, then the passphrase app 0.11 and earlier remembered instead (until app 1.0)
+MAC_KEYCHAIN_ACCOUNTS = {"key": "the remembered key", "passphrase": "the passphrase an older version remembered"}
 
 WINDOWS_AUMID = "Void1-1.Youpdated"
-WINDOWS_CREDENTIAL = "Youpdated/passphrase"
+WINDOWS_CREDENTIALS = {
+    "Youpdated/key": "the remembered key",
+    "Youpdated/passphrase": "the passphrase an older version remembered",
+}
 WINDOWS_EXE = "Youpdated.exe"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
@@ -93,12 +97,13 @@ def _mac_traces(home: Path) -> list[Trace]:
                 traces.append(_trace(path, None, f"{app}: {note}", lambda path=path: _remove_path(path)))
 
     for service in MAC_KEYCHAIN_SERVICES:
-        if _keychain_has_passphrase(service):
-            app = "Mac app" if service == MAC_KEYCHAIN_SERVICES[0] else "Mac dev app"
-            traces.append(_trace(
-                None, f"keychain: {service} ({MAC_KEYCHAIN_ACCOUNT})", f"{app}: the stored passphrase",
-                lambda service=service: _keychain_delete_passphrase(service),
-            ))
+        app = "Mac app" if service == MAC_KEYCHAIN_SERVICES[0] else "Mac dev app"
+        for account, what in MAC_KEYCHAIN_ACCOUNTS.items():
+            if _keychain_has(service, account):
+                traces.append(_trace(
+                    None, f"keychain: {service} ({account})", f"{app}: {what}",
+                    lambda service=service, account=account: _keychain_delete(service, account),
+                ))
 
     logs = library / "Logs" / "Youpdated"
     log = logs / "app.log"
@@ -132,22 +137,16 @@ def _run(*command: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _keychain_has_passphrase(service: str) -> bool:
+def _keychain_has(service: str, account: str) -> bool:
     try:
-        result = _run(
-            "/usr/bin/security", "find-generic-password",
-            "-s", service, "-a", MAC_KEYCHAIN_ACCOUNT,
-        )
+        result = _run("/usr/bin/security", "find-generic-password", "-s", service, "-a", account)
     except OSError:
         return False
     return result.returncode == 0
 
 
-def _keychain_delete_passphrase(service: str) -> None:
-    result = _run(
-        "/usr/bin/security", "delete-generic-password",
-        "-s", service, "-a", MAC_KEYCHAIN_ACCOUNT,
-    )
+def _keychain_delete(service: str, account: str) -> None:
+    result = _run("/usr/bin/security", "delete-generic-password", "-s", service, "-a", account)
     if result.returncode != 0:
         raise OSError(result.stderr.strip() or f"security exited with status {result.returncode}")
 
@@ -313,15 +312,16 @@ def _windows_traces(roaming: Path | None, local: Path | None = None) -> list[Tra
         if icon.is_file():
             traces.append(_trace(icon, None, "Windows app: notification icon", lambda: _remove_path(icon)))
 
-    try:
-        stored = credentials.exists(WINDOWS_CREDENTIAL)
-    except OSError:
-        stored = False
-    if stored:
-        traces.append(_trace(
-            None, f"Credential Manager: {WINDOWS_CREDENTIAL}", "Windows app: the stored passphrase",
-            lambda: credentials.delete(WINDOWS_CREDENTIAL),
-        ))
+    for target, what in WINDOWS_CREDENTIALS.items():
+        try:
+            stored = credentials.exists(target)
+        except OSError:
+            stored = False
+        if stored:
+            traces.append(_trace(
+                None, f"Credential Manager: {target}", f"Windows app: {what}",
+                lambda target=target: credentials.delete(target),
+            ))
     return traces
 
 

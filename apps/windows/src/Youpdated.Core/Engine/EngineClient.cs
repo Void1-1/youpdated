@@ -72,6 +72,36 @@ public sealed class EngineClient(IEngineChannel channel)
         channel.SendAsync("unlock", new JsonObject { ["passphrase"] = passphrase },
             ContractJson.Default.UnlockReply, cancellationToken);
 
+    /// <summary>With a key from <see cref="KeyGetAsync"/></summary>
+    public Task<UnlockReply> UnlockWithKeyAsync(string key, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("unlock", new JsonObject { ["key"] = key },
+            ContractJson.Default.UnlockReply, cancellationToken);
+
+    /// <summary>The setup's key</summary>
+    public Task<KeyReply> KeyGetAsync(CancellationToken cancellationToken = default) =>
+        channel.SendAsync("key.get", null, ContractJson.Default.KeyReply, cancellationToken);
+
+    /// <summary>Encrypts a plain setup under a new key the passphrase wraps; the engine stays unlocked</summary>
+    public Task<EncryptionReply> EncryptionEnableAsync(string passphrase, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("encryption.enable", new JsonObject { ["passphrase"] = passphrase },
+            ContractJson.Default.EncryptionReply, cancellationToken);
+
+    /// <summary>A new passphrase and key: a key from <see cref="KeyGetAsync"/> before this no longer unlocks</summary>
+    public Task<EncryptionReply> EncryptionChangeAsync(
+        string passphrase, string newPassphrase, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("encryption.change",
+            new JsonObject { ["passphrase"] = passphrase, ["new_passphrase"] = newPassphrase },
+            ContractJson.Default.EncryptionReply, cancellationToken);
+
+    /// <summary>Writes the setup back in plain text</summary>
+    public Task<EncryptionReply> EncryptionDisableAsync(string passphrase, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("encryption.disable", new JsonObject { ["passphrase"] = passphrase },
+            ContractJson.Default.EncryptionReply, cancellationToken);
+
+    /// <summary>Forgets the key and passphrase until <c>unlock</c></summary>
+    public Task<LockReply> LockAsync(CancellationToken cancellationToken = default) =>
+        channel.SendAsync("lock", null, ContractJson.Default.LockReply, cancellationToken);
+
     public Task<StatusReply> StatusAsync(CancellationToken cancellationToken = default) =>
         channel.SendAsync("status", null, ContractJson.Default.StatusReply, cancellationToken);
 

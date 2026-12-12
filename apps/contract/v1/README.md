@@ -21,7 +21,13 @@ Used for the desktop apps and `youpdated api serve` to communicate. [contract.sc
 
 ## Locking
 
-`status.locked` is true while the config or the history is encrypted and `unlock` hasn't succeeded. Until then every op except `hello`, `status`, `unlock`, and `shutdown` fails with `locked`. The engine keeps the passphrase in memory and caches derived keys, so later ops don't each pay for scrypt.
+`status.locked` is true while the config or the history is encrypted and `unlock` hasn't succeeded. Until then every op except `hello`, `status`, `unlock`, `lock`, and `shutdown` fails with `locked`.
+
+An encrypted setup has a random key, which the passphrase wraps in each file. `unlock` takes the `passphrase`, or that `key`. After a passphrase unlock, the engine moves any file not yet under the setup's key onto it (files from youpdated 0.x, or a history from elsewhere), then drops the passphrase and keeps only the key, so later ops don't each pay for scrypt. `key.get` gives the app the key to remember in place of the passphrase: in memory, to unlock an engine it restarts, and in the Keychain or Credential Manager when the user asks. A key from `key.get` stays valid until `youpdated passphrase` makes a new one (`--keep-key` keeps it). Then `unlock` with it, or any op while unlocked with it, fails with `stale_key`: the engine is locked again, and the app forgets the key and asks for the passphrase. An engine that doesn't list `key.get` in `hello.ops` only takes the passphrase.
+
+`lock` undoes `unlock` without restarting the engine: it drops the key and the passphrase, forgets the versions `filters.preview` keeps, and stops fetching icons. It replies `locked: false` when nothing is encrypted, since there's nothing to lock. A check that's running when `lock` arrives finishes and replies as usual, so what it found is recorded; the app doesn't show that reply until it's unlocked again. The engine forgets the key once that check has written the history with it. An engine that doesn't list `lock` in `hello.ops` can only be locked by restarting it.
+
+`encryption.enable`, `encryption.change`, and `encryption.disable` do what `youpdated encrypt`, `youpdated passphrase`, and `youpdated decrypt` do. `enable` encrypts a plain setup under a new key and leaves the engine unlocked with it. `change` and `disable` need the current passphrase even while unlocked, so an unlocked window isn't enough to take the setup over: a wrong one fails with `wrong_passphrase` and changes nothing, and the engine stays unlocked. `change` makes a new key as well as a new passphrase, so the app calls `key.get` again and replaces a key it remembered; `disable` leaves nothing to remember. All three fail with `busy` while a check runs. An engine that doesn't list them in `hello.ops` can only be encrypted from the command line.
 
 ## Errors
 
@@ -31,6 +37,7 @@ Used for the desktop apps and `youpdated api serve` to communicate. [contract.sc
 | `unknown_op` | An op this engine doesn't have; check `hello.ops` first |
 | `locked` | Needs `unlock` |
 | `wrong_passphrase` | `unlock` with the wrong passphrase |
+| `stale_key` | `unlock` with a key the files are no longer under, or any op after they were re-keyed while unlocked. The engine is locked; ask for the passphrase |
 | `encryption_unavailable` | The files are encrypted and this engine can't decrypt |
 | `no_config` | No config yet; `config.init` makes one |
 | `config_error` | The config doesn't parse. `message` for why |

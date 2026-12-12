@@ -26,8 +26,11 @@ final class QuietPlatform: AppPlatform {
     func post(_ notifications: [NotificationContent]) {}
     func schedule(_ notifications: [NotificationContent], at date: Date) {}
     func withdraw(itemIds: [String]) {}
-    func storedPassphrase() -> String? { nil }
-    func storePassphrase(_ passphrase: String?) {}
+    func storedKey() -> String? { nil }
+    func storeKey(_ key: String?) {}
+    func legacyPassphrase() -> String? { nil }
+    func forgetLegacyPassphrase() {}
+    func authenticate(reason: String) async -> Bool { false }
     func open(_ url: URL) {}
     var snapshotURL: URL? { nil }
     func snapshotWritten() {}

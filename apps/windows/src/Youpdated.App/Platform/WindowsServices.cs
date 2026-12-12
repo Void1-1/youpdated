@@ -8,14 +8,25 @@ using Youpdated.Core.Platform;
 
 namespace Youpdated.App.Platform;
 
-/// <summary>Passphrase in Credential Manager, as a generic credential for only this user</summary>
+/// <summary>The setup's key in Credential Manager, as a generic credential for only this user</summary>
 internal sealed class CredentialStore : ICredentialStore
 {
-    private const string Target = "Youpdated/passphrase";
+    private const string KeyTarget = "Youpdated/key";
+    private const string PassphraseTarget = "Youpdated/passphrase";
 
-    public string? Read()
+    public string? Read() => Read(KeyTarget);
+
+    public void Write(string key) => Write(KeyTarget, key);
+
+    public void Delete() => Delete(KeyTarget);
+
+    public string? ReadLegacyPassphrase() => Read(PassphraseTarget);
+
+    public void DeleteLegacyPassphrase() => Delete(PassphraseTarget);
+
+    private static string? Read(string target)
     {
-        if (!Native.CredRead(Target, Native.CredTypeGeneric, 0, out var pointer))
+        if (!Native.CredRead(target, Native.CredTypeGeneric, 0, out var pointer))
         {
             return null;
         }
@@ -32,9 +43,9 @@ internal sealed class CredentialStore : ICredentialStore
         }
     }
 
-    public void Write(string passphrase)
+    private static void Write(string target, string value)
     {
-        var blob = Encoding.Unicode.GetBytes(passphrase);
+        var blob = Encoding.Unicode.GetBytes(value);
         var buffer = Marshal.AllocCoTaskMem(blob.Length);
         try
         {
@@ -42,9 +53,9 @@ internal sealed class CredentialStore : ICredentialStore
             var credential = new Native.Credential
             {
                 Type = Native.CredTypeGeneric,
-                TargetName = Target,
+                TargetName = target,
                 UserName = Environment.UserName,
-                Comment = "Unlocks Youpdated's encrypted config and history",
+                Comment = "Unlocks Youpdated's encrypted config and history. A key, not the passphrase",
                 CredentialBlob = buffer,
                 CredentialBlobSize = (uint)blob.Length,
                 Persist = Native.CredPersistLocalMachine,
@@ -62,9 +73,9 @@ internal sealed class CredentialStore : ICredentialStore
         }
     }
 
-    public void Delete()
+    private static void Delete(string target)
     {
-        if (!Native.CredDelete(Target, Native.CredTypeGeneric, 0) && Marshal.GetLastWin32Error() != Native.ErrorNotFound)
+        if (!Native.CredDelete(target, Native.CredTypeGeneric, 0) && Marshal.GetLastWin32Error() != Native.ErrorNotFound)
         {
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         }

@@ -121,7 +121,8 @@ final class FakePlatform: AppPlatform {
     var posted: [NotificationContent] = []
     var withdrawn: [String] = []
     var opened: [URL] = []
-    var passphrase: String?
+    var key: String?
+    var legacy: String?
     var snapshotURL: URL?
 
     func post(_ notifications: [NotificationContent]) { posted += notifications }
@@ -130,8 +131,16 @@ final class FakePlatform: AppPlatform {
         scheduled += notifications.map { ($0, date) }
     }
     func withdraw(itemIds: [String]) { withdrawn += itemIds }
-    func storedPassphrase() -> String? { passphrase }
-    func storePassphrase(_ passphrase: String?) { self.passphrase = passphrase }
+    func storedKey() -> String? { key }
+    func storeKey(_ key: String?) { self.key = key }
+    func legacyPassphrase() -> String? { legacy }
+    func forgetLegacyPassphrase() { legacy = nil }
+    var authenticates = true
+    var authenticationReasons: [String] = []
+    func authenticate(reason: String) async -> Bool {
+        authenticationReasons.append(reason)
+        return authenticates
+    }
     func open(_ url: URL) { opened.append(url) }
     var snapshots = 0
     func snapshotWritten() { snapshots += 1 }

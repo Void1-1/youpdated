@@ -321,8 +321,112 @@ public class AppViewModelTests
         Assert.Null(test.Credentials.Stored);
     }
 
+    private const string Key = "3q2+7wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhs=";
+
     [Fact]
-    public async Task RememberStoresThePassphrase()
+    public async Task EncryptingFromSettingsRemembersTheKeyWhenAsked()
+    {
+        var engine = new FakeEngine();
+        await using var test = new TestApp(engine);
+        await test.StartAsync();
+        Assert.True(test.App.Settings.CanEncrypt);
+        Assert.True(test.App.Settings.ShowsEncryption);
+        Assert.False(test.App.Settings.NeedsEncryptionExtra);
+
+        Assert.Equal(EncryptionResult.Done, (await test.App.EncryptAsync("correct horse", remember: true)).Result);
+        Assert.Equal("correct horse", engine.RequestsFor("encryption.enable").Single()["passphrase"]!.GetValue<string>());
+        Assert.Equal(Key, test.Credentials.Stored);
+        Assert.True(test.App.Settings.Remember);
+
+        Assert.Equal(EncryptionResult.Done, (await test.App.EncryptAsync("correct horse", remember: false)).Result);
+        Assert.Null(test.Credentials.Stored);
+        Assert.False(test.App.Settings.Remember);
+    }
+
+    [Fact]
+    public async Task AnEngineWithoutCryptographyOffersTheExtraInstead()
+    {
+        var engine = new FakeEngine().Always("hello", _ => [FixtureReply("hello/ok", hello => hello["encryption"] = false)]);
+        await using var test = new TestApp(engine);
+        await test.StartAsync();
+        Assert.False(test.App.Settings.CanEncrypt);
+        Assert.False(test.App.Settings.ShowsEncryption);
+        Assert.True(test.App.Settings.NeedsEncryptionExtra);
+    }
+
+    [Fact]
+    public async Task ChangingThePassphraseReplacesOnlyARememberedKey()
+    {
+        var engine = new FakeEngine();
+        await using var test = new TestApp(engine);
+        await test.StartAsync();
+        test.Credentials.Stored = "an old key";
+
+        Assert.Equal(EncryptionResult.Done, (await test.App.ChangePassphraseAsync("correct horse", "battery staple")).Result);
+        var request = engine.RequestsFor("encryption.change").Single();
+        Assert.Equal("correct horse", request["passphrase"]!.GetValue<string>());
+        Assert.Equal("battery staple", request["new_passphrase"]!.GetValue<string>());
+        Assert.Equal(Key, test.Credentials.Stored);
+
+        test.Credentials.Stored = null;
+        Assert.Equal(EncryptionResult.Done, (await test.App.ChangePassphraseAsync("battery staple", "another")).Result);
+        Assert.Null(test.Credentials.Stored);
+    }
+
+    [Fact]
+    public async Task AWrongCurrentPassphraseChangesNothing()
+    {
+        var engine = new FakeEngine().Next("encryption.change", "wrong_passphrase");
+        await using var test = new TestApp(engine);
+        await test.StartAsync();
+        test.Credentials.Stored = "an old key";
+
+        Assert.Equal(EncryptionResult.WrongPassphrase, (await test.App.ChangePassphraseAsync("wrong", "new")).Result);
+        Assert.Equal("an old key", test.Credentials.Stored);
+        Assert.False(test.App.IsLocked);
+    }
+
+    [Fact]
+    public async Task TurningEncryptionOffForgetsTheKey()
+    {
+        var engine = new FakeEngine();
+        await using var test = new TestApp(engine);
+        await test.StartAsync();
+        test.Credentials.Stored = Key;
+
+        Assert.Equal(EncryptionResult.Done, (await test.App.DecryptAsync("correct horse")).Result);
+        Assert.Null(test.Credentials.Stored);
+        Assert.False(test.App.Settings.Remember);
+    }
+
+    [Fact]
+    public async Task EncryptionWaitsForARunningCheck()
+    {
+        var engine = new FakeEngine().Next("encryption.disable", "busy");
+        await using var test = new TestApp(engine);
+        await test.StartAsync();
+        test.Credentials.Stored = Key;
+
+        Assert.Equal(EncryptionResult.Busy, (await test.App.DecryptAsync("correct horse")).Result);
+        Assert.Equal(Key, test.Credentials.Stored);
+    }
+
+    [Fact]
+    public async Task AnAddLinkWhileLockedOnlyShowsTheWindow()
+    {
+        var engine = new FakeEngine().Next("status", "locked");
+        await using var test = new TestApp(engine);
+        await test.StartAsync();
+        var added = 0;
+        test.App.AddRequested += _ => added++;
+
+        await test.App.HandleLinkAsync(new YoupdatedLink.Add("python/cpython"));
+        Assert.Equal(0, added);
+        Assert.Empty(engine.RequestsFor("targets.preview"));
+    }
+
+    [Fact]
+    public async Task RememberStoresTheKeyNotThePassphrase()
     {
         var engine = new FakeEngine().Next("status", "locked");
         await using var test = new TestApp(engine);
@@ -332,33 +436,150 @@ public class AppViewModelTests
         test.App.Unlock.Remember = true;
         await test.App.Unlock.UnlockAsync();
 
-        Assert.Equal("correct horse", test.Credentials.Stored);
-        Assert.True(test.App.Settings.RememberPassphrase);
+        Assert.Equal(Key, test.Credentials.Stored);
+        Assert.True(test.App.Settings.Remember);
+        Assert.Single(engine.RequestsFor("key.get"));
     }
 
     [Fact]
-    public async Task AStoredPassphraseUnlocksWithoutAsking()
+    public async Task AStoredKeyUnlocksWithoutAsking()
     {
         var engine = new FakeEngine().Next("status", "locked");
         await using var test = new TestApp(engine);
-        test.Credentials.Stored = "correct horse";
+        test.Credentials.Stored = Key;
         await test.StartAsync();
 
         Assert.Equal(0, test.UnlockNeeded);
         Assert.True(test.App.IsReady);
-        Assert.Equal("correct horse", engine.RequestsFor("unlock").Single()["passphrase"]!.GetValue<string>());
+        var unlock = engine.RequestsFor("unlock").Single();
+        Assert.Equal(Key, unlock["key"]!.GetValue<string>());
+        Assert.Null(unlock["passphrase"]);
     }
 
     [Fact]
-    public async Task AStoredPassphraseThatNoLongerWorksIsForgotten()
+    public async Task AStaleStoredKeyIsForgottenAndRememberIsOfferedAgain()
     {
-        var engine = new FakeEngine().Next("status", "locked").Next("unlock", "wrong_passphrase");
+        var engine = new FakeEngine().Next("status", "locked").Next("unlock", "stale_key");
         await using var test = new TestApp(engine);
-        test.Credentials.Stored = "old";
+        test.Credentials.Stored = Key;
         await test.StartAsync();
 
         Assert.Equal(1, test.UnlockNeeded);
         Assert.Null(test.Credentials.Stored);
+        Assert.True(test.App.Unlock.Remember);
+        Assert.False(test.App.Settings.Remember);
+    }
+
+    [Fact]
+    public async Task ThePassphraseAnOlderAppStoredBecomesTheKey()
+    {
+        var engine = new FakeEngine().Next("status", "locked");
+        await using var test = new TestApp(engine);
+        test.Credentials.Legacy = "correct horse";
+        await test.StartAsync();
+
+        Assert.Equal(0, test.UnlockNeeded);
+        Assert.Equal("correct horse", engine.RequestsFor("unlock").Single()["passphrase"]!.GetValue<string>());
+        Assert.Equal(Key, test.Credentials.Stored);
+        Assert.Null(test.Credentials.Legacy);
+    }
+
+    [Fact]
+    public async Task AStaleKeyFromACheckAsksForThePassphrase()
+    {
+        await using var test = await EncryptedAsync();
+        test.Engine.Then("check", _ => FakeEngine.Answer(Fixtures.Get("_errors/stale_key"))).Next("status", "locked");
+
+        Assert.False(await test.App.CheckAsync());
+        Assert.Null(test.Credentials.Stored);
+        Assert.True(test.App.Unlock.Remember);
+        Assert.Equal(1, test.UnlockNeeded);
+    }
+
+    /// <summary>Encrypted, and unlocked with the stored key at launch</summary>
+    private static async Task<TestApp> EncryptedAsync()
+    {
+        var engine = new FakeEngine()
+            .Next("status", "locked")
+            .Always("status", _ => FakeEngine.Reply(FixtureReply("status/ok", r =>
+                r["encrypted"] = new JsonObject { ["config"] = true, ["history"] = true })));
+        var test = new TestApp(engine);
+        test.Credentials.Stored = Key;
+        await test.StartAsync();
+        return test;
+    }
+
+    [Fact]
+    public async Task LockHidesEverythingAndHasTheEngineForget()
+    {
+        await using var test = await EncryptedAsync();
+        var app = test.App;
+        Assert.True(app.IsReady);
+        Assert.True(app.CanLock);
+        Assert.NotEmpty(app.Inbox.Items);
+        Assert.NotEmpty(app.Sources.Targets);
+
+        test.Engine.Next("status", "locked");
+        await app.LockAsync();
+
+        Assert.Single(test.Engine.RequestsFor("lock"));
+        Assert.True(app.IsLocked);
+        Assert.False(app.CanLock);
+        Assert.Equal(1, test.UnlockNeeded);
+        Assert.Equal(TrayState.Locked, app.TrayState);
+        Assert.Equal(WindowState.Locked, app.WindowState);
+        Assert.Empty(app.Inbox.Items);
+        Assert.Empty(app.Inbox.Upcoming);
+        Assert.Empty(app.RecentUnread);
+        Assert.Empty(app.Sources.Targets);
+        Assert.Empty(app.Problems.Problems);
+        Assert.Null(app.Settings.Privacy);
+        Assert.Null(app.Settings.Notify);
+        Assert.Equal(Key, test.Credentials.Stored);
+    }
+
+    [Fact]
+    public async Task AfterLockThePassphraseIsTypedAgain()
+    {
+        await using var test = await EncryptedAsync();
+        test.Engine.Next("status", "locked");
+        await test.App.LockAsync();
+
+        test.App.Unlock.Passphrase = "correct horse";
+        Assert.True(await test.App.Unlock.UnlockAsync());
+        Assert.True(test.App.IsReady);
+        Assert.False(test.App.IsLocked);
+        Assert.NotEmpty(test.App.Inbox.Items);
+        Assert.Equal(2, test.Engine.RequestsFor("unlock").Count());
+    }
+
+    [Fact]
+    public async Task ACheckThatEndsAfterLockShowsNothing()
+    {
+        await using var test = await EncryptedAsync();
+        var shown = test.Notifications.Shown.Count;
+        test.Engine.Hold("check");
+        var check = test.App.CheckAsync();
+
+        test.Engine.Next("status", "locked");
+        await test.App.LockAsync();
+        test.Engine.Release("check");
+
+        Assert.False(await check);
+        Assert.Empty(test.App.Inbox.Items);
+        Assert.Equal(shown, test.Notifications.Shown.Count);
+    }
+
+    [Fact]
+    public async Task LockIsOfferedOnlyWhenEncrypted()
+    {
+        await using var test = new TestApp();
+        await test.StartAsync();
+
+        Assert.False(test.App.OffersLock);
+        await test.App.LockCommand.ExecuteAsync(null);
+        Assert.Empty(test.Engine.RequestsFor("lock"));
+        Assert.False(test.App.IsLocked);
     }
 
     [Fact]
@@ -675,6 +896,7 @@ public class AppViewModelTests
         var engine = new FakeEngine();
         await using var test = new TestApp(engine);
         test.Credentials.Stored = "x";
+        test.Credentials.Legacy = "y";
         await test.StartAsync();
 
         Assert.True(await test.App.RemoveFromThisPcAsync(alsoData: true));
@@ -683,6 +905,7 @@ public class AppViewModelTests
         Assert.True(test.UrlScheme.Unregistered);
         Assert.True(test.Notifications.Unregistered);
         Assert.Null(test.Credentials.Stored);
+        Assert.Null(test.Credentials.Legacy);
         Assert.True(test.DataRemover.Removed);
         Assert.Single(engine.RequestsFor("shutdown"));
     }

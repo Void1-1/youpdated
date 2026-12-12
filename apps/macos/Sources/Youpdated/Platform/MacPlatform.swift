@@ -1,4 +1,5 @@
 import AppKit
+import LocalAuthentication
 import Observation
 import Security
 import ServiceManagement
@@ -23,15 +24,34 @@ final class MacPlatform: AppPlatform {
         notifications.withdraw(itemIds: itemIds)
     }
 
-    func storedPassphrase() -> String? {
-        Keychain.read()
+    func storedKey() -> String? {
+        Keychain.read(.key)
     }
 
-    func storePassphrase(_ passphrase: String?) {
-        if let passphrase {
-            Keychain.write(passphrase)
+    func storeKey(_ key: String?) {
+        if let key {
+            Keychain.write(key, as: .key)
         } else {
-            Keychain.delete()
+            Keychain.delete(.key)
+        }
+    }
+
+    func legacyPassphrase() -> String? {
+        Keychain.read(.passphrase)
+    }
+
+    func forgetLegacyPassphrase() {
+        Keychain.delete(.passphrase)
+    }
+
+    func authenticate(reason: String) async -> Bool {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return false }
+        return await withCheckedContinuation { continuation in
+            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in
+                continuation.resume(returning: ok)
+            }
         }
     }
 

@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import EllipsisType
 from typing import IO, Any, Callable, Iterator
 
 import yaml
@@ -67,7 +68,7 @@ from .models import RunError, Target, TitleRules, Update
 from .registry import all_aliases, all_sources, canonical_name, get_source
 from .runner import RunResult, _split_entry_rules, build_targets, record, run
 from .sources.base import ConfigEntryError, is_versioned, item_noun, parse_iso, skip_tags
-from .state import LAST_RUN_CLIENT, State, StateBusy, StateError, inbox_id, stamp, upcoming_id
+from .state import LAST_RUN_CLIENT, State, StateBusy, StateError, inbox_id, stamp, state_lock, upcoming_id
 from .versions import (
     ANY_BUMP,
     BUMPS,
@@ -82,6 +83,11 @@ CONTRACT = 1
 OPS = (
     "hello",
     "unlock",
+    "lock",
+    "key.get",
+    "encryption.enable",
+    "encryption.change",
+    "encryption.disable",
     "status",
     "check",
     "inbox.list",
@@ -119,7 +125,7 @@ OPS = (
     "shutdown",
 )
 # answerable while locked
-_OPEN_OPS = frozenset({"hello", "status", "unlock", "shutdown"})
+_OPEN_OPS = frozenset({"hello", "status", "unlock", "lock", "shutdown"})
 
 # app retries later
 LOCK_TIMEOUT = 5.0
@@ -486,7 +492,10 @@ class Engine:
         self._migrated = False
         self._migrating = threading.Lock()
         self.lock_timeout = lock_timeout
-        self._passphrase: str | None = None
+        # The setup's key once unlocked, and its passphrase until both files are under that key
+        self._unlocked: crypto.Unlocked | None = None
+        # What `lock` took while a check was running: forgotten once the check is done with the history
+        self._forgetting: crypto.Unlocked | None = None
         # `hello`'s client name, recorded with the checks it runs
         self._client: str | None = None
         # versions `filters.preview` had a source list, by target, with when
@@ -518,11 +527,16 @@ class Engine:
                 raise ApiError("locked", "the config and history are encrypted; unlock first")
             if op not in ("hello", "shutdown"):
                 self.migrate()
-            return {"ok": True, **handler(self, _Params(params))}
+            reply = handler(self, _Params(params))
+            self._settle()
+            return {"ok": True, **reply}
         except ApiError as exc:
             error = exc
         except ConfigError as exc:
             error = ApiError("config_error", str(exc))
+        except crypto.StaleKey as exc:
+            self._lock_now()
+            error = ApiError("stale_key", str(exc))
         except crypto.EncryptionError as exc:
             error = ApiError(
                 "config_error" if crypto.available() else "encryption_unavailable", str(exc)
@@ -590,21 +604,24 @@ class Engine:
         }
 
     def locked(self) -> bool:
-        return self._passphrase is None and any(self.encrypted().values())
+        return self._unlocked is None and any(self.encrypted().values())
 
-    def _passphrase_for(self, path: Path) -> str | None:
-        return self._passphrase if crypto.is_encrypted_file(path) else None
+    def _passphrase_for(self, path: Path, unlocked: crypto.Unlocked | None | EllipsisType = ...) -> crypto.Unlocked | None:
+        """``unlocked`` is a check's key, kept from its start; ``...`` is the engine's now"""
+        if unlocked is ...:
+            unlocked = self._unlocked
+        return unlocked if crypto.is_encrypted_file(path) else None
 
-    def _setup_passphrase(self) -> str | None:
+    def _setup_passphrase(self) -> crypto.Unlocked | None:
         """Like CLI: either file encrypted means both are"""
-        return self._passphrase if any(self.encrypted().values()) else None
+        return self._unlocked if any(self.encrypted().values()) else None
 
-    def _config(self) -> Config:
+    def _config(self, unlocked: crypto.Unlocked | None | EllipsisType = ...) -> Config:
         path = self.config_path()
         if not path.is_file():
             raise ApiError("no_config", f"no config at {path}; `config.init` creates one")
         # watching nothing is a state the app shows, not an error
-        return load_config(path, passphrase=self._passphrase_for(path), allow_empty=True)
+        return load_config(path, passphrase=self._passphrase_for(path, unlocked), allow_empty=True)
 
     def _config_text(self) -> tuple[Path, str]:
         path = self.config_path()
@@ -629,10 +646,11 @@ class Engine:
         if self._names_itself(config) and not self._named_ua_confirmed(config):
             raise ApiError("user_agent_unconfirmed", _UNCONFIRMED_UA)
 
-    def _open_state(self, config: Config | None) -> State:
+    def _open_state(self, config: Config | None, unlocked: crypto.Unlocked | None | EllipsisType = ...) -> State:
+        """``unlocked`` as for ``_passphrase_for``"""
         return State(
             self.state_path,
-            passphrase=self._setup_passphrase(),
+            passphrase=self._setup_passphrase() if unlocked is ... else unlocked,
             expiry=config.expiry if config is not None else DEFAULT_EXPIRY,
             lock_timeout=self.lock_timeout,
         )
@@ -759,22 +777,190 @@ class Engine:
         }
 
     def op_unlock(self, p: _Params) -> dict[str, Any]:
-        passphrase = p.get("passphrase", "str", required=True)
+        passphrase = p.get("passphrase", "str")
+        key = p.get("key", "str")
         p.done()
-        if not passphrase:
+        if (passphrase is None) == (key is None):
+            raise _bad("give `passphrase` or `key`")
+        if passphrase is not None and not passphrase:
             raise _bad("`passphrase` must not be empty")
+        unlocked = crypto.Unlocked(passphrase) if passphrase is not None else crypto.Unlocked(key=_key_param(key))
         encrypted = self.encrypted()
         if not any(encrypted.values()):
             return {"encrypted": encrypted}
         crypto.require_backend()
-        for path, on in ((self.config_path(), encrypted["config"]), (self.state_path, encrypted["history"])):
+        for path, role, on in (
+            (self.config_path(), crypto.ROLE_CONFIG, encrypted["config"]),
+            (self.state_path, crypto.ROLE_HISTORY, encrypted["history"]),
+        ):
             if on:
                 try:
-                    crypto.decrypt(path.read_bytes(), passphrase)
+                    unlocked.open(path.read_bytes(), role, what=str(path))
+                except crypto.StaleKey as exc:
+                    raise ApiError("stale_key", str(exc)) from exc
                 except crypto.WrongPassphrase as exc:
                     raise ApiError("wrong_passphrase", str(exc)) from exc
-        self._passphrase = passphrase
+        self._unlocked = unlocked
         return {"encrypted": encrypted}
+
+    def _settle(self) -> None:
+        """Move both files under the setup's key, then drop the passphrase, so the engine holds just the key"""
+        unlocked = self._unlocked
+        if unlocked is None or unlocked.passphrase is None:
+            return
+        path = self.config_path()
+        try:
+            if not self._under_key(path) and crypto.is_encrypted_file(path):
+                write_config(path, read_config_text(path, unlocked), unlocked)
+            if not self._under_key(self.state_path) and crypto.is_encrypted_file(self.state_path):
+                if self.checking:
+                    return
+                with self._open_state(None):
+                    pass
+        except StateBusy:
+            return
+        except (ConfigError, StateError, OSError, crypto.EncryptionError) as exc:
+            print(f"youpdated: not yet under the setup's key: {exc}", file=sys.stderr)
+            return
+        if all(self._under_key(p) or not crypto.is_encrypted_file(p) for p in (path, self.state_path)):
+            unlocked.drop_passphrase()
+
+    def _under_key(self, path: Path) -> bool:
+        unlocked = self._unlocked
+        try:
+            header = crypto.header_of(path)
+        except crypto.EncryptionError:
+            return False
+        key = unlocked.key if unlocked is not None else None
+        return header is not None and not header.legacy and key is not None and header.key_id == key.key_id
+
+    def op_key_get(self, p: _Params) -> dict[str, Any]:
+        """The setup's key, for the app to store for unlocking"""
+        p.done()
+        unlocked = self._unlocked
+        key = unlocked.key if unlocked is not None and any(self.encrypted().values()) else None
+        if key is None:
+            return {"key": None}
+        return {"key": base64.b64encode(key.secret).decode("ascii"), "key_id": key.key_id.hex()}
+
+    def op_lock(self, p: _Params) -> dict[str, Any]:
+        p.done()
+        self._lock_now()
+        self._listed.clear()
+        self._stop_icons.set()
+        return {"locked": self.locked()}
+
+    def _lock_now(self) -> None:
+        unlocked, self._unlocked = self._unlocked, None
+        self._forget_keys_if_locked()
+        if unlocked is None:
+            return
+        if self.checking:
+            self._forgetting = unlocked
+        else:
+            unlocked.forget()
+
+    def _forget_keys_if_locked(self) -> None:
+        """Forget the key a check was using when `lock` was received, once completed"""
+        forgetting = self._forgetting
+        if self._unlocked is None and forgetting is not None and not self.checking:
+            self._forgetting = None
+            forgetting.forget()
+
+    def _take_checking(self) -> None:
+        """Hold what a check holds, or refuse with `busy` while one runs"""
+        if not self._checking.acquire(blocking=False):
+            if not self.fetching_icons:
+                raise ApiError("busy", "a check is already running")
+            # the last check has replied
+            self._stop_icons.set()
+            if not self._checking.acquire(timeout=ICON_WAIT):
+                raise ApiError("busy", "a check is already running")
+        self._stop_icons.clear()
+
+    @contextmanager
+    def _rewriting(self) -> Iterator[list[tuple[Path, int]]]:
+        """The setup's files, with no check or other process running while they're rewritten"""
+        crypto.require_backend()
+        if not self.config_path().is_file():
+            raise ApiError("no_config", f"no config at {self.config_path()}; `config.init` creates one")
+        self._take_checking()
+        try:
+            with state_lock(self.state_path, timeout=self.lock_timeout):
+                yield [
+                    (path, role)
+                    for path, role in ((self.config_path(), crypto.ROLE_CONFIG), (self.state_path, crypto.ROLE_HISTORY))
+                    if path.is_file()
+                ]
+        finally:
+            self._checking.release()
+
+    def _opened(self, files: list[tuple[Path, int]], passphrase: str) -> tuple[crypto.Unlocked, list[tuple[Path, int, bytes]]]:
+        """Every encrypted file of the setup, opened with ``passphrase``"""
+        unlocked = crypto.Unlocked(passphrase)
+        opened = []
+        for path, role in files:
+            if crypto.is_encrypted_file(path):
+                try:
+                    opened.append((path, role, unlocked.open(path.read_bytes(), role, what=str(path))[0]))
+                except crypto.WrongPassphrase as exc:
+                    raise ApiError("wrong_passphrase", str(exc)) from exc
+        if not opened:
+            raise _bad("the setup isn't encrypted")
+        return unlocked, opened
+
+    def _replace_unlocked(self, unlocked: crypto.Unlocked | None, old_key_id: bytes | None) -> None:
+        old, self._unlocked = self._unlocked, unlocked
+        if old is not None and old is not unlocked:
+            old.forget()
+        new_key = unlocked.key if unlocked is not None else None
+        if old_key_id is not None and (new_key is None or new_key.key_id != old_key_id):
+            from . import keystore
+
+            keystore.forget(old_key_id)
+
+    def op_encryption_enable(self, p: _Params) -> dict[str, Any]:
+        """Encrypt the setup under a new key, which the passphrase wraps"""
+        passphrase = _passphrase_param(p, "passphrase")
+        p.done()
+        if any(self.encrypted().values()):
+            raise _bad("the setup is already encrypted: `encryption.change` changes its passphrase")
+        unlocked = crypto.Unlocked(passphrase)
+        with self._rewriting() as files:
+            crypto.write_together([
+                (path, unlocked.seal(path.read_bytes(), role, crypto.header_of(path))) for path, role in files
+            ])
+        self._replace_unlocked(unlocked, None)
+        return {"encrypted": self.encrypted()}
+
+    def op_encryption_change(self, p: _Params) -> dict[str, Any]:
+        """A new passphrase and key, like `youpdated passphrase`"""
+        current = _passphrase_param(p, "passphrase")
+        new = _passphrase_param(p, "new_passphrase")
+        p.done()
+        with self._rewriting() as files:
+            old, opened = self._opened(files, current)
+            fresh = crypto.Unlocked(new)
+            # Both or neither, as `youpdated passphrase`
+            crypto.write_together([
+                (path, fresh.seal(payload, role, crypto.header_of(path))) for path, role, payload in opened
+            ])
+        old_key = old.key
+        old.forget()
+        self._replace_unlocked(fresh, old_key.key_id if old_key is not None else None)
+        return {"encrypted": self.encrypted()}
+
+    def op_encryption_disable(self, p: _Params) -> dict[str, Any]:
+        """Write the setup back in plain text"""
+        passphrase = _passphrase_param(p, "passphrase")
+        p.done()
+        with self._rewriting() as files:
+            old, opened = self._opened(files, passphrase)
+            crypto.write_together([(path, payload) for path, _, payload in opened])
+        old_key = old.key
+        old.forget()
+        self._replace_unlocked(None, old_key.key_id if old_key is not None else None)
+        return {"encrypted": self.encrypted()}
 
     def op_status(self, p: _Params) -> dict[str, Any]:
         p.done()
@@ -843,25 +1029,24 @@ class Engine:
             unknown = set(sources) - set(all_sources()) - set(all_aliases())
             if unknown:
                 raise _bad(f"unknown source(s): {', '.join(sorted(unknown))}")
-        if not self._checking.acquire(blocking=False):
-            if not self.fetching_icons:
-                raise ApiError("busy", "a check is already running")
-            # the last check has replied
-            self._stop_icons.set()
-            if not self._checking.acquire(timeout=ICON_WAIT):
-                raise ApiError("busy", "a check is already running")
-        self._stop_icons.clear()
+        self._take_checking()
+        unlocked = self._setup_passphrase()
         try:
+            if unlocked is None and self.locked():
+                raise ApiError("locked", "the config and history are encrypted; unlock first")
             reply = self._check(
                 sources,
                 None if only is None else [(t["source"], t["key"]) for t in only],
                 send,
+                unlocked,
             )
         except BaseException:
             self._checking.release()
+            self._forget_keys_if_locked()
             raise
         if self._icon_job is None:
             self._checking.release()
+            self._forget_keys_if_locked()
         return reply
 
     def follow_up(self) -> None:
@@ -877,11 +1062,12 @@ class Engine:
         finally:
             self._fetching_icons = False
             self._checking.release()
+            self._forget_keys_if_locked()
 
     def _check(
-        self, sources: list[str] | None, only: list[Key] | None, send: bool
+        self, sources: list[str] | None, only: list[Key] | None, send: bool, unlocked: crypto.Unlocked | None
     ) -> dict[str, Any]:
-        config = self._config()
+        config = self._config(unlocked)
         self._require_named_ua_confirmed(config)
         if config.privacy.proxy:
             probe_proxy(config.privacy.proxy, timeout=config.privacy.timeout)
@@ -890,7 +1076,7 @@ class Engine:
                 self._cond.wait()
             self._opening = True
         try:
-            state = self._open_state(config)
+            state = self._open_state(config, unlocked)
         except BaseException:
             with self._cond:
                 self._opening = False
@@ -2211,11 +2397,29 @@ def serve(engine: Engine, stdin: IO[bytes], stdout: IO[bytes]) -> int:
     return 0
 
 
+def _passphrase_param(p: _Params, name: str) -> str:
+    """A passphrase"""
+    value = p.get(name, "str", required=True)
+    if not value:
+        raise _bad(f"`{name}` must not be empty")
+    return value
+
+
+def _key_param(value: str) -> bytes:
+    """``key``: a key from `key.get`"""
+    try:
+        key = base64.b64decode(value, validate=True)
+    except ValueError:
+        key = b""
+    if len(key) != 32:
+        raise _bad("`key` must be a key from `key.get`: 32 bytes, base64")
+    return key
+
+
 def main(args: argparse.Namespace) -> int:
     """`youpdated api serve`, or `youpdated api OP` once"""
     engine = Engine(args.config, args.state)
     if args.op == "serve":
-        crypto.cache_keys()
         stdout = sys.stdout.buffer
         sys.stdout = sys.stderr
         code = serve(engine, sys.stdin.buffer, stdout)
@@ -2233,12 +2437,22 @@ def main(args: argparse.Namespace) -> int:
         return show({"ok": False, "error": _bad(f"--params: not JSON: {exc}").to_dict()})
     if not isinstance(params, dict):
         return show({"ok": False, "error": _bad("--params must be a JSON object").to_dict()})
+    if args.op == "key.get":
+        return show({"ok": False, "error": _bad("`key.get` is only answered by `youpdated api serve`").to_dict()})
     if args.op not in _OPEN_OPS and engine.locked():
+        from . import keystore
+
         try:
-            passphrase = crypto.prompt_passphrase()
+            found = keystore.unlock(None, engine.config_path(), engine.state_path)
         except crypto.EncryptionError as exc:
             return show({"ok": False, "error": ApiError("locked", str(exc)).to_dict()})
-        unlocked = engine.call({"op": "unlock", "passphrase": passphrase})
+        if found.passphrase is not None:
+            request = {"op": "unlock", "passphrase": found.passphrase}
+        else:
+            assert found.key is not None
+            request = {"op": "unlock", "key": base64.b64encode(found.key.secret).decode("ascii")}
+        found.forget()
+        unlocked = engine.call(request)
         if not unlocked["ok"]:
             return show(unlocked)
     code = show(engine.call({**params, "op": args.op}))

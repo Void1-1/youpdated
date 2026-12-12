@@ -75,7 +75,10 @@ public final class SourcesModel {
     public func reload() async {
         guard let engine = app?.engine else { return }
         do {
-            targets = Self.ordered(try await engine.targets().targets)
+            let targets = Self.ordered(try await engine.targets().targets)
+            // locked while this was loading
+            if app?.needsPassphrase == true { return }
+            self.targets = targets
             loaded = true
         } catch {
             app?.report(error, doing: String(localized: "Couldn't load what Youpdated watches."))
@@ -167,7 +170,15 @@ public final class SourcesModel {
 
     public func reloadPending() async {
         guard canAddPending, let engine = app?.engine else { return }
-        if let reply = try? await engine.pending() { pending = reply.items }
+        if let reply = try? await engine.pending(), app?.needsPassphrase != true { pending = reply.items }
+    }
+    
+    func forget() {
+        targets = []
+        loaded = false
+        pending = []
+        add = .idle
+        importing = .idle
     }
 
     public func cancelPending(_ item: PendingItem?) async {

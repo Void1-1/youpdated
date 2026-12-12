@@ -21,7 +21,7 @@
 | `ModuleNotFoundError: youpdated` | You used `pip install -e .` on macOS. Use `pip install .` instead. |
 | `Encryption error: wrong passphrase, or the file has been modified` | The passphrase doesn't match, or the file was edited or truncated. Nothing is written on a failed unlock. |
 | `Encryption error: ... no terminal to ask on` | A cron or piped run can't prompt. Set `YOUPDATED_PASSPHRASE`. |
-| `encryption needs the cryptography package` | `pipx install 'youpdated[encryption]'` (or `pip install`). |
+| `encryption needs the cryptography package` | `youpdated extras install encryption`, which runs the command for how Youpdated was installed. |
 | `... is not encrypted, but a passphrase was given` | A half-converted setup. Re-run `youpdated encrypt` to finish it. |
 | `Proxy error: cannot reach the proxy at ...` | `settings.privacy.proxy` is set but nothing is listening. Start Tor (or your proxy), or remove the line. Nothing was fetched or recorded. |
 | Every source fails with `ProtocolError: Malformed reply` | Something is listening on the proxy port but isn't a SOCKS5 proxy. Check the port and scheme. |

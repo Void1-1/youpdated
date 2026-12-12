@@ -62,6 +62,7 @@ internal sealed class TrayIcon : IDisposable
                 break;
             case nameof(AppViewModel.RecentUnread):
             case nameof(AppViewModel.AvailableUpdate):
+            case nameof(AppViewModel.OffersLock):
                 RebuildMenu();
                 break;
         }
@@ -118,6 +119,16 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add(new MenuFlyoutSeparator());
 
         menu.Items.Add(Item(Text.Get("TrayOpen"), () => _show(AppPage.Updates)));
+        if (_app.OffersLock && !_app.IsLocked)
+        {
+            menu.Items.Add(new MenuFlyoutItem
+            {
+                Text = Text.Get("TrayLock"),
+                Icon = new FontIcon { Glyph = "\uE72E" },
+                Command = _app.LockCommand,
+                KeyboardAcceleratorTextOverride = "Ctrl+Shift+L",
+            });
+        }
         menu.Items.Add(new MenuFlyoutItem
         {
             Text = Text.Get("TrayCheckNow"),

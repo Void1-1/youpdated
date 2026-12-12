@@ -68,37 +68,247 @@ import Testing
         #expect(!unlocked)
         #expect(harness.model.needsPassphrase)
         #expect(harness.model.passphraseError != nil)
-        #expect(harness.platform.passphrase == nil)
+        #expect(harness.platform.key == nil)
     }
 
-    @Test func rememberedPassphraseUnlocksAtLaunch() async {
+    @Test func rememberedKeyUnlocksAtLaunch() async {
         let harness = Harness { $0.script("status", "status/locked", "status/ok") }
-        harness.platform.passphrase = "correct horse"
+        harness.platform.key = Self.key
         await harness.model.launch()
         #expect(!harness.model.needsPassphrase)
-        #expect(harness.engine.requests("unlock").first?["passphrase"] as? String == "correct horse")
+        let unlock = harness.engine.requests("unlock").first
+        #expect(unlock?["key"] as? String == Self.key && unlock?["passphrase"] == nil)
         #expect(harness.engine.ops.contains("inbox.list"))
     }
 
-    @Test func staleRememberedPassphraseIsForgotten() async {
+    @Test func staleRememberedKeyIsForgottenAndRememberIsOffered() async {
         let harness = Harness {
             $0.script("status", "status/locked")
-            $0.script("unlock", "unlock/wrong_passphrase")
+            $0.script("unlock", "unlock/stale_key")
         }
-        harness.platform.passphrase = "old"
+        harness.platform.key = Self.key
         await harness.model.launch()
         #expect(harness.model.needsPassphrase)
-        #expect(harness.platform.passphrase == nil)
+        #expect(harness.platform.key == nil)
         #expect(harness.model.passphraseError == nil)
+        #expect(harness.model.remembersByDefault)
     }
 
-    @Test func unlockRemembersOnlyWhenAsked() async {
+    @Test func unlockingWithThePassphraseRemembersTheKeyOnlyWhenAsked() async {
         let harness = Harness { $0.script("status", "status/locked", "status/ok") }
         await harness.model.launch()
         #expect(await harness.model.unlock("correct horse", remember: false))
-        #expect(harness.platform.passphrase == nil)
+        #expect(harness.platform.key == nil)
+        #expect(harness.engine.ops.contains("key.get"))
         #expect(!harness.model.needsPassphrase)
         #expect(harness.model.inbox.loaded)
+
+        harness.model.setRemembered(true)
+        #expect(harness.platform.key == Self.key)
+    }
+
+    @Test func thePassphraseAnOlderAppRememberedBecomesTheKey() async {
+        let harness = Harness { $0.script("status", "status/locked", "status/ok") }
+        harness.platform.legacy = "correct horse"
+        await harness.model.launch()
+        #expect(!harness.model.needsPassphrase)
+        #expect(harness.engine.requests("unlock").first?["passphrase"] as? String == "correct horse")
+        #expect(harness.platform.key == Self.key)
+        #expect(harness.platform.legacy == nil)
+    }
+
+    @Test func lockedMeansThePromptIsUpOrTheEngineIsLocked() async {
+        let harness = Harness { $0.script("status", "status/locked") }
+        await harness.model.launch()
+        #expect(harness.model.isLocked)
+        #expect(await harness.model.unlock("correct horse", remember: false))
+        #expect(!harness.model.isLocked)
+    }
+
+    @Test func encryptingFromSettingsRemembersTheKeyWhenAsked() async {
+        let harness = Harness()
+        await harness.model.launch()
+        #expect(harness.model.supportsEncryption)
+        #expect(harness.model.canEncrypt)
+        #expect(!harness.model.needsEncryptionExtra)
+        #expect(await harness.model.encrypt(passphrase: "correct horse", remember: true) == .done)
+        #expect(harness.engine.requests("encryption.enable").first?["passphrase"] as? String == "correct horse")
+        #expect(harness.platform.key == Self.key)
+
+        #expect(await harness.model.encrypt(passphrase: "correct horse", remember: false) == .done)
+        #expect(harness.platform.key == nil)
+    }
+
+    @Test func anEngineWithoutCryptographyOffersTheExtraInstead() async {
+        var hello = Fixtures.named("hello/ok").reply
+        hello["encryption"] = false
+        let harness = Harness { $0.answer("hello", reply: hello) }
+        await harness.model.launch()
+        #expect(harness.model.supportsEncryption)
+        #expect(!harness.model.canEncrypt)
+        #expect(harness.model.needsEncryptionExtra)
+
+        let encrypted = Harness {
+            $0.answer("hello", reply: hello)
+            $0.script("status", "status/locked")
+        }
+        await encrypted.model.launch()
+        #expect(!encrypted.model.needsEncryptionExtra)
+    }
+
+    @Test func changingThePassphraseReplacesOnlyARememberedKey() async {
+        let harness = Harness()
+        await harness.model.launch()
+        harness.platform.key = "an old key"
+        #expect(await harness.model.changePassphrase(current: "correct horse", new: "battery staple") == .done)
+        let request = harness.engine.requests("encryption.change").first
+        #expect(request?["passphrase"] as? String == "correct horse")
+        #expect(request?["new_passphrase"] as? String == "battery staple")
+        #expect(harness.platform.key == Self.key)
+
+        harness.platform.key = nil
+        #expect(await harness.model.changePassphrase(current: "battery staple", new: "another") == .done)
+        #expect(harness.platform.key == nil)
+    }
+
+    @Test func aWrongCurrentPassphraseChangesNothing() async {
+        let harness = Harness { $0.script("encryption.change", "encryption.change/wrong_passphrase") }
+        await harness.model.launch()
+        harness.platform.key = "an old key"
+        #expect(await harness.model.changePassphrase(current: "wrong", new: "battery staple") == .wrongPassphrase)
+        #expect(harness.platform.key == "an old key")
+        #expect(!harness.model.needsPassphrase)
+    }
+
+    @Test func turningEncryptionOffForgetsTheKey() async {
+        let harness = Harness()
+        await harness.model.launch()
+        harness.platform.key = Self.key
+        #expect(await harness.model.decrypt(passphrase: "correct horse") == .done)
+        #expect(harness.platform.key == nil)
+    }
+
+    @Test func encryptionWaitsForARunningCheck() async {
+        let harness = Harness { $0.script("encryption.disable", "encryption.disable/busy") }
+        await harness.model.launch()
+        harness.platform.key = Self.key
+        guard case .failed(let message) = await harness.model.decrypt(passphrase: "correct horse") else {
+            Issue.record("expected a failure")
+            return
+        }
+        #expect(message.contains("check is running"))
+        #expect(harness.platform.key == Self.key)
+    }
+
+    @Test func aRestartedEngineUnlocksWithTheKeyInMemory() async {
+        let harness = Harness { $0.script("status", "status/locked", "status/ok", "status/locked", "status/ok") }
+        await harness.model.launch()
+        #expect(await harness.model.unlock("correct horse", remember: false))
+
+        await harness.model.engineReady()
+        #expect(!harness.model.needsPassphrase)
+        #expect(harness.engine.requests("unlock").last?["key"] as? String == Self.key)
+    }
+
+    @Test func aStaleKeyFromAnyOpAsksForThePassphrase() async {
+        let harness = encryptedHarness()
+        await harness.model.launch()
+        harness.engine.script("check", "_errors/stale_key")
+        await harness.model.checkNow()
+        #expect(harness.model.needsPassphrase)
+        #expect(harness.platform.key == nil)
+        #expect(harness.model.remembersByDefault)
+    }
+
+    static let key = "3q2+7wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhs="
+
+    /// Encrypted, and unlocked with the remembered key at launch
+    private func encryptedHarness() -> Harness {
+        let harness = Harness {
+            $0.script("status", "status/locked")
+            $0.answer("status", reply: statusReply(["encrypted": ["config": true, "history": true]]))
+        }
+        harness.platform.key = Self.key
+        return harness
+    }
+
+    @Test func lockHidesEverythingAndHasTheEngineForget() async {
+        let harness = encryptedHarness()
+        await harness.model.launch()
+        #expect(harness.model.canLock)
+        #expect(!harness.model.inbox.items.isEmpty)
+        #expect(!harness.model.sources.targets.isEmpty)
+
+        harness.engine.script("status", "status/locked")
+        await harness.model.lock()
+
+        #expect(harness.engine.ops.last(where: { $0 != "status" }) == "lock")
+        #expect(harness.model.needsPassphrase)
+        #expect(harness.model.menuBarState == .locked)
+        #expect(!harness.model.canLock)
+        #expect(harness.model.inbox.items.isEmpty && !harness.model.inbox.loaded)
+        #expect(harness.model.sources.targets.isEmpty)
+        #expect(harness.model.notify == nil && harness.model.privacy == nil)
+        #expect(harness.platform.key == Self.key)
+    }
+
+    @Test func aRestartedEngineAfterLockAsksForThePassphrase() async {
+        let harness = encryptedHarness()
+        await harness.model.launch()
+        harness.engine.script("status", "status/locked", "status/locked")
+        await harness.model.lock()
+
+        await harness.model.engineReady()
+        #expect(harness.model.needsPassphrase)
+        #expect(harness.engine.requests("unlock").count == 1)
+    }
+
+    @Test func theRememberedKeyUnlocksAfterAuthenticating() async {
+        let harness = encryptedHarness()
+        await harness.model.launch()
+        harness.engine.script("status", "status/locked")
+        await harness.model.lock()
+        #expect(harness.model.canUnlockWithStoredKey)
+
+        harness.platform.authenticates = false
+        #expect(!(await harness.model.unlockWithStoredKey()))
+        #expect(harness.model.needsPassphrase)
+        #expect(harness.engine.requests("unlock").count == 1)
+
+        harness.platform.authenticates = true
+        #expect(await harness.model.unlockWithStoredKey())
+        #expect(harness.platform.authenticationReasons.count == 2)
+        #expect(harness.engine.requests("unlock").last?["key"] as? String == Self.key)
+        #expect(!harness.model.needsPassphrase && !harness.model.lockedByUser)
+        #expect(harness.model.inbox.loaded)
+    }
+
+    @Test func aCheckThatEndsAfterLockShowsNothing() async {
+        let harness = encryptedHarness()
+        await harness.model.launch()
+        let posted = harness.platform.posted.count
+        let checks = harness.engine.requests("check").count
+        harness.engine.hold("check")
+        let check = Task { await harness.model.checkNow() }
+        while harness.engine.requests("check").count == checks { await Task.yield() }
+
+        harness.engine.script("status", "status/locked")
+        await harness.model.lock()
+        harness.engine.release("check")
+        await check.value
+
+        #expect(harness.model.inbox.items.isEmpty)
+        #expect(harness.platform.posted.count == posted)
+        #expect(harness.model.problems.isEmpty)
+    }
+
+    @Test func lockIsOfferedOnlyWhenEncrypted() async {
+        let harness = Harness()
+        await harness.model.launch()
+        #expect(!harness.model.offersLock && !harness.model.canLock)
+        await harness.model.lock()
+        #expect(!harness.engine.ops.contains("lock"))
+        #expect(!harness.model.needsPassphrase)
     }
 
     @Test func checkPostsAlertsAndRecordsProblems() async {

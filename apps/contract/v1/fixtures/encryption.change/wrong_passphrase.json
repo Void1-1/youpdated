@@ -1,0 +1,18 @@
+{
+  "description": "The current passphrase is wrong: nothing changes",
+  "request": {
+    "id": 63,
+    "op": "encryption.change",
+    "passphrase": "wrong",
+    "new_passphrase": "battery staple"
+  },
+  "events": [],
+  "reply": {
+    "id": 63,
+    "ok": false,
+    "error": {
+      "code": "wrong_passphrase",
+      "message": "wrong passphrase, or the file has been modified"
+    }
+  }
+}

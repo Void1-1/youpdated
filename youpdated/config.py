@@ -257,7 +257,7 @@ def require_config(explicit: str | Path | None = None) -> Path:
 
 def load_config(
     explicit: str | Path | None = None,
-    passphrase: str | None = None,
+    passphrase: str | crypto.Unlocked | None = None,
     *,
     allow_empty: bool = False,
 ) -> Config:
@@ -304,14 +304,17 @@ def parse_config_text(
     )
 
 
-def read_config_text(path: Path, passphrase: str | None = None) -> str:
+def read_config_text(path: Path, passphrase: str | crypto.Unlocked | None = None) -> str:
     """Config as YAML text, decrypting in memory first if it is encrypted."""
     blob = path.read_bytes()
     if crypto.is_encrypted(blob):
         if passphrase is None:
             raise ConfigError(f"{path} is encrypted; a passphrase is required")
         try:
-            blob = crypto.decrypt(blob, passphrase)
+            blob, _ = crypto.unlocked(passphrase).open(blob, crypto.ROLE_CONFIG, what=str(path))
+        except crypto.StaleKey:
+            # Not a problem with the config: the engine asks for the passphrase again
+            raise
         except crypto.EncryptionError as exc:
             raise ConfigError(f"{path}: {exc}") from exc
     try:

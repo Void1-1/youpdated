@@ -86,6 +86,18 @@ public final class FeedModel {
         pinned.removeAll()
     }
 
+    /// Locking
+    func forget() {
+        reading?.cancel()
+        reading = nil
+        expandedID = nil
+        selectedID = nil
+        showsSelection = false
+        targetFilter = nil
+        filter = ""
+        pinned.removeAll()
+    }
+
     public func delete(_ card: FeedCard) async {
         if expandedID == card.id { expandedID = nil }
         await app?.inbox.delete(ids: card.items.map(\.id))

@@ -421,12 +421,12 @@ def test_a_check_starting_as_an_op_opens_the_history_does_not_overtake_it(engine
     check = threading.Thread(target=lambda: replies.append(engine("check")))
     open_state = engine._open_state
 
-    def open_late(config):
+    def open_late(config, *unlocked):
         # the op found nothing to share, and doesn't have the lock yet
         if threading.current_thread() is not check:
             check.start()
             time.sleep(0.3)
-        return open_state(config)
+        return open_state(config, *unlocked)
 
     monkeypatch.setattr(engine, "_open_state", open_late)
 
@@ -903,6 +903,113 @@ def test_locked_until_unlocked(tmp_path, fake, monkeypatch):
     Draft202012Validator(SCHEMAS["snapshot.schema.json"], registry=REGISTRY).validate(written)
 
 
+def holds_keys(engine: Engine) -> bool:
+    return any(u is not None and u.holds_secrets() for u in (engine._unlocked, engine._forgetting))
+
+
+def unlocked_of(engine: Engine) -> crypto.Unlocked:
+    assert engine._unlocked is not None
+    return engine._unlocked
+
+
+def header(path: Path) -> crypto.Header:
+    found = crypto.header_of(path)
+    assert found is not None
+    return found
+
+
+@encryption
+def test_lock_forgets_the_passphrase_and_key(tmp_path, fake):
+    config = make_config(tmp_path)
+    crypto.write_private(config, crypto.encrypt(config.read_bytes(), "pw"))
+    engine = Engine(config, tmp_path / "state.db")
+    engine("unlock", passphrase="pw")
+    write_items(fake, {"alpha": [item("1.1")]})
+    assert engine("check")["ok"]
+    assert holds_keys(engine)
+    held = unlocked_of(engine)
+
+    assert engine("lock")["locked"]
+    assert not holds_keys(engine) and not held.holds_secrets()
+    assert engine("status")["locked"]
+    assert engine("inbox.list")["error"]["code"] == "locked"
+    assert engine("lock")["locked"]
+
+    assert engine("unlock", passphrase="pw")["ok"]
+    assert engine("inbox.list")["total"] == 1
+
+
+def test_lock_with_nothing_encrypted_changes_nothing(engine):
+    assert engine("lock") == {"ok": True, "locked": False}
+    assert engine("inbox.list")["ok"]
+
+
+@encryption
+def test_a_check_running_when_locked_finishes_then_the_key_is_forgotten(tmp_path, fake):
+    config = make_config(tmp_path)
+    crypto.write_private(config, crypto.encrypt(config.read_bytes(), "pw"))
+    engine = Engine(config, tmp_path / "state.db")
+    engine("unlock", passphrase="pw")
+    write_items(fake, {"alpha": {"sleep": 1, "items": [item("1.1")]}})
+    replies = []
+    first = threading.Thread(target=lambda: replies.append(engine("check")))
+    first.start()
+    # once it's fetching, with its history open
+    while engine._shared is None:
+        time.sleep(0.01)
+
+    assert engine("lock")["locked"]
+    assert engine("inbox.list")["error"]["code"] == "locked"
+    first.join()
+    engine.follow_up()
+
+    assert replies[0]["ok"] and replies[0]["baselined"]
+    assert not holds_keys(engine)
+    assert crypto.is_encrypted_file(tmp_path / "state.db")
+    with State(tmp_path / "state.db", passphrase="pw") as state:
+        assert state.last_run() is not None
+
+
+@encryption
+def test_a_lock_before_a_first_check_opens_the_history_still_encrypts_it(tmp_path, fake, monkeypatch):
+    """The check reads the key once as it starts, not again after `lock` has cleared it"""
+    config = make_config(tmp_path)
+    crypto.write_private(config, crypto.encrypt(config.read_bytes(), "pw"))
+    engine = Engine(config, tmp_path / "state.db")
+    engine("unlock", passphrase="pw")
+    write_items(fake, {"alpha": {"items": [item("1.1")]}})
+    open_state = engine._open_state
+
+    def lock_first(config, *unlocked):
+        assert engine("lock")["locked"]
+        return open_state(config, *unlocked)
+
+    monkeypatch.setattr(engine, "_open_state", lock_first)
+    assert engine("check")["ok"]
+    assert crypto.is_encrypted_file(tmp_path / "state.db")
+    assert not holds_keys(engine)
+
+
+@encryption
+def test_unlocking_again_before_that_check_finishes_still_forgets_its_key(tmp_path, fake):
+    config = make_config(tmp_path)
+    crypto.write_private(config, crypto.encrypt(config.read_bytes(), "pw"))
+    engine = Engine(config, tmp_path / "state.db")
+    engine("unlock", passphrase="pw")
+    write_items(fake, {"alpha": {"sleep": 1, "items": [item("1.1")]}})
+    first = threading.Thread(target=lambda: engine("check"))
+    first.start()
+    while not engine.checking:
+        time.sleep(0.01)
+    engine("lock")
+    assert engine("unlock", passphrase="pw")["ok"]
+    first.join()
+    engine.follow_up()
+
+    assert engine("lock")["locked"]
+    assert not holds_keys(engine)
+
+
 def test_a_plain_history_snapshot_has_titles(engine, fake, tmp_path):
     engine("check")
     write_items(fake, {"alpha": [item("1.1"), item("1.2")]})
@@ -917,28 +1024,225 @@ def test_a_plain_history_snapshot_has_titles(engine, fake, tmp_path):
 
 
 @encryption
-def test_the_key_cache_derives_once(monkeypatch):
+def test_unlocking_derives_once_then_holds_only_the_key(tmp_path, fake, monkeypatch):
+    config = make_config(tmp_path)
+    crypto.write_private(config, crypto.encrypt(config.read_bytes(), "pw"))
+    engine = Engine(config, tmp_path / "state.db")
+    engine("unlock", passphrase="pw")
+    write_items(fake, {"alpha": [item("1.1")]})
+    assert engine("check")["ok"]
     calls = []
     derive = crypto._derive
+    monkeypatch.setattr(crypto, "_derive", lambda *a: (calls.append(a), derive(*a))[1])
 
-    def counting(*args):
-        calls.append(args)
-        return derive(*args)
+    engine("lock")
+    assert engine("unlock", passphrase="pw")["ok"]
+    assert engine("inbox.list")["total"] == 1
+    assert len(calls) == 1
+    assert unlocked_of(engine).passphrase is None and unlocked_of(engine).key is not None
 
-    monkeypatch.setattr(crypto, "_derive", counting)
-    crypto.cache_keys()
+
+@encryption
+def test_a_remembered_key_unlocks_until_the_passphrase_makes_a_new_one(tmp_path, fake):
+    config = make_config(tmp_path)
+    crypto.write_private(config, crypto.encrypt(config.read_bytes(), "pw"))
+    engine = Engine(config, tmp_path / "state.db")
+    assert engine("key.get")["error"]["code"] == "locked"
+    engine("unlock", passphrase="pw")
+    write_items(fake, {"alpha": [item("1.1")]})
+    assert engine("check")["ok"]
+    got = engine("key.get")
+    assert set(got) == {"ok", "key", "key_id"}
+
+    other = Engine(config, tmp_path / "state.db")
+    assert other("unlock", key=got["key"])["encrypted"] == {"config": True, "history": True}
+    assert other("inbox.list")["total"] == 1
+    assert other("unlock", key="nope")["error"]["code"] == "bad_request"
+    assert "nope" not in other("unlock", key="nope")["error"]["message"]
+    assert other("unlock")["error"]["code"] == "bad_request"
+
+    # `youpdated passphrase` from a terminal while the app is unlocked with the key
+    fresh = crypto.Unlocked("new")
+    for path, role in ((config, crypto.ROLE_CONFIG), (tmp_path / "state.db", crypto.ROLE_HISTORY)):
+        payload, _ = crypto.Unlocked("pw").open(path.read_bytes())
+        crypto.write_sealed(path, payload, fresh, role)
+
+    assert other("inbox.list")["error"]["code"] == "stale_key"
+    assert other("status")["locked"]
+    assert other("unlock", key=got["key"])["error"]["code"] == "stale_key"
+    assert other("unlock", passphrase="pw")["error"]["code"] == "wrong_passphrase"
+    assert other("unlock", passphrase="new")["ok"]
+
+
+@encryption
+def test_the_app_encrypts_a_plain_setup_and_stays_unlocked(tmp_path, fake):
+    config, state = make_config(tmp_path), tmp_path / "state.db"
+    engine = Engine(config, state)
+    write_items(fake, {"alpha": [item("1.1")]})
+    assert engine("check")["ok"]
+
+    reply = engine("encryption.enable", passphrase="pw")
+    check_reply("encryption.enable", reply)
+    assert reply["encrypted"] == {"config": True, "history": True}
+    headers = [header(config), header(state)]
+    assert headers[0].key_id == headers[1].key_id and not headers[0].legacy
+    assert not engine("status")["locked"] and engine("inbox.list")["total"] == 1
+    assert headers[0].key_id is not None and engine("key.get")["key_id"] == headers[0].key_id.hex()
+    assert unlocked_of(engine).passphrase is None
+    assert engine("encryption.enable", passphrase="pw")["error"]["code"] == "bad_request"
+
+    other = Engine(config, state)
+    assert other("status")["locked"]
+    assert other("unlock", passphrase="pw")["ok"] and other("inbox.list")["total"] == 1
+
+
+@encryption
+def test_the_app_changes_the_passphrase_and_the_key(tmp_path, fake):
+    config, state = make_config(tmp_path), tmp_path / "state.db"
+    engine = Engine(config, state)
+    write_items(fake, {"alpha": [item("1.1")]})
+    assert engine("check")["ok"]
+    engine("encryption.enable", passphrase="pw")
+    old_key = engine("key.get")["key"]
+    blobs = config.read_bytes(), state.read_bytes()
+
+    wrong = engine("encryption.change", passphrase="nope", new_passphrase="new")
+    assert wrong["error"]["code"] == "wrong_passphrase"
+    assert "nope" not in wrong["error"]["message"] and "new" not in wrong["error"]["message"].split()
+    assert (config.read_bytes(), state.read_bytes()) == blobs
+    assert not engine("status")["locked"]
+    assert engine("encryption.change", passphrase="pw", new_passphrase="")["error"]["code"] == "bad_request"
+
+    reply = engine("encryption.change", passphrase="pw", new_passphrase="new")
+    check_reply("encryption.change", reply)
+    new_key = engine("key.get")["key"]
+    assert new_key != old_key and engine("inbox.list")["total"] == 1
+
+    other = Engine(config, state)
+    assert other("unlock", key=old_key)["error"]["code"] == "stale_key"
+    assert other("unlock", passphrase="pw")["error"]["code"] == "wrong_passphrase"
+    assert other("unlock", key=new_key)["ok"]
+
+
+@encryption
+def test_a_passphrase_change_that_cant_write_the_history_changes_nothing(tmp_path, fake, monkeypatch):
+    config, state = make_config(tmp_path), tmp_path / "state.db"
+    engine = Engine(config, state)
+    write_items(fake, {"alpha": [item("1.1")]})
+    assert engine("check")["ok"]
+    engine("encryption.enable", passphrase="pw")
+    key = engine("key.get")["key"]
+    blobs = config.read_bytes(), state.read_bytes()
+
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst) == state.resolve():
+            raise OSError(13, "Permission denied")
+        return real(src, dst)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "replace", replace)
+        reply = engine("encryption.change", passphrase="pw", new_passphrase="new")
+    assert not reply["ok"] and "Nothing was changed" in reply["error"]["message"]
+
+    assert (config.read_bytes(), state.read_bytes()) == blobs
+    assert engine("key.get")["key"] == key and engine("inbox.list")["total"] == 1
+    other = Engine(config, state)
+    assert other("unlock", passphrase="pw")["ok"] and other("inbox.list")["total"] == 1
+
+
+@encryption
+@pytest.mark.parametrize("op", ["encryption.enable", "encryption.disable"])
+def test_turning_encryption_on_or_off_that_cant_write_the_history_changes_nothing(tmp_path, fake, monkeypatch, op):
+    config, state = make_config(tmp_path), tmp_path / "state.db"
+    engine = Engine(config, state)
+    write_items(fake, {"alpha": [item("1.1")]})
+    assert engine("check")["ok"]
+    if op == "encryption.disable":
+        engine("encryption.enable", passphrase="pw")
+    encrypted = engine("status")["encrypted"]
+    blobs = config.read_bytes(), state.read_bytes()
+
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst) == state.resolve():
+            raise OSError(13, "Permission denied")
+        return real(src, dst)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "replace", replace)
+        reply = engine(op, passphrase="pw")
+    assert not reply["ok"] and "Nothing was changed" in reply["error"]["message"]
+    assert (config.read_bytes(), state.read_bytes()) == blobs
+    assert engine("status")["encrypted"] == encrypted and engine("inbox.list")["total"] == 1
+
+
+@encryption
+def test_the_app_turns_encryption_off(tmp_path, fake):
+    config, state = make_config(tmp_path), tmp_path / "state.db"
+    text = config.read_text(encoding="utf-8")
+    engine = Engine(config, state)
+    write_items(fake, {"alpha": [item("1.1")]})
+    assert engine("check")["ok"]
+    engine("encryption.enable", passphrase="pw")
+    held = unlocked_of(engine)
+
+    assert engine("encryption.disable", passphrase="nope")["error"]["code"] == "wrong_passphrase"
+    assert crypto.is_encrypted_file(config)
+    reply = engine("encryption.disable", passphrase="pw")
+    check_reply("encryption.disable", reply)
+    assert reply["encrypted"] == {"config": False, "history": False}
+    assert config.read_text(encoding="utf-8") == text
+    assert not holds_keys(engine) and not held.holds_secrets()
+    assert engine("key.get")["key"] is None
+    assert engine("inbox.list")["total"] == 1
+    assert engine("encryption.disable", passphrase="pw")["error"]["code"] == "bad_request"
+
+
+@encryption
+def test_encryption_waits_for_a_running_check_and_needs_an_unlocked_engine(tmp_path, fake):
+    config, state = make_config(tmp_path), tmp_path / "state.db"
+    engine = Engine(config, state)
+    engine._checking.acquire()
     try:
-        blob = crypto.encrypt(b"one", "pw")
-        again = crypto.encrypt(b"two", "pw")
-        assert crypto.decrypt(blob, "pw") == b"one" and crypto.decrypt(again, "pw") == b"two"
-        assert len(calls) == 1
-        assert blob[:29] == again[:29] and blob[29:41] != again[29:41]
-        with pytest.raises(crypto.WrongPassphrase):
-            crypto.decrypt(blob, "wrong")
+        assert engine("encryption.enable", passphrase="pw")["error"]["code"] == "busy"
     finally:
-        crypto.cache_keys(False)
-    crypto.decrypt(blob, "pw")
-    assert len(calls) == 3
+        engine._checking.release()
+    assert not crypto.is_encrypted_file(config)
+    engine("encryption.enable", passphrase="pw")
+    engine("lock")
+    assert engine("encryption.change", passphrase="pw", new_passphrase="new")["error"]["code"] == "locked"
+    assert engine("encryption.disable", passphrase="pw")["error"]["code"] == "locked"
+
+
+@encryption
+def test_a_legacy_setup_moves_under_one_key_on_unlock(tmp_path, fake):
+    config = make_config(tmp_path)
+    write_items(fake, {"alpha": [item("1.1")]})
+    plain = Engine(config, tmp_path / "state.db")
+    assert plain("check")["ok"]
+    for path in (config, tmp_path / "state.db"):
+        crypto.write_private(path, legacy_blob(path.read_bytes(), "pw"))
+
+    engine = Engine(config, tmp_path / "state.db")
+    assert engine("unlock", passphrase="pw")["ok"]
+    headers = [header(p) for p in (config, tmp_path / "state.db")]
+    key = unlocked_of(engine).key
+    assert not any(h.legacy for h in headers) and key is not None
+    assert headers[0].key_id == headers[1].key_id == key.key_id
+    assert headers[0].role == crypto.ROLE_CONFIG and headers[1].role == crypto.ROLE_HISTORY
+    assert unlocked_of(engine).passphrase is None
+    assert engine("inbox.list")["total"] == 1
+
+
+def legacy_blob(payload: bytes, passphrase: str) -> bytes:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    salt, nonce = os.urandom(16), os.urandom(12)
+    header = crypto.MAGIC + bytes([1, 1, 16, 8, 1]) + salt + nonce
+    return header + AESGCM(crypto._derive(passphrase, salt, 16, 8, 1)).encrypt(nonce, payload, header)
 
 
 _BOOT = (
@@ -1023,7 +1327,7 @@ def served(tmp_path):
         started.append(server)
         return server
 
-    start.items = items  # type: ignore[attr-defined]
+    setattr(start, "items", items)
     yield start
     for server in started:
         server.close()

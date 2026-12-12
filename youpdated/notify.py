@@ -13,7 +13,8 @@ from typing import Any, Iterable, Mapping, Protocol
 from urllib.parse import urlsplit, urlunsplit
 
 from .config import PRIORITIES, NotifyConfig, Webhook
-from .crypto import PASSPHRASE_ENV, is_passphrase_env
+from .crypto import PASSPHRASE_ENV
+from .keystore import is_unlocking_env
 from .http import Client, FetchError, redact_url
 from .models import UPCOMING, RunError, Target, Update, is_burst
 from .registry import get_source
@@ -31,13 +32,13 @@ ENV_BODY_LIMIT = 4000
 _PLACEHOLDER_RE = re.compile(
     r"\{(source|target|label|title|url|version|installed|published|tags|body)\}"
 )
-# Secrets youpdated reads from environment. Named configs' passphrases too, see is_passphrase_env
+# Secrets youpdated reads from environment. Named configs' passphrases and keyfiles too, see is_unlocking_env
 SECRET_ENV = (PASSPHRASE_ENV, "GITHUB_TOKEN", "GITLAB_TOKEN", "YOUTUBE_API_KEY")
 
 
 def command_env() -> dict[str, str]:
     """Youpdated's environment without its secrets, for a command"""
-    return {k: v for k, v in os.environ.items() if k.upper() not in SECRET_ENV and not is_passphrase_env(k)}
+    return {k: v for k, v in os.environ.items() if k.upper() not in SECRET_ENV and not is_unlocking_env(k)}
 
 
 class Endpoint(Protocol):

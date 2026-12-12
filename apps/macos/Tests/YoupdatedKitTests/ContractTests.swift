@@ -5,7 +5,9 @@ import Testing
 /// Every fixture decodes into the app models
 @Suite struct ContractTests {
     nonisolated(unsafe) static let replyTypes: [String: any Decodable.Type] = [
-        "hello": HelloReply.self, "unlock": UnlockReply.self, "status": StatusReply.self,
+        "hello": HelloReply.self, "unlock": UnlockReply.self, "lock": LockReply.self, "key.get": KeyReply.self,
+        "encryption.enable": EncryptionReply.self, "encryption.change": EncryptionReply.self, "encryption.disable": EncryptionReply.self,
+        "status": StatusReply.self,
         "check": CheckReply.self, "inbox.list": InboxPage.self, "inbox.mark": MarkReply.self,
         "inbox.snooze": SnoozeReply.self, "inbox.delete": DeleteReply.self, "upcoming.list": UpcomingReply.self,
         "targets.list": TargetsReply.self,
@@ -142,7 +144,8 @@ import Testing
     /// The params this app sends match requests from fixtures
     @Test(arguments: [
         ("hello/ok", Params.Hello(client: ClientInfo(version: "1.0.0")) as any Encodable & Sendable),
-        ("unlock/ok", Params.Unlock(passphrase: "correct horse")),
+        ("unlock/ok", Params.Unlock(passphrase: "correct horse", key: nil)),
+        ("unlock/key", Params.Unlock(passphrase: nil, key: "3q2+7wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhs=")),
         ("check/targets", Params.Check(sources: nil, targets: [TargetKey(source: "itch", key: "https://foo.itch.io/bar")], notify: nil)),
         ("inbox.list/ok", Params.InboxList(unread: nil, source: nil, target: nil, sort: .newest, limit: 100, cursor: nil)),
         ("inbox.list/page", Params.InboxList(unread: true, source: nil, target: nil, sort: nil, limit: 2, cursor: nil)),

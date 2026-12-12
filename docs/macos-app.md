@@ -36,7 +36,8 @@ Youpdated has no Dock icon. Look for the bell in your menu bar.
 - Turn on **Start at login**, then restart your Mac.
 - Select a link in another app, then use **Watch with Youpdated** from the Services menu.
 - Use the Youpdated actions in Shortcuts.
-- Encrypt your setup, and try **Remember on this computer**.
+- Encrypt your setup in **Settings → Privacy → Turn On Encryption...**, and try **Remember on this computer**. **Change Passphrase...** and **Turn Off Encryption...** are there too, and prompt for the current passphrase.
+- With an encrypted setup, choose **Lock Youpdated** (Cmd+Shift+L, from the menu bar icon, or the **Lock Youpdated** action in Shortcuts) to secure the app at rest (background). The window hides your updates and what you follow, checks stop, and the engine forgets the setup's key until the passphrase is entered again. A stored key isn't used by itself after a lock: **Use Touch ID** (or your Mac's password) unlocks with it. **Remember on this computer** keeps the key in your keychain, not the passphrase, and changing the passphrase with `youpdated passphrase` makes the app request it again.
 
 ## Without a connection
 
@@ -83,4 +84,4 @@ That leaves your data, which the command-line tool also uses. To remove that:
 - **Your follows and history:** delete `~/Library/Application Support/youpdated/`. This also removes the command-line tool's config and history, named configs included.
 - **The app's display settings:** run `defaults delete io.github.void1-1.Youpdated`.
 - **A diagnostic log:** delete `~/Library/Logs/Youpdated/`.
-- **A passphrase:** delete the `Youpdated` item in the Passwords section of Keychain Access.
+- **A stored key:** delete the `Youpdated key` item in the Passwords section of Keychain Access (an older version's is named `Youpdated`).

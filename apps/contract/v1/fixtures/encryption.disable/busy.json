@@ -1,0 +1,17 @@
+{
+  "description": "A check is running",
+  "request": {
+    "id": 65,
+    "op": "encryption.disable",
+    "passphrase": "correct horse"
+  },
+  "events": [],
+  "reply": {
+    "id": 65,
+    "ok": false,
+    "error": {
+      "code": "busy",
+      "message": "a check is already running"
+    }
+  }
+}
