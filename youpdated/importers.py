@@ -42,6 +42,9 @@ _BUNDLE_KINDS = ("mas", "vscode", "go", "cargo", "uv", "flatpak", "whalebrew")
 # `gem "rails", "~> 7"`, `gem("pg")`, and `source "https://rubygems.org" do`
 _GEMFILE_GEM_RE = re.compile(r"""^gem\s*\(?\s*(["'])(.+?)\1(.*)$""")
 _GEMFILE_SOURCE_RE = re.compile(r"""^source\s*\(?\s*(["'])(.+?)\1(.*)$""")
+_GEMFILE_GIT_BLOCK_RE = re.compile(r"""^git\s*\(?\s*(["'])(.+?)\1""")
+_GEMFILE_PATH_BLOCK_RE = re.compile(r"""^path\s*\(?\s*(["'])(.+?)\1""")
+_GEMFILE_GITHUB_BLOCK_RE = re.compile(r"""^github\s*\(?\s*(["'])(.+?)\1""")
 # `git: "..."` and the older `:git => "..."`
 _GEMFILE_OPTION_RE = re.compile(r"""(?:(\w+):|:(\w+)\s*=>)\s*(["'])(.*?)\3""")
 # a line opening a block, such as `group :test do` or `platforms :ruby do |p|`
@@ -450,13 +453,19 @@ def read_gemfile(path: Path, found: Found) -> None:
         code = _ruby_code(line).strip()
         if not code:
             continue
-        source = next((url for url in reversed(blocks) if url), default)
+        source = next((reason for reason in reversed(blocks) if reason is not None), default)
         match = _GEMFILE_SOURCE_RE.match(code)
         if match is not None:
+            url = match.group(2).strip()
+            reason = None if _is_rubygems(url) else f"installed from {url}, not rubygems.org"
             if _GEMFILE_BLOCK_RE.search(match.group(3)):
-                blocks.append(match.group(2).strip())
+                blocks.append(reason)
             else:
-                default = match.group(2).strip()
+                default = reason
+            continue
+        block = _gemfile_block(code)
+        if block is not None:
+            blocks.append(block)
             continue
         match = _GEMFILE_GEM_RE.match(code)
         if match is not None:
@@ -466,8 +475,8 @@ def read_gemfile(path: Path, found: Found) -> None:
                 found.add("rubygems", name)
             else:
                 found.skip(name, why)
-        # `group`, `platforms`, and other blocks keep the gems inside them
         if _GEMFILE_BLOCK_RE.search(code) or _GEMFILE_OPENER_RE.match(code):
+            # `group`, `platforms`, and other blocks keep the gems inside them
             blocks.append(None)
         elif _GEMFILE_END_RE.match(code) and blocks:
             blocks.pop()
@@ -495,6 +504,23 @@ def _gemfile_options(text: str) -> dict[str, str]:
     }
 
 
+def _gemfile_block(code: str) -> str | None:
+    """reason gems in this block aren't from rubygems.org, or None"""
+    if not _GEMFILE_BLOCK_RE.search(code):
+        return None
+    match = _GEMFILE_GIT_BLOCK_RE.match(code)
+    if match is not None:
+        return f"installed from {match.group(2).strip()}, not rubygems.org"
+    match = _GEMFILE_PATH_BLOCK_RE.match(code)
+    if match is not None:
+        return f"installed from {match.group(2).strip()}, not rubygems.org"
+    match = _GEMFILE_GITHUB_BLOCK_RE.match(code)
+    if match is not None:
+        repo = match.group(2).strip()
+        return f"installed from https://github.com/{repo}, not rubygems.org"
+    return None
+
+
 def _gemfile_elsewhere(options: str, source: str | None) -> str | None:
     """why a gem isn't from rubygems.org"""
     given = _gemfile_options(options)
@@ -504,10 +530,10 @@ def _gemfile_elsewhere(options: str, source: str | None) -> str | None:
         return f"installed from https://github.com/{given['github']}, not rubygems.org"
     if "path" in given:
         return f"installed from {given['path']}, not rubygems.org"
-    url = given.get("source", source)
-    if url and not _is_rubygems(url):
-        return f"installed from {url}, not rubygems.org"
-    return None
+    url = given.get("source")
+    if url:
+        return None if _is_rubygems(url) else f"installed from {url}, not rubygems.org"
+    return source
 
 
 def _is_rubygems(url: str) -> bool:

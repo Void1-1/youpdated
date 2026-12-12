@@ -514,6 +514,34 @@ def test_a_source_block_only_covers_the_gems_inside_it(tmp_path):
     ]
 
 
+def test_git_path_and_github_blocks_skip_the_gems_inside(tmp_path):
+    path = gemfile(
+        tmp_path,
+        'source "https://rubygems.org"\n'
+        'git "https://github.com/owner/thing.git" do\n'
+        '  gem "thing"\n'
+        "  group :test do\n"
+        '    gem "thing-test"\n'
+        "  end\n"
+        "end\n"
+        'path "../local" do\n'
+        '  gem "local"\n'
+        "end\n"
+        "github 'owner/another', branch: 'main' do\n"
+        '  gem "another"\n'
+        "end\n"
+        'gem "public"\n',
+    )
+    found = read(path)
+    assert found.entries == {"rubygems": ["public"]}
+    assert found.skipped == [
+        ("thing", "installed from https://github.com/owner/thing.git, not rubygems.org"),
+        ("thing-test", "installed from https://github.com/owner/thing.git, not rubygems.org"),
+        ("local", "installed from ../local, not rubygems.org"),
+        ("another", "installed from https://github.com/owner/another, not rubygems.org"),
+    ]
+
+
 def test_a_gem_source_line_applies_to_the_gems_after_it(tmp_path):
     path = gemfile(
         tmp_path,
