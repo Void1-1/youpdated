@@ -31,6 +31,7 @@ _SEMVER_RANGE_RE = re.compile(rf"^\s*{_RANGE}(?:\s*\|\|\s*{_RANGE})*\s*$")
 _NPM_ARCHIVES = (".tgz", ".tar", ".tar.gz")
 _ARCHIVES = (".whl", ".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")
 _PYPI_HOSTS = ("pypi.org", "pypi.python.org")
+_RUBYGEMS_HOSTS = ("rubygems.org",)
 _COMMENT_RE = re.compile(r"(^|\s+)#.*$")
 # `user:token@` in a URL
 _CREDENTIALS_RE = re.compile(r"(?<=://)[^/\s@]+@")
@@ -38,6 +39,19 @@ _CREDENTIALS_RE = re.compile(r"(?<=://)[^/\s@]+@")
 _BREWFILE_RE = re.compile(r"""^\s*([a-z_]+)\s*\(?\s*(["'])(.+?)\2""")
 # other `brew bundle` entries, which no source watches
 _BUNDLE_KINDS = ("mas", "vscode", "go", "cargo", "uv", "flatpak", "whalebrew")
+# `gem "rails", "~> 7"`, `gem("pg")`, and `source "https://rubygems.org" do`
+_GEMFILE_GEM_RE = re.compile(r"""^gem\s*\(?\s*(["'])(.+?)\1(.*)$""")
+_GEMFILE_SOURCE_RE = re.compile(r"""^source\s*\(?\s*(["'])(.+?)\1(.*)$""")
+_GEMFILE_GIT_BLOCK_RE = re.compile(r"""^git\s*\(?\s*(["'])(.+?)\1""")
+_GEMFILE_PATH_BLOCK_RE = re.compile(r"""^path\s*\(?\s*(["'])(.+?)\1""")
+_GEMFILE_GITHUB_BLOCK_RE = re.compile(r"""^github\s*\(?\s*(["'])(.+?)\1""")
+# `git: "..."` and the older `:git => "..."`
+_GEMFILE_OPTION_RE = re.compile(r"""(?:(\w+):|:(\w+)\s*=>)\s*(["'])(.*?)\3""")
+# a line opening a block, such as `group :test do` or `platforms :ruby do |p|`
+_GEMFILE_BLOCK_RE = re.compile(r"\bdo\s*(?:\|[^|]*\|)?$")
+# blocks that open without `do`, such as `if RUBY_VERSION >= "3.0"`
+_GEMFILE_OPENER_RE = re.compile(r"^(?:if|unless|case|begin|while|until|for|def|class|module)\b")
+_GEMFILE_END_RE = re.compile(r"^end\b")
 
 
 @dataclass
@@ -97,6 +111,8 @@ def file_kind(path: Path, fallback: str | None = None) -> str:
         return "package.json"
     if name in ("brewfile", ".brewfile") or name.endswith(".brewfile"):
         return "Brewfile"
+    if name == "gemfile":
+        return "Gemfile"
     # requirements.txt, requirements-dev.txt, requirements.in, requirements/base.txt
     if path.suffix.lower() in (".txt", ".in") and (
         "requirements" in name or path.parent.name.lower() == "requirements"
@@ -427,10 +443,108 @@ def read_brewfile(path: Path, found: Found) -> None:
         elif kind in _BUNDLE_KINDS:
             found.skip(f"{kind} {name}", f"no source watches `{kind}` entries")
 
+# Gemfile
+
+def read_gemfile(path: Path, found: Found) -> None:
+    """``gem`` lines, with gems from outside rubygems.org skipped"""
+    default: str | None = None
+    blocks: list[str | None] = []
+    for line in _read(path).splitlines():
+        code = _ruby_code(line).strip()
+        if not code:
+            continue
+        source = next((reason for reason in reversed(blocks) if reason is not None), default)
+        match = _GEMFILE_SOURCE_RE.match(code)
+        if match is not None:
+            url = match.group(2).strip()
+            reason = None if _is_rubygems(url) else f"installed from {url}, not rubygems.org"
+            if _GEMFILE_BLOCK_RE.search(match.group(3)):
+                blocks.append(reason)
+            else:
+                default = reason
+            continue
+        block = _gemfile_block(code)
+        if block is not None:
+            blocks.append(block)
+            continue
+        match = _GEMFILE_GEM_RE.match(code)
+        if match is not None:
+            name, options = match.group(2).strip(), match.group(3)
+            why = _gemfile_elsewhere(options, source)
+            if why is None:
+                found.add("rubygems", name)
+            else:
+                found.skip(name, why)
+        if _GEMFILE_BLOCK_RE.search(code) or _GEMFILE_OPENER_RE.match(code):
+            # `group`, `platforms`, and other blocks keep the gems inside them
+            blocks.append(None)
+        elif _GEMFILE_END_RE.match(code) and blocks:
+            blocks.pop()
+
+
+def _ruby_code(line: str) -> str:
+    """``line`` without its comment, keeping a `#` inside a string"""
+    quote = ""
+    for index, char in enumerate(line):
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            return line[:index]
+    return line
+
+
+def _gemfile_options(text: str) -> dict[str, str]:
+    """``git: "..."`` and ``:git => "..."`` as ``{git: ...}``"""
+    return {
+        match.group(1) or match.group(2): match.group(4)
+        for match in _GEMFILE_OPTION_RE.finditer(text)
+    }
+
+
+def _gemfile_block(code: str) -> str | None:
+    """reason gems in this block aren't from rubygems.org, or None"""
+    if not _GEMFILE_BLOCK_RE.search(code):
+        return None
+    match = _GEMFILE_GIT_BLOCK_RE.match(code)
+    if match is not None:
+        return f"installed from {match.group(2).strip()}, not rubygems.org"
+    match = _GEMFILE_PATH_BLOCK_RE.match(code)
+    if match is not None:
+        return f"installed from {match.group(2).strip()}, not rubygems.org"
+    match = _GEMFILE_GITHUB_BLOCK_RE.match(code)
+    if match is not None:
+        repo = match.group(2).strip()
+        return f"installed from https://github.com/{repo}, not rubygems.org"
+    return None
+
+
+def _gemfile_elsewhere(options: str, source: str | None) -> str | None:
+    """why a gem isn't from rubygems.org"""
+    given = _gemfile_options(options)
+    if "git" in given:
+        return f"installed from {given['git']}, not rubygems.org"
+    if "github" in given:
+        return f"installed from https://github.com/{given['github']}, not rubygems.org"
+    if "path" in given:
+        return f"installed from {given['path']}, not rubygems.org"
+    url = given.get("source")
+    if url:
+        return None if _is_rubygems(url) else f"installed from {url}, not rubygems.org"
+    return source
+
+
+def _is_rubygems(url: str) -> bool:
+    parts = url_parts(url)
+    return bool(parts) and parts[0] in _RUBYGEMS_HOSTS
+
 
 READERS: dict[str, Callable[[Path, Found], None]] = {
     "package.json": read_package_json,
     "requirements.txt": read_requirements,
     "pyproject.toml": read_pyproject,
     "Brewfile": read_brewfile,
+    "Gemfile": read_gemfile,
 }
