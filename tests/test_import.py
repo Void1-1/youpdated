@@ -114,6 +114,89 @@ def test_a_package_json_that_is_not_json_is_an_error(tmp_path):
 def test_a_package_json_without_dependencies_finds_nothing(tmp_path):
     assert read(package_json(tmp_path)).entries == {}
 
+# composer.json
+
+def composer_json(tmp_path, **sections) -> Path:
+    path = tmp_path / "composer.json"
+    path.write_text(json.dumps({"name": "demo/app", **sections}), encoding="utf-8")
+    return path
+
+
+def test_composer_require_and_require_dev_are_read_once(tmp_path):
+    path = composer_json(
+        tmp_path,
+        require={"monolog/monolog": "^3.0", "php": ">=8.1", "ext-json": "*"},
+        **{"require-dev": {"phpunit/phpunit": "^10", "monolog/monolog": "^2"}},
+    )
+    found = read(path)
+    assert found.entries == {"packagist": ["monolog/monolog", "phpunit/phpunit"]}
+    assert found.skipped == [
+        ("php", "provided by PHP or Composer, not a Packagist package"),
+        ("ext-json", "provided by PHP or Composer, not a Packagist package"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "php",
+        "PHP",
+        "php-64bit",
+        "php-ipv6",
+        "php-zts",
+        "php-debug",
+        "ext-curl",
+        "lib-curl",
+        "composer",
+        "composer-plugin-api",
+        "composer-runtime-api",
+        "hhvm",
+    ],
+)
+def test_composer_platform_packages_are_skipped(tmp_path, name):
+    found = read(composer_json(tmp_path, require={name: "*"}))
+    assert found.entries == {}
+    assert skipped(found) == [name]
+
+
+def test_composer_non_packagist_repository_warns(tmp_path):
+    path = composer_json(
+        tmp_path,
+        require={"acme/private": "^1.0"},
+        repositories=[{"type": "vcs", "url": "https://github.com/acme/private"}],
+    )
+    found = read(path)
+    assert found.entries == {"packagist": ["acme/private"]}
+    assert found.warnings == [
+        f"{path} also installs from vcs repository https://github.com/acme/private; "
+        "a package from there is watched on Packagist, which may not be the same package"
+    ]
+
+
+def test_composer_packagist_disabled_skips_packages(tmp_path):
+    path = composer_json(
+        tmp_path,
+        require={"acme/private": "^1.0", "php": ">=8.1"},
+        repositories={"packagist.org": False},
+    )
+    found = read(path)
+    assert found.entries == {}
+    assert found.skipped == [
+        ("acme/private", "packagist.org is disabled in composer.json"),
+        ("php", "provided by PHP or Composer, not a Packagist package"),
+    ]
+
+
+def test_a_composer_json_that_is_not_json_is_an_error(tmp_path):
+    path = tmp_path / "composer.json"
+    path.write_text("{ nope", encoding="utf-8")
+    with pytest.raises(ConfigError, match="is not valid JSON"):
+        read(path)
+
+
+def test_a_composer_json_without_dependencies_finds_nothing(tmp_path):
+    assert read(composer_json(tmp_path)).entries == {}
+
 # requirements.txt
 
 def requirements(tmp_path, text: str, name: str = "requirements.txt") -> Path:
@@ -450,6 +533,7 @@ def test_ruby_that_is_not_a_brewfile_entry_is_ignored(tmp_path):
     "name, kind",
     [
         ("package.json", "package.json"),
+        ("composer.json", "composer.json"),
         ("Brewfile", "Brewfile"),
         (".Brewfile", "Brewfile"),
         ("work.Brewfile", "Brewfile"),
@@ -467,7 +551,7 @@ def test_a_file_is_known_by_its_name(tmp_path, name, kind):
 
 @pytest.mark.parametrize("name", ["deps.json", "Brewfile.lock.json", "notes.txt", "constraints.txt"])
 def test_a_file_named_otherwise_needs_a_format(tmp_path, name):
-    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| requirements.txt \| pyproject.toml \| Brewfile\)"):
+    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| composer.json \| requirements.txt \| pyproject.toml \| Brewfile\)"):
         file_kind(tmp_path / name)
 
 
