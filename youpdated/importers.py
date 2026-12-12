@@ -25,7 +25,7 @@ _NPM_NAME_RE = re.compile(
 )
 # Composer platform packages (PHP/runtime/extension), not on Packagist
 _COMPOSER_PLATFORM_RE = re.compile(
-    r"^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9](?:[_.-]?[a-z0-9]+)*|composer(?:-(?:plugin|runtime)-api)?)$",
+    r"^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9](?:(?:[_.-][a-z0-9]+)*[a-z0-9]*)|composer(?:-(?:plugin|runtime)-api)?)$",
     re.IGNORECASE,
 )
 # node-semver's range grammar, for yarn's `npm:^4`
