@@ -1734,8 +1734,11 @@ def cmd_keystore(args: argparse.Namespace, console: Console) -> int:
         key = _setup_key(args, files, state_path)
         sys.stdout.write(keystore.keyfile_text(key))
         sys.stdout.flush()
+        # The id from the file's header, which unlocking checked equals key.key_id
+        key_id = keystore.key_id_of(*files)
+        assert key_id is not None
         print(
-            f"Youpdated: wrote the keyfile for key {key.key_id.hex()}. Anyone who can read it can open this setup: "
+            f"Youpdated: wrote the keyfile for key {key_id.hex()}. Anyone who can read it can open this setup: "
             "put `chmod 600` on it",
             file=sys.stderr,
         )
