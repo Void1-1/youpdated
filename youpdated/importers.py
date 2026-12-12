@@ -17,6 +17,8 @@ from .sources.base import ConfigEntryError, Source, url_parts
 
 # package.json sections that list packages
 NPM_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+# composer.json sections that list packages
+COMPOSER_SECTIONS = ("require", "require-dev")
 # npm package names, old ones with capitals included
 _NPM_NAME_RE = re.compile(
     r"^(?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*$", re.IGNORECASE
@@ -95,6 +97,8 @@ def file_kind(path: Path, fallback: str | None = None) -> str:
     name = path.name.lower()
     if name == "package.json":
         return "package.json"
+    if name == "composer.json":
+        return "composer.json"
     if name in ("brewfile", ".brewfile") or name.endswith(".brewfile"):
         return "Brewfile"
     # requirements.txt, requirements-dev.txt, requirements.in, requirements/base.txt
@@ -146,6 +150,32 @@ def read_package_json(path: Path, found: Found) -> None:
                 found.skip(name, f"`{package}` is not an npm package name")
             else:
                 found.add("npm", package)
+
+
+# composer.json
+
+def read_composer_json(path: Path, found: Found) -> None:
+    try:
+        doc = json.loads(_read(path))
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"{path} is not valid JSON: {exc}") from exc
+    if not isinstance(doc, dict):
+        raise ConfigError(f"{path} is not a composer.json: its top level is not an object")
+    for section in COMPOSER_SECTIONS:
+        listed = doc.get(section)
+        if not isinstance(listed, dict):
+            continue
+        for name in listed:
+            if _composer_platform(name):
+                found.skip(name, "provided by PHP or Composer, not a Packagist package")
+            else:
+                found.add("packagist", name)
+
+
+def _composer_platform(name: str) -> bool:
+    """a package PHP or Composer provides, which Packagist doesn't"""
+    name = name.lower()
+    return name == "php" or name.startswith(("ext-", "lib-")) or name == "composer-plugin-api"
 
 
 def _npm_package(name: str, spec: str) -> str | None:
@@ -430,6 +460,7 @@ def read_brewfile(path: Path, found: Found) -> None:
 
 READERS: dict[str, Callable[[Path, Found], None]] = {
     "package.json": read_package_json,
+    "composer.json": read_composer_json,
     "requirements.txt": read_requirements,
     "pyproject.toml": read_pyproject,
     "Brewfile": read_brewfile,
