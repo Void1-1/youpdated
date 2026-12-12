@@ -24,7 +24,7 @@ privacy:
 
 github_actions:
   - changed-files:
-      - any-glob-to-any-file: [".github/workflows/**", ".github/labeler.yml"]
+      - any-glob-to-any-file: [".github/workflows/**", ".github/labeler.yml", ".github/gatekeeper/**"]
 
 # Only files that hold nothing but dependency pins. pyproject.toml and the .csproj
 # files also carry versions and build settings, so they'd label most releases.
