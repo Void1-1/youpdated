@@ -459,6 +459,7 @@ def test_ruby_that_is_not_a_brewfile_entry_is_ignored(tmp_path):
         ("requirements.in", "requirements.txt"),
         ("requirements/base.txt", "requirements.txt"),
         ("pyproject.toml", "pyproject.toml"),
+        ("go.mod", "go.mod"),
     ],
 )
 def test_a_file_is_known_by_its_name(tmp_path, name, kind):
@@ -467,7 +468,7 @@ def test_a_file_is_known_by_its_name(tmp_path, name, kind):
 
 @pytest.mark.parametrize("name", ["deps.json", "Brewfile.lock.json", "notes.txt", "constraints.txt"])
 def test_a_file_named_otherwise_needs_a_format(tmp_path, name):
-    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| requirements.txt \| pyproject.toml \| Brewfile\)"):
+    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| requirements.txt \| pyproject.toml \| Brewfile \| go.mod\)"):
         file_kind(tmp_path / name)
 
 
@@ -557,6 +558,74 @@ def test_a_file_with_nothing_to_watch_says_so(config, tmp_path, capsys):
     assert main(["import", "-c", str(config), str(path)]) == 0
     assert "Nothing to watch in these files" in capsys.readouterr().out
     assert config.read_text(encoding="utf-8") == EXAMPLE_CONFIG
+
+
+# go.mod
+
+
+def go_mod(tmp_path, text: str) -> Path:
+    path = tmp_path / "go.mod"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_go_mod_require_lines_and_blocks_are_read(tmp_path):
+    path = go_mod(
+        tmp_path,
+        "module example.com/demo\n"
+        "\n"
+        "go 1.22\n"
+        "\n"
+        "require github.com/spf13/cobra v1.8.0\n"
+        "require (\n"
+        "\tgithub.com/jackc/pgx/v5 v5.7.1\n"
+        "\tgolang.org/x/tools v0.26.0 // indirect\n"
+        ")\n",
+    )
+    found = read(path)
+    assert found.entries == {
+        "go": ["github.com/spf13/cobra", "github.com/jackc/pgx/v5", "golang.org/x/tools"]
+    }
+    assert found.skipped == []
+
+
+def test_go_mod_replace_to_local_path_is_skipped(tmp_path):
+    path = go_mod(
+        tmp_path,
+        "module example.com/demo\n"
+        "\n"
+        "go 1.22\n"
+        "\n"
+        "require (\n"
+        "\tgithub.com/spf13/cobra v1.8.0\n"
+        "\texample.com/local v0.0.0\n"
+        ")\n"
+        "\n"
+        "replace example.com/local => ../local\n"
+        "replace github.com/spf13/cobra => github.com/myfork/cobra v1.8.1\n",
+    )
+    found = read(path)
+    assert found.entries == {"go": ["github.com/spf13/cobra"]}
+    assert found.skipped == [("example.com/local", "replaced by a local path in go.mod")]
+
+
+def test_go_mod_replace_block_and_versioned_replace(tmp_path):
+    path = go_mod(
+        tmp_path,
+        "module example.com/demo\n"
+        "go 1.22\n"
+        "require (\n"
+        "\texample.com/one v1.0.0\n"
+        "\texample.com/two v1.0.0\n"
+        ")\n"
+        "replace (\n"
+        "\texample.com/one v1.0.0 => ./one\n"
+        "\texample.com/two => example.com/other v1.2.3\n"
+        ")\n",
+    )
+    found = read(path)
+    assert found.entries == {"go": ["example.com/two"]}
+    assert found.skipped == [("example.com/one", "replaced by a local path in go.mod")]
 
 
 def test_a_warning_is_shown_with_what_was_added(config, tmp_path, capsys):

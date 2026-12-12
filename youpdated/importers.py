@@ -95,6 +95,8 @@ def file_kind(path: Path, fallback: str | None = None) -> str:
     name = path.name.lower()
     if name == "package.json":
         return "package.json"
+    if name == "go.mod":
+        return "go.mod"
     if name in ("brewfile", ".brewfile") or name.endswith(".brewfile"):
         return "Brewfile"
     # requirements.txt, requirements-dev.txt, requirements.in, requirements/base.txt
@@ -428,9 +430,113 @@ def read_brewfile(path: Path, found: Found) -> None:
             found.skip(f"{kind} {name}", f"no source watches `{kind}` entries")
 
 
+# go.mod
+
+_GO_QUOTED_RE = re.compile(r'"([^"]+)"')
+_GO_MODULE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._~+\-]*\.[A-Za-z0-9._~+\-]+(?:/[A-Za-z0-9._~+\-]+)+$")
+
+
+def read_go_mod(path: Path, found: Found) -> None:
+    """required modules, skipping ones replaced by a local path"""
+    local: set[str] = set()
+    for kind, fields, line in _go_directives(_read(path)):
+        if kind != "replace":
+            continue
+        module, target = _go_replace(fields)
+        if module and target and _go_local_path(target):
+            local.add(module)
+
+    for kind, fields, line in _go_directives(_read(path)):
+        if kind != "require":
+            continue
+        module = _go_require(fields)
+        if not module:
+            continue
+        if module in local:
+            found.skip(module, f"replaced by a local path in {path.name}")
+            continue
+        if not _GO_MODULE_RE.match(module):
+            found.skip(module, "not a Go module path")
+            continue
+        found.add("go", module)
+
+
+def _go_directives(text: str) -> list[tuple[str, list[str], str]]:
+    """(directive, fields, raw line) for single lines and block contents"""
+    directives: list[tuple[str, list[str], str]] = []
+    block: str | None = None
+    for raw in text.splitlines():
+        line = raw.split("//", 1)[0].strip()
+        if not line:
+            continue
+        if block is not None:
+            if line == ")":
+                block = None
+                continue
+            fields = _go_fields(line)
+            if fields:
+                directives.append((block, fields, line))
+            continue
+        if line == ")":
+            continue
+        fields = _go_fields(line)
+        if not fields:
+            continue
+        kind = fields[0]
+        if len(fields) > 1 and fields[1] == "(":
+            block = kind
+            continue
+        directives.append((kind, fields[1:], line))
+    return directives
+
+
+def _go_fields(line: str) -> list[str]:
+    quoted = _GO_QUOTED_RE.findall(line)
+    if quoted:
+        # quoted module paths are rare; keep order by replacing quoted spans
+        parts: list[str] = []
+        rest = line
+        for value in quoted:
+            before, _, rest = rest.partition(f'"{value}"')
+            parts.extend(before.split())
+            parts.append(value)
+        parts.extend(rest.split())
+        return parts
+    return line.split()
+
+
+def _go_require(fields: list[str]) -> str | None:
+    # module version [// indirect]  (comment already stripped)
+    if len(fields) >= 2:
+        return fields[0]
+    return None
+
+
+def _go_replace(fields: list[str]) -> tuple[str | None, str | None]:
+    # old [v] => new [v]
+    if "=>" not in fields:
+        return None, None
+    arrow = fields.index("=>")
+    left = fields[:arrow]
+    right = fields[arrow + 1 :]
+    if not left or not right:
+        return None, None
+    module = left[0]
+    target = right[0]
+    return module, target
+
+
+def _go_local_path(value: str) -> bool:
+    if value.startswith(("./", "../", "/")):
+        return True
+    # Windows absolute path
+    return len(value) >= 3 and value[1] == ":" and value[2] in ("\\", "/")
+
+
 READERS: dict[str, Callable[[Path, Found], None]] = {
     "package.json": read_package_json,
     "requirements.txt": read_requirements,
     "pyproject.toml": read_pyproject,
     "Brewfile": read_brewfile,
+    "go.mod": read_go_mod,
 }
