@@ -134,7 +134,7 @@ class ContentRule:
 _DOWNLOAD = r"\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod|DownloadString)\b"
 _RUN = r"\b(iex|Invoke-Expression)\b"
 CONTENT_RULES: tuple[ContentRule, ...] = (
-    ContentRule("bidi", CLOSE, re.compile("[‪-‮⁦-⁩]"),
+    ContentRule("bidi", CLOSE, re.compile("[\u202a-\u202e\u2066-\u2069]"),
                 "adds invisible bidirectional-text characters, which make code display differently from how it runs"),
     ContentRule("pipe-to-shell", CLOSE, re.compile(
         rf"\b(curl|wget)\b[^\n|]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b|{_DOWNLOAD}.*{_RUN}|{_RUN}.*{_DOWNLOAD}",
