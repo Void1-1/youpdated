@@ -119,12 +119,13 @@ If the config is written in a way these can't edit safely, they refuse and say t
 
 `edit` opens the config in the [`settings.editor`](configuration.md#where-is-the-config) if set, then `$VISUAL`, then `$EDITOR`, then your device default text editor, and saves it once closed. Over SSH or without a desktop, the fallback is `nano` or `vi`. An editor that opens a window and returns immediately, like the defaults or `code`, is waited for: save, then press Enter in the cli. It edits a copy, so nothing is saved if the editor exits with an error. Before saving, common issues an editor or a paste can make are fixed and listed: smart quotes around a value (`“@NASA”`), a value starting with `@` or a backtick that needs quotes, and no-break or invisible spaces. The copy is checked with `check --test`: if it doesn't load or has an entry no source can read, it asks to edit again (keeping changes), save anyway, or discard. For an encrypted config, see [Encryption](encryption.md).
 
-`import` reads a `package.json`, `requirements.txt`, `pyproject.toml`, or `Brewfile` and adds what it lists. A file is recognized by its name (`requirements-dev.txt`, `requirements/base.txt`, and `~/.Brewfile` count); `--format` reads one named otherwise.
+`import` reads a `package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, or `Brewfile` and adds what it lists. A file is recognized by its name (`requirements-dev.txt`, `requirements/base.txt`, and `~/.Brewfile` count); `--format` reads one named otherwise.
 
 - **package.json**: `dependencies`, `devDependencies`, `optionalDependencies`, and `peerDependencies`, under `npm`. An alias (`npm:lodash@^4`) watches the package it installs.
 - **requirements.txt**: each requirement, under `pypi`, following `-r` includes. Versions, extras, and markers are dropped. A file that installs from another index (`--index-url`, `--no-index`) is skipped, since PyPI's package of the same name may be a different one; `--extra-index-url` is shown as a warning.
 - **pyproject.toml**: `[project]` `dependencies` and `optional-dependencies` extras, and every `[dependency-groups]` group, under `pypi`. A dependency uv gets elsewhere through `[tool.uv.sources]` (git, URL, path, workspace, or a non-PyPI index) is skipped. Any other uv index is shown as a warning. Dependencies the build backend fills in (`dynamic`) and Poetry's `[tool.poetry]` tables aren't read, with a warning.
 - **Brewfile**: `brew` lines as formulae and `cask` lines as casks, under `homebrew`.
+- **go.mod**: `require` lines and `require ( ... )` blocks, under `go`. A module a `replace` directive points at a local path is skipped.
 
 If a dependency is found that no source can watch, it is listed as skipped: a dependency installed from a path, URL, git repo, editable install, formula from a third-party tap, or `mas` and `vscode` lines.
 
