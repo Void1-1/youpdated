@@ -1,6 +1,8 @@
 ---
 date: 2026-12-10
 title: Planned Encryption Overhaul
+links:
+  - blog/posts/encryption-overhaul-in-v0-7-0.md
 description: Youpdated's encryption is being overhauled, with a random key for each setup, apps that remember the key instead of your passphrase, and new commands to manage both.
 ---
 
