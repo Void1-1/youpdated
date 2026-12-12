@@ -1732,8 +1732,8 @@ def cmd_keystore(args: argparse.Namespace, console: Console) -> int:
                 "`keystore export` prints the key: redirect it to a file, like `youpdated keystore export > FILE`"
             )
         key = _setup_key(args, files, state_path)
-        sys.stdout.write(keystore.keyfile_text(key))
-        sys.stdout.flush()
+        sys.stdout.buffer.write(keystore.keyfile_text(key).encode("ascii"))
+        sys.stdout.buffer.flush()
         # The id from the file's header, which unlocking checked equals key.key_id
         key_id = keystore.key_id_of(*files)
         assert key_id is not None
