@@ -110,7 +110,8 @@ def test_hints_name_the_command_and_what_it_runs(monkeypatch, have, hint, name):
 
 def test_a_uv_tool_hint_gives_the_uv_command(monkeypatch, have):
     installed_with(monkeypatch, "uv tool")
-    assert "Add it with `uv tool install 'youpdated[encryption]'`." in crypto._install_hint()
+    uv = extras.display(["uv", "tool", "install", "youpdated[encryption]"])
+    assert f"Add it with `{uv}`." in crypto._install_hint()
 
 
 def test_the_list_says_whats_installed_and_how_to_add_the_rest(monkeypatch, have, capsys):
@@ -120,7 +121,8 @@ def test_the_list_says_whats_installed_and_how_to_add_the_rest(monkeypatch, have
     assert main(["extras"]) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert "encryption installed" in out and "keyring not installed" in out
-    assert "youpdated extras install keyring (runs pipx inject youpdated 'keyring>=25')" in out
+    pipx = extras.display(["pipx", "inject", "youpdated", "keyring>=25"])
+    assert f"youpdated extras install keyring (runs {pipx})" in out
     assert "install encryption" not in out
 
 
@@ -136,7 +138,8 @@ def test_install_shows_asks_then_runs(monkeypatch, ran, capsys):
     assert command == ["/bin/pipx", "inject", "youpdated", "cryptography>=42.0"]
     assert env["PIPX_HOME"] == "/pipx" and "YOUPDATED_PASSPHRASE" not in env
     out = " ".join(capsys.readouterr().out.split())
-    assert "This runs: pipx inject youpdated 'cryptography>=42.0'" in out and "Added encryption." in out
+    pipx = extras.display(["pipx", "inject", "youpdated", "cryptography>=42.0"])
+    assert f"This runs: {pipx}" in out and "Added encryption." in out
     assert out.index("Youpdated's proxy setting doesn't apply") < out.index("Added")
 
 
@@ -173,7 +176,7 @@ def test_a_uv_tool_install_is_not_run(monkeypatch, ran, capsys):
     installed_with(monkeypatch, "uv tool")
     assert main(["extras", "install", "keyring", "--yes"]) == 1
     out = " ".join(capsys.readouterr().out.split())
-    assert "Not run:" in out and "uv tool install 'youpdated[keyring]'" in out
+    assert "Not run:" in out and extras.display(["uv", "tool", "install", "youpdated[keyring]"]) in out
     assert ran == []
 
 

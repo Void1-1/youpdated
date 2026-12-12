@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import stat
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from youpdated import crypto
+from youpdated import crypto, extras
 from youpdated.cli import main
 from youpdated.config import EXAMPLE_CONFIG, INIT_CONFIG, ConfigError, load_config
 from youpdated.models import Update
@@ -263,7 +264,7 @@ def test_write_together_names_a_file_it_couldnt_put_back(tmp_path, monkeypatch):
         return real(src, dst)
 
     monkeypatch.setattr(os, "replace", fake)
-    with pytest.raises(crypto.EncryptionError, match=f"couldn't put back {config}, which is already written"):
+    with pytest.raises(crypto.EncryptionError, match=f"couldn't put back {re.escape(str(config))}, which is already written"):
         crypto.write_together([(config, b"new config"), (state, b"new history")])
     assert state.read_bytes() == b"old history"
 
@@ -732,7 +733,7 @@ def test_missing_backend_reports_the_install_hint(tmp_path, monkeypatch, capsys)
 
     assert main(["encrypt", "-c", str(config), "--state", str(tmp_path / "s")]) == 1
     out = " ".join(capsys.readouterr().out.split())
-    assert "youpdated extras install encryption" in out and "'cryptography>=42.0'" in out
+    assert "youpdated extras install encryption" in out and extras.display(["cryptography>=42.0"]) in out
     assert not crypto.is_encrypted_file(config)
 
 

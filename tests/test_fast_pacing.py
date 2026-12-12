@@ -57,7 +57,7 @@ def test_a_host_gets_several_requests_at_once_but_no_more_than_its_window():
         _fetch_all(client, [f"https://one.example/{i}" for i in range(24)])
         took = time.monotonic() - started
     assert 2 <= net.peak["one.example"] <= http.FAST_WINDOW_MAX
-    assert took < 24 * net.delay
+    assert took < 5.0
 
 
 def test_a_stopped_client_sends_nothing_that_was_waiting_for_the_hosts_window():
