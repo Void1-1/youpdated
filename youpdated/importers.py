@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterator, Mapping
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
@@ -38,6 +38,8 @@ _CREDENTIALS_RE = re.compile(r"(?<=://)[^/\s@]+@")
 _BREWFILE_RE = re.compile(r"""^\s*([a-z_]+)\s*\(?\s*(["'])(.+?)\2""")
 # other `brew bundle` entries, which no source watches
 _BUNDLE_KINDS = ("mas", "vscode", "go", "cargo", "uv", "flatpak", "whalebrew")
+# Cargo.toml dependency table keys; target tables may repeat them
+_CARGO_DEP_KEYS = ("dependencies", "dev-dependencies", "build-dependencies")
 
 
 @dataclass
@@ -104,6 +106,8 @@ def file_kind(path: Path, fallback: str | None = None) -> str:
         return "requirements.txt"
     if name == "pyproject.toml":
         return "pyproject.toml"
+    if name == "cargo.toml":
+        return "Cargo.toml"
     if fallback is not None:
         return fallback
     raise ConfigError(
@@ -411,6 +415,58 @@ def _uv_source(spec: object, indexes: dict[str, tuple[str, bool, bool]]) -> str 
                 return f"installed from {url}, not PyPI"
     return None
 
+# Cargo.toml
+
+def read_cargo_toml(path: Path, found: Found) -> None:
+    """crate dependencies from a Cargo.toml, under crates"""
+    import tomllib
+
+    try:
+        doc = tomllib.loads(_read(path))
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
+    workspace = _table(_table(doc, "workspace"), "dependencies")
+    for name, spec in _cargo_deps(doc):
+        if isinstance(spec, dict):
+            if spec.get("workspace") is True:
+                spec = workspace.get(name)
+                if not isinstance(spec, (dict, str)):
+                    found.add("crates", name)
+                    continue
+            crate = spec["package"] if isinstance(spec, dict) and isinstance(spec.get("package"), str) else name
+            if isinstance(spec, dict):
+                if "path" in spec:
+                    found.skip(crate, f"installed from `{spec['path']}`, not crates.io")
+                    continue
+                if "git" in spec:
+                    found.skip(crate, f"installed from `{spec['git']}`, not crates.io")
+                    continue
+                registry = spec.get("registry")
+                if registry is not None and registry != "crates-io":
+                    found.skip(crate, f"installed from registry `{registry}`, not crates.io")
+                    continue
+        elif not isinstance(spec, str):
+            found.skip(name, "a dependency that isn't a name or table")
+            continue
+        else:
+            crate = name
+        found.add("crates", crate)
+
+
+def _cargo_deps(doc: dict) -> Iterator[tuple[str, object]]:
+    """each crate a Cargo.toml lists, from the root and the target tables"""
+    for key in _CARGO_DEP_KEYS:
+        for name, spec in _table(doc, key).items():
+            yield name, spec
+    for target in _table(doc, "target").values():
+        if not isinstance(target, dict):
+            continue
+        for key in _CARGO_DEP_KEYS:
+            for name, spec in _table(target, key).items():
+                yield name, spec
+    for name, spec in _table(_table(doc, "workspace"), "dependencies").items():
+        yield name, spec
+
 # Brewfile
 
 def read_brewfile(path: Path, found: Found) -> None:
@@ -432,5 +488,6 @@ READERS: dict[str, Callable[[Path, Found], None]] = {
     "package.json": read_package_json,
     "requirements.txt": read_requirements,
     "pyproject.toml": read_pyproject,
+    "Cargo.toml": read_cargo_toml,
     "Brewfile": read_brewfile,
 }
