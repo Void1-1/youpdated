@@ -1,18 +1,49 @@
 {#-
   The theme's News page and the page's tags. They go above the "Posts" heading (docs/blog/index.md).
+
+  A post with "follows: <another post's title>" is a follow-up: it's listed under that post,
+  newest follow-up first, and they're listed where the newest of them would be, so a new
+  follow-up brings its thread to the top.
 -#}
 {% extends "main.html" %}
 {% block container %}
   {%- set posts_heading = '<h2 class="yp-news__posts"' -%}
   {%- set page_tags %}{% include "partials/tags.html" %}{% endset -%}
+  {%- set titles = posts | map(attribute="title") | list -%}
+  {%- set threads = namespace(listed=[]) -%}
   <div class="md-content" data-md-component="content">
     <div class="md-content__inner">
       <header class="md-typeset">
         <a id="__skip" tabindex="-1"></a>
         {{ page.content | replace(posts_heading, page_tags ~ posts_heading) | safe }}
       </header>
-      {% for post in posts %}
-        {% include "partials/post.html" %}
+      {% for newest in posts %}
+        {%- set follows = newest.meta.follows if newest.meta and newest.meta.follows in titles else none -%}
+        {%- set root = follows or newest.title -%}
+        {% if root not in threads.listed %}
+          {%- set threads.listed = threads.listed + [root] -%}
+          {%- set thread = namespace(followups=[]) -%}
+          {%- for post in posts if post.meta and post.meta.follows == root and post.title != root -%}
+            {%- set thread.followups = thread.followups + [post] -%}
+          {%- endfor -%}
+          {% if thread.followups %}
+            <div class="yp-thread">
+              {% for post in posts if post.title == root %}
+                {% include "partials/post.html" %}
+              {% endfor %}
+              <section class="yp-thread__followups" aria-label="Follow-ups to {{ root | e }}">
+                {% for post in thread.followups %}
+                  <p class="yp-thread__label">Follow-up</p>
+                  {% include "partials/post.html" %}
+                {% endfor %}
+              </section>
+            </div>
+          {% else %}
+            {% for post in [newest] %}
+              {% include "partials/post.html" %}
+            {% endfor %}
+          {% endif %}
+        {% endif %}
       {% endfor %}
       {% if pagination %}
         {% block pagination %}

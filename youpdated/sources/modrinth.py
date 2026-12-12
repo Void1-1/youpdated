@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 from ..http import Client, FetchError
 from ..models import Target, Update
 from ..registry import register
+from ..versions import release
 from .base import (
     ConfigEntryError, accepted, entry_fields, newest_first, parse_iso, recent_versions, require,
     url_parts,
@@ -21,6 +22,29 @@ TITLE_CACHE = "modrinth_title"
 SLUG_RE = re.compile(r"^[\w!@$()`.+,\"\-']{3,64}$")
 PROJECT_TYPES = ("mod", "plugin", "resourcepack", "shader", "datapack", "modpack", "project")
 _UNSTABLE = ("beta", "alpha")
+# A version number's parts: `mc26.3`, `0.9.3`, `neoforge` in `mc26.3-0.9.3-neoforge`
+_PART_RE = re.compile(r"[^-+_ ]+")
+_MINECRAFT_RE = re.compile(r"(?i)^(?:minecraft|mc)")
+_ANY_PATCH = ".x"
+
+
+def own_version(number: str, game_versions: Iterable[str]) -> str:
+    """``number`` without a Minecraft version, when a version of the mod's own is left"""
+    games = {str(game).lower() for game in game_versions}
+
+    def is_game(part: str) -> bool:
+        bare = _MINECRAFT_RE.sub("", part.lower()).removesuffix(_ANY_PATCH)
+        return not bare or bare in games or ("." in bare and any(g.startswith(bare + ".") for g in games))
+
+    parts = list(_PART_RE.finditer(number))
+    kept = [i for i, part in enumerate(parts) if not is_game(part.group())]
+    if not kept or len(kept) == len(parts):
+        return number
+    own = parts[kept[0]].group()
+    for before, i in zip(kept, kept[1:]):
+        own += number[parts[before].end():parts[i].start()] if i == before + 1 else number[parts[i].start() - 1]
+        own += parts[i].group()
+    return own if release(own) is not None else number
 
 
 def _string_list(fields: dict[str, Any], key: str, source: str) -> list[str]:
@@ -98,7 +122,7 @@ class ModrinthSource:
             if vid not in listed:
                 continue
             item = versions[vid]
-            number = str(item.get("version_number") or vid)
+            number = own_version(str(item.get("version_number") or vid), item.get("game_versions") or ())
             tags = ("release",)
             if unstable(vid):
                 tags += ("prerelease", str(item["version_type"]))

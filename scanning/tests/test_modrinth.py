@@ -109,8 +109,8 @@ def scan(database: Database) -> list:
 def test_an_instance_of_your_own_adds_each_mod_for_its_loader_and_minecraft(database):
     temp(database)
     assert [(item.source, item.entry, item.name, item.version) for item in scan(database)] == [
-        ("modrinth", {"project": "create", "loaders": "neoforge", "game_versions": "1.21.1"}, None, "6.0.10+mc1.21.1"),
-        ("modrinth", {"project": "xaeros-minimap", "loaders": "neoforge", "game_versions": "1.21.1"}, None, None),
+        ("modrinth", {"project": "create", "loaders": "neoforge", "game_versions": "1.21.1"}, None, "6.0.10"),
+        ("modrinth", {"project": "xaeros-minimap", "loaders": "neoforge", "game_versions": "1.21.1"}, None, "neoforge-26.6.0"),
     ]
 
 
@@ -140,9 +140,9 @@ def test_by_id_and_title_when_the_app_hasnt_cached_the_project(database):
     database.run("UPDATE cache SET alias = NULL WHERE id = 'LNytGWDc'")
     finds = scan(database)
     assert [(item.entry["project"], item.name, item.version) for item in finds] == [
-        ("create", None, "6.0.10+mc1.21.1"),
-        ("xaeros-minimap", None, None),
-        ("EsAfCjCV", None, "3.0.9+mc1.21"),
+        ("create", None, "6.0.10"),
+        ("xaeros-minimap", None, "neoforge-26.6.0"),
+        ("EsAfCjCV", None, "3.0.9"),
         ("zV5r3pPn", None, None),
     ]
     database.run("DELETE FROM cache WHERE id = 'LNytGWDc' AND data_type = 'project'")
@@ -227,10 +227,11 @@ def test_available_where_the_app_keeps_its_database(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "version,game_version,expected",
     [
-        ("neoforge-1.21.1-26.6.0", "1.21.1", None), ("mc26.3-0.9.3-neoforge", "26.3", None), ("1.21-2.0", "1.21.0", None),
-        ("6.0.10+mc1.21.1", "1.21.1", "6.0.10+mc1.21.1"), ("26.3.1", "26.3", "26.3.1"), ("15.0.0-beta.5", "26.3", "15.0.0-beta.5"),
+        ("neoforge-1.21.1-26.6.0", "1.21.1", "neoforge-26.6.0"), ("mc26.3-0.9.3-neoforge", "26.3", "0.9.3-neoforge"),
+        ("1.21-2.0", "1.21.0", "2.0"), ("6.0.10+mc1.21.1", "1.21.1", "6.0.10"), ("26.3.1", "26.3", "26.3.1"),
+        ("15.0.0-beta.5", "26.3", "15.0.0-beta.5"), ("1.21.1", "1.21.1", None), ("fabric-1.21.1", "1.21.1", None),
         (None, "1.21.1", None), ("1.12.2", None, "1.12.2"),
     ],
 )
-def test_a_version_led_by_minecrafts_isnt_installed(version, game_version, expected):
+def test_a_version_is_installed_without_minecrafts(version, game_version, expected):
     assert comparable(version, game_version) == expected
