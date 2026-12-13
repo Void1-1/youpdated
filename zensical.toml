@@ -5,7 +5,7 @@ site_name = "Youpdated"
 site_url = "https://void1-1.github.io/youpdated/"
 site_description = "Keeps track of the games, apps, and packages you follow, and lets you know about updates or changes."
 site_dir = "build/site"
-copyright = '<a href="/youpdated/privacy/#this-website">Privacy</a>'
+copyright = '<a href="https://github.com/Void1-1/youpdated/blob/main/LICENSE">MIT License</a> · <a href="/youpdated/privacy/#this-website">Privacy</a>'
 
 # repo_url is left out on purpose for privacy and to limit requests
 
@@ -23,6 +23,7 @@ nav = [
     "privacy.md",
     "encryption.md",
     "troubleshooting.md",
+    { "Compared to other tools" = "comparison.md" },
   ] },
   { "Developers" = [
     "library.md",

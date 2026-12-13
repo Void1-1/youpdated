@@ -43,6 +43,8 @@ A `youpdated.yaml` at the root of the checkout is picked up from any directory, 
 
 ## Sending a change
 
+Issues labeled `good first issue` are for a first contribution here: take one at a time, and comment on the issue before you start.
+
 `main` requires a pull request with passing CI:
 
 ```sh
@@ -145,7 +147,7 @@ Match the surrounding code rather than a style guide, but generally:
 
 ## Reporting things
 
-Issue templates cover bugs, feature requests, and new-source requests. For security, see [SECURITY.md](SECURITY.md) and use private vulnerability reporting rather than a public issue.
+Issue templates cover bugs, feature requests, and new-source requests. Questions and loose ideas go in [Discussions](https://github.com/Void1-1/youpdated/discussions). For security, see [SECURITY.md](SECURITY.md) and use private vulnerability reporting rather than a public issue.
 
 ## Use of AI
 

@@ -7,11 +7,12 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import url2pathname
+from xml.etree import ElementTree as ET
 
 from .config import ConfigError
-from .edit import RULE_KEYS, entry_text
+from .edit import RULE_KEYS, claims, entry_text
 from .registry import all_sources
 from .sources.base import ConfigEntryError, Source, url_parts
 
@@ -38,6 +39,14 @@ _CREDENTIALS_RE = re.compile(r"(?<=://)[^/\s@]+@")
 _BREWFILE_RE = re.compile(r"""^\s*([a-z_]+)\s*\(?\s*(["'])(.+?)\2""")
 # other `brew bundle` entries, which no source watches
 _BUNDLE_KINDS = ("mas", "vscode", "go", "cargo", "uv", "flatpak", "whalebrew")
+# A channel's or playlist's feed, which the `youtube` source reads with fallbacks for its outages
+_YOUTUBE_HOSTS = ("youtube.com", "www.youtube.com", "m.youtube.com")
+# A GitHub repo's feeds: `/o/r/releases.atom`, `/o/r/tags.atom`, `/o/r/commits.atom`, `/o/r/commits/main.atom`
+_GITHUB_FEED_RE = re.compile(
+    r"^/(?P<repo>[\w.-]+/[\w.-]+)/(?:(?P<kind>releases|tags)|(?P<commits>commits)(?:/(?P<branch>[^?#]+?))?)\.atom$"
+)
+# sources whose claim on a feed's address is only a guess from its ending
+_NOT_FEEDS = ("feed", "json")
 
 
 @dataclass
@@ -104,6 +113,8 @@ def file_kind(path: Path, fallback: str | None = None) -> str:
         return "requirements.txt"
     if name == "pyproject.toml":
         return "pyproject.toml"
+    if path.suffix.lower() == ".opml":
+        return "OPML"
     if fallback is not None:
         return fallback
     raise ConfigError(
@@ -428,9 +439,93 @@ def read_brewfile(path: Path, found: Found) -> None:
             found.skip(f"{kind} {name}", f"no source watches `{kind}` entries")
 
 
+# OPML
+
+def read_opml(path: Path, found: Found) -> None:
+    """the feeds a feed reader exports, in any folder: each ``<outline>`` with an ``xmlUrl``"""
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise ConfigError(f"cannot read {path}: {exc.strerror or exc}") from exc
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as exc:
+        raise ConfigError(f"cannot read {path}: it is not OPML ({exc})") from exc
+    if root.tag != "opml":
+        raise ConfigError(f"cannot read {path}: expected an <opml> document, found <{root.tag}>")
+    repos: dict[str, tuple[list[str], str | None]] = {}
+    for outline in root.iter("outline"):
+        url = next((v.strip() for k, v in outline.attrib.items() if k.lower() == "xmlurl"), "")
+        github = _github_feed(url) if url else None
+        if github is not None:
+            repo, kind, branch = github
+            kinds, had = repos.setdefault(repo, ([], None))
+            if kind not in kinds:
+                kinds.append(kind)
+            repos[repo] = (kinds, branch or had)
+        elif url:
+            _add_feed(url, found)
+    for repo, (kinds, branch) in repos.items():
+        if kinds == ["releases"]:
+            found.add("git", repo)
+        else:
+            found.add("git", {"repo": repo, "watch": kinds, **({"branch": branch} if branch else {})})
+
+
+def _add_feed(url: str, found: Found) -> None:
+    """under the source made for its site, else `feed`"""
+    youtube = _youtube_entry(url)
+    if youtube is not None:
+        found.add("youtube", youtube)
+        return
+    parts = urlsplit(url)
+    if (parts.hostname or "").endswith(".itch.io") and parts.path.endswith("/devlog.rss") and not parts.query:
+        found.add("itch", url.removesuffix("/devlog.rss"))
+        return
+    try:
+        claimed = claims(url)
+    except ConfigError:
+        claimed = {}
+    sources = all_sources()
+    specific = {
+        name: entry for name, entry in claimed.items()
+        if name not in _NOT_FEEDS and not getattr(sources.get(name), "fallback", False)
+    }
+    if len(specific) == 1:
+        [(source, entry)] = specific.items()
+        found.add(source, entry)
+    else:
+        found.add("feed", url)
+
+
+def _github_feed(url: str) -> tuple[str, str, str | None] | None:
+    """``(owner/repo, kind, branch)`` of a GitHub repo's releases, tags, or commits feed, which `git` reads"""
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in ("github.com", "www.github.com") or parts.query:
+        return None
+    match = _GITHUB_FEED_RE.match(parts.path)
+    if match is None:
+        return None
+    return match.group("repo"), match.group("kind") or "commits", match.group("branch")
+
+
+def _youtube_entry(url: str) -> str | None:
+    """the channel id or playlist URL of a YouTube feed, which the `youtube` source watches"""
+    parts = urlsplit(url)
+    if parts.hostname not in _YOUTUBE_HOSTS or parts.path.rstrip("/") != "/feeds/videos.xml":
+        return None
+    query = parse_qs(parts.query)
+    if query.get("channel_id"):
+        return query["channel_id"][0]
+    if query.get("playlist_id"):
+        return f"https://www.youtube.com/playlist?list={query['playlist_id'][0]}"
+    return None
+
+
 READERS: dict[str, Callable[[Path, Found], None]] = {
     "package.json": read_package_json,
     "requirements.txt": read_requirements,
     "pyproject.toml": read_pyproject,
     "Brewfile": read_brewfile,
+    "OPML": read_opml,
 }

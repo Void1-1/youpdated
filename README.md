@@ -117,7 +117,7 @@ youpdated add youtube @NASA
 
 A link or handle that can only work with one source doesn't need to be named: `youpdated add https://github.com/neovim/neovim`. An address ending `.json`, `.yml`, or `.yaml` goes under `json`. Any other web address can be fetched first, once confirmed: a page that links a feed offers it, and a YouTube video adds its channel. See [usage](docs/usage.md#command-reference).
 
-To watch all dependencies of a project, import its `package.json`, `requirements.txt`, `pyproject.toml`, or `Brewfile`: `youpdated import package.json`.
+To watch all dependencies of a project, import its `package.json`, `requirements.txt`, `pyproject.toml`, or `Brewfile`: `youpdated import package.json`. A feed reader's OPML export works too.
 
 The starter config comes with examples; `youpdated rm` to remove any you don't want.
 
@@ -184,6 +184,7 @@ youpdated list               # everything you watch and its latest version
 youpdated add npm react      # start watching something
 youpdated remove npm react   # stop watching it
 youpdated import Brewfile    # watch everything a dependency file lists
+youpdated export opml        # what you watch as OPML, brewfile, requirements.txt, package.json
 youpdated scan --test        # what's installed here that could be watched (needs youpdated[scanning])
 youpdated edit               # open the config in your default editor
 youpdated uninstall          # remove Youpdated and its files
@@ -209,6 +210,7 @@ Everything is also on the [docs site](https://void1-1.github.io/youpdated/).
 - [Privacy](https://void1-1.github.io/youpdated/privacy/): proxies, Tor, and details on what information is sent where
 - [Encryption at rest](https://void1-1.github.io/youpdated/encryption/): lock your config and history behind a passphrase
 - [Troubleshooting](https://void1-1.github.io/youpdated/troubleshooting/): common issues, and more about uninstalling
+- [Compared to other tools](https://void1-1.github.io/youpdated/comparison/): nvchecker, newreleases.io, changedetection.io, and others
 - [Library](https://void1-1.github.io/youpdated/library/): use Youpdated from Python as a dependency tracker or to check for your own program's releases
 - ["Add to Youpdated" buttons](https://void1-1.github.io/youpdated/add-buttons/): let people follow your project in one click, from your site or README
 - [Contributing](https://void1-1.github.io/youpdated/contributing/): installing from source, running the tests, and [adding a source](https://void1-1.github.io/youpdated/adding-sources/)

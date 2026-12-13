@@ -81,6 +81,7 @@ from .edit import (
     write_config,
 )
 from .http import Client, ProxyUnavailable, probe_proxy
+from .exporters import FORMATS as EXPORT_FORMATS
 from .importers import READERS, Found, read_file
 from .preview import Option
 from .registry import all_aliases, all_sources, canonical_name, get_source
@@ -96,6 +97,16 @@ CONFIG_HELP = (
     "a config's name (see `youpdated configs`) or a path to a config file. "
     f"Default: ${CONFIG_ENV}, else the default config"
 )
+
+
+def _export_format(value: str) -> str:
+    """an `export` format's name, in any case: `opml`, `brewfile`"""
+    for name in EXPORT_FORMATS:
+        if value.lower() == name.lower():
+            return name
+    raise argparse.ArgumentTypeError(
+        f"`{value}` is not a format; expected one of {', '.join(EXPORT_FORMATS)}"
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -226,11 +237,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     imports = sub.add_parser(
         "import",
-        help="watch dependencies from a package.json, requirements.txt, pyproject.toml, or Brewfile",
+        help="watch dependencies from a package.json, requirements.txt, pyproject.toml, or Brewfile, "
+        "or a feed reader's OPML",
     )
     imports.add_argument(
         "files", nargs="+", metavar="FILE",
-        help="package.json, requirements.txt, pyproject.toml, or Brewfile",
+        help="package.json, requirements.txt, pyproject.toml, Brewfile, or .opml",
     )
     imports.add_argument(
         "--format", choices=list(READERS),
@@ -238,6 +250,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     imports.add_argument("-c", "--config", metavar="CONFIG", help=CONFIG_HELP)
     imports.add_argument("--test", action="store_true", help="show changes without writing")
+
+    exports = sub.add_parser(
+        "export",
+        help="print what you watch as OPML, a Brewfile, requirements.txt, or package.json",
+    )
+    exports.add_argument(
+        "format", metavar="FORMAT", type=_export_format,
+        help="OPML (feeds, for a feed reader), Brewfile (homebrew), requirements.txt (pypi), "
+        "or package.json (npm)",
+    )
+    exports.add_argument(
+        "-s", "--source", action="append", dest="sources",
+        help="only export this source (repeatable)",
+    )
+    exports.add_argument("-c", "--config", metavar="CONFIG", help=CONFIG_HELP)
+    exports.add_argument("--state", help="path to the state database")
 
     scans = sub.add_parser(
         "scan",
@@ -1017,6 +1045,62 @@ def cmd_import(args: argparse.Namespace, console: Console) -> int:
     for name in args.files:
         read_file(Path(name).expanduser(), found, args.format)
     return _add_found(args, console, found, "Nothing to watch in these files.")
+
+
+def cmd_export(args: argparse.Namespace, console: Console) -> int:
+    """the watched targets as ``args.format``"""
+    from . import exporters
+    from .sources.youtube import CHANNEL_CACHE
+
+    _unknown_sources(args.sources)
+    kind = args.format
+    fmt = exporters.FORMATS[kind]
+    state_path = args.state
+    passphrase = None
+    if _setup_is_encrypted(find_config(args.config), state_path):
+        passphrase = _unlock(args.config_name, find_config(args.config), state_path)
+        passphrase.derive_ahead(state_path)
+    config = load_config(args.config, passphrase=passphrase, allow_empty=True)
+    targets, _ = build_targets(config)
+    if args.sources:
+        wanted = {canonical_name(name) for name in args.sources}
+        targets = [t for t in targets if t.source in wanted]
+    labels: dict[str, str] = {}
+    channel_ids: dict[str, str] = {}
+    if fmt.sources is None:
+        with State(state_path, passphrase=passphrase, read_only=True) as state:
+            labels = state.cache_items("app", "label:")
+            channel_ids = state.cache_items(CHANNEL_CACHE)
+    exported = exporters.collect(kind, targets, labels, channel_ids)
+
+    sys.stdout.write(exporters.render(kind, exported))
+    sys.stdout.flush()
+    count = exported.count
+    console.print(f"Exported {count} {fmt.noun[count != 1]}.")
+    if passphrase is not None and count:
+        done = "your feed reader has it" if fmt.sources is None else "you're done with it"
+        console.print(
+            "[yellow]Warning:[/] this setup is encrypted, but the export is not: it lists what you "
+            f"follow in plaintext. Delete it once {done}."
+        )
+    if exported.left_out:
+        left = ", ".join(f"{source} ({n})" for source, n in sorted(exported.left_out.items()))
+        if fmt.sources is None:
+            console.print(f"[dim]Left out, with no feed a reader can follow: {escape(left)}[/]")
+        elif not args.sources:
+            n = sum(exported.left_out.values())
+            console.print(
+                f"[dim]A {kind} holds only {' and '.join(fmt.sources)}: left out {n} "
+                f"target{'s' * (n != 1)} of other sources.[/]"
+            )
+        else:
+            console.print(f"[dim]Left out, which a {kind} can't hold: {escape(left)}[/]")
+    if exported.unresolved:
+        console.print(
+            f"[yellow]Left out[/] {escape(', '.join(exported.unresolved))}[dim]: its feed is known "
+            "after a `youpdated check`[/]"
+        )
+    return 0
 
 
 def cmd_scan(args: argparse.Namespace, console: Console) -> int:
@@ -2513,7 +2597,7 @@ def cmd_check(args: argparse.Namespace, console: Console) -> int:
 
 # Commands that take -c NAME / $YOUPDATED_CONFIG, with that config's own history
 _SELECTING = frozenset({
-    "check", "list", "add", "remove", "rm", "installed", "import", "scan", "edit",
+    "check", "list", "add", "remove", "rm", "installed", "import", "export", "scan", "edit",
     "encrypt", "set-encrypted", "decrypt", "set-decrypted", "passphrase", "keystore",
 })
 
@@ -2535,7 +2619,8 @@ def main(argv: list[str] | None = None) -> int:
 
         return api.main(args)
 
-    console = Console(highlight=False)
+    exporting = args.command == "export" or (args.command == "keystore" and args.action == "export")
+    console = Console(highlight=False, stderr=exporting)
     try:
         if args.command in _SELECTING and not getattr(args, "all_configs", False):
             selected = select(args.config, getattr(args, "state", None))
@@ -2551,6 +2636,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_edit(args, console)
         if args.command == "import":
             return cmd_import(args, console)
+        if args.command == "export":
+            return cmd_export(args, console)
         if args.command == "installed":
             return cmd_installed(args, console)
         if args.command == "scan":

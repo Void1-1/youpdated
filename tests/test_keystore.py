@@ -153,9 +153,29 @@ def test_export_refuses_to_print_the_key_on_a_terminal(setup, monkeypatch, capsy
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setenv(crypto.PASSPHRASE_ENV, PASSPHRASE)
     assert main(["keystore", "export", *_args(setup)]) == 1
-    out = capsys.readouterr().out
-    assert "redirect it to a file" in out
-    assert keystore.KEYFILE_HEADER not in out
+    out = capsys.readouterr()
+    assert "redirect it to a file" in out.err
+    assert out.out == ""
+
+
+@pytest.mark.parametrize("passphrase", [None, "not the passphrase"])
+def test_a_failed_export_writes_nothing_where_the_keyfile_goes(setup, monkeypatch, capsys, passphrase):
+    _no_terminal(monkeypatch)
+    if passphrase is not None:
+        monkeypatch.setenv(crypto.PASSPHRASE_ENV, passphrase)
+    assert main(["keystore", "export", *_args(setup)]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert "error" in out.err.lower()
+
+
+def test_exporting_from_a_setup_with_no_key_writes_nothing_where_the_keyfile_goes(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "youpdated.yaml"
+    config.write_text(EXAMPLE_CONFIG, encoding="utf-8")
+    assert main(["keystore", "export", "-c", str(config), "--state", str(tmp_path / "state.sqlite3")]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert "Nothing is encrypted" in out.err
 
 
 def test_a_named_configs_passphrase_comes_before_any_keyfile(setup, tmp_path, monkeypatch):
