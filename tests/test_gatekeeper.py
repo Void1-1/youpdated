@@ -278,6 +278,30 @@ def test_an_issue_without_a_form_is_closed_with_a_pointer_to_the_forms():
     assert "https://github.com/o/r/issues/new/choose" in body and "cc @someone" in body
 
 
+def commit(sha: str, verified: bool) -> dict:
+    return {"sha": sha, "commit": {"verification": {"verified": verified,
+                                                    "reason": "valid" if verified else "unsigned"}}}
+
+
+def test_commits_without_a_verified_signature_are_named():
+    commits = [commit("a" * 40, True), commit("b" * 40, False), {"sha": "c" * 40, "commit": {}}]
+    assert gk.unsigned_commits(commits) == ["bbbbbbb", "ccccccc"]
+
+
+def test_unsigned_commits_are_listed_with_how_to_sign():
+    body = gk.pr_comment("o/r", [], [], was_cleared=False, mention=[], pinged=set(),
+                         unsigned=["abc1234"], base="main")
+    assert "This commit doesn't have a verified signature" in body and "`abc1234`" in body
+    assert "git rebase -S" in body and "Everything checks out" not in body
+
+
+def test_a_long_list_of_unsigned_commits_is_cut_short():
+    shas = [f"{n:07d}" for n in range(gk.UNSIGNED_SHOWN + 3)]
+    body = gk.pr_comment("o/r", [], [], was_cleared=False, mention=[], pinged=set(), unsigned=shas)
+    assert f"These {len(shas)} commits don't" in body and ", and 3 more." in body
+    assert f"`{shas[-1]}`" not in body
+
+
 class FakeGitHub:
     """Answers the closing-issues query with `issues` and records the requests made"""
 

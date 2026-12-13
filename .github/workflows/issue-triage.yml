@@ -220,9 +220,10 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
 
-            // About one side only: skip-actions holds back a PR's CI, and the other
-            // two are about an issue's discussion, not the change.
-            const unshared = new Set(["skip-actions", "question", "help wanted"]);
+            // About one side only: skip-actions holds back a PR's CI, needs signing is
+            // about a PR's commits, and the other two are about an issue's discussion,
+            // not the change.
+            const unshared = new Set(["skip-actions", "needs signing", "question", "help wanted"]);
 
             // Each item is read once, before anything is added, so labels added by
             // this run don't affect what it decides next.

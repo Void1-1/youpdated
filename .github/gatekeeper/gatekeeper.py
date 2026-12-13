@@ -6,6 +6,9 @@ date, a few labels, and for the worst cases by closing. It never checks out or r
 a PR's code: it reads the diff as text, through the API.
 
     PR description without a section of the template -> "needs template" + comment
+    PR into the default branch with a commit that    -> "needs signing" + comment
+      has no verified signature (the branch's rules
+      take only verified commits)
     Issue with an empty required field of its form   -> "needs template" + comment
     Issue that follows no form (blank issues are off,
       so it was sent through the API)                -> closed as not planned
@@ -39,7 +42,7 @@ import urllib.request
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterator, Sequence
 
 import yaml
 
@@ -48,13 +51,20 @@ PR_TEMPLATE = ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md"
 ISSUE_FORMS = ROOT / ".github" / "ISSUE_TEMPLATE"
 
 NEEDS_TEMPLATE = "needs template"
+NEEDS_SIGNING = "needs signing"
 SECURITY_REVIEW = "security review"
 CLEARED = "maintainer cleared"
 LABELS = {
     NEEDS_TEMPLATE: ("fbca04", "Missing part of the PR template or issue form"),
+    NEEDS_SIGNING: ("fbca04", "Has commits without a verified signature"),
     SECURITY_REVIEW: ("b60205", "Gatekeeper found something a maintainer should look at"),
     CLEARED: ("0e8a16", "A maintainer looked: gatekeeper reports but won't close"),
 }
+
+# Unsigned commits named in the comment before the rest are only counted
+UNSIGNED_SHOWN = 10
+SIGNING_GUIDE = ("https://docs.github.com/en/authentication/managing-commit-signature-verification/"
+                 "about-commit-signature-verification")
 
 # The sections of PULL_REQUEST_TEMPLATE.md a description has to fill
 PR_SECTIONS = ("What this changes", "Why", "How it was verified")
@@ -307,6 +317,12 @@ def pr_template_problems(body: str, paths: list[str]) -> list[str]:
     return problems
 
 
+def unsigned_commits(commits: list[dict[str, Any]]) -> list[str]:
+    """Short SHAs of the commits GitHub doesn't show as verified: unsigned, or signed by a key it can't match"""
+    return [c["sha"][:7] for c in commits
+            if not ((c.get("commit") or {}).get("verification") or {}).get("verified")]
+
+
 @dataclass(frozen=True)
 class Field:
     label: str
@@ -405,17 +421,28 @@ def _footer(mention: list[str], pinged: set[str]) -> list[str]:
 
 
 def pr_comment(repo: str, template: list[str], findings: list[Finding], *, was_cleared: bool,
-               mention: list[str], pinged: set[str]) -> str:
+               mention: list[str], pinged: set[str], unsigned: Sequence[str] = (), base: str = "main") -> str:
     parts = [MARKER]
     closes = [f.text for f in findings if f.level == CLOSE]
     flags = [f.text for f in findings if f.level == FLAG]
-    if not template and not findings:
+    if not template and not findings and not unsigned:
         parts.append("Everything checks out now. Thanks!")
     if template:
         link = f"https://github.com/{repo}/blob/main/.github/PULL_REQUEST_TEMPLATE.md"
         parts.append(f"Thanks for the pull request! The description is missing parts of the "
                      f"[template]({link}), which say what a reviewer needs to know:\n\n{_bullets(template)}\n\n"
                      "Editing the description runs this check again.")
+    if unsigned:
+        shown = ", ".join(f"`{sha}`" for sha in unsigned[:UNSIGNED_SHOWN])
+        if len(unsigned) > UNSIGNED_SHOWN:
+            shown += f", and {len(unsigned) - UNSIGNED_SHOWN} more"
+        some = "This commit doesn't" if len(unsigned) == 1 else f"These {len(unsigned)} commits don't"
+        parts.append(f"{some} have a verified signature, and `{base}` only takes commits that do: {shown}. "
+                     "`Signed-off-by` lines are a different thing and don't count. Any SSH or GPG key added "
+                     f"to your GitHub account as a signing key works ([GitHub's guide]({SIGNING_GUIDE})). "
+                     "With signing set up (`git config commit.gpgsign true`), rebasing onto the latest "
+                     f"`{base}` with `git rebase -S` signs each commit as it goes; then force-push. Squashing "
+                     "to one signed commit is fine too. Pushing runs this check again.")
     if closes:
         parts.append("**This was closed automatically**, because ordinary contributions almost never do "
                      f"this:\n\n{_bullets(closes)}\n\nA maintainer has been told and will reopen it if it's "
@@ -606,14 +633,20 @@ def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str
     if was_cleared:
         findings = cleared(findings)
     template = [] if pr.get("draft") else pr_template_problems(pr.get("body") or "", [f["filename"] for f in files])
+    # The default branch's rules take only verified commits. The commits API lists at most 250
+    base = pr["base"]["ref"]
+    unsigned = ([] if pr.get("draft") or base != event["repository"]["default_branch"]
+                else unsigned_commits(gh.pages(f"pulls/{number}/commits", limit=3)))
 
     existing = our_comment(gh, number)
     pinged = read_state(existing.get("body") if existing else None)
     new = {fingerprint(f.key) for f in findings} - pinged
-    if existing or template or findings:
+    if existing or template or findings or unsigned:
         post(gh, number, existing, pr_comment(gh.repo, template, findings, was_cleared=was_cleared,
-                                              mention=mention if new else [], pinged=pinged | new))
+                                              mention=mention if new else [], pinged=pinged | new,
+                                              unsigned=unsigned, base=base))
     label(gh, number, have, NEEDS_TEMPLATE, bool(template))
+    label(gh, number, have, NEEDS_SIGNING, bool(unsigned))
     label(gh, number, have, SECURITY_REVIEW, bool(findings))
     cleared_issues = [] if template else clear_closed_issues(gh, number)
     closing = any(f.level == CLOSE for f in findings)
@@ -622,6 +655,7 @@ def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str
 
     report = [f"#{number}: {'closed' if closing else 'open'}"]
     report += [f"template: {p}" for p in template] + [f"{f.level}: {f.text}" for f in findings]
+    report += [f"unsigned: {sha}" for sha in unsigned]
     return report + cleared_issues
 
 
