@@ -444,6 +444,120 @@ def test_ruby_that_is_not_a_brewfile_entry_is_ignored(tmp_path):
     assert found.entries == {"homebrew": ["wget"]}
     assert found.skipped == [("cargo ripgrep", "no source watches `cargo` entries")]
 
+# OPML
+
+OPML = """<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head><title>Subscriptions</title></head>
+  <body>
+    <outline text="Code" title="Code">
+      <outline type="rss" text="neovim releases" xmlUrl="https://github.com/neovim/neovim/releases.atom" htmlUrl="https://github.com/neovim/neovim/releases"/>
+      <outline type="rss" text="Rust Blog" xmlUrl="https://blog.rust-lang.org/feed.xml"/>
+    </outline>
+    <outline text="Videos">
+      <outline type="rss" text="NASA" xmlUrl="https://www.youtube.com/feeds/videos.xml?channel_id=UCLA_DiR1FfKNvjuUpBHmylQ"/>
+      <outline type="rss" text="A playlist" xmlUrl="https://www.youtube.com/feeds/videos.xml?playlist_id=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf"/>
+    </outline>
+    <outline type="rss" text="TF2" xmlUrl="https://store.steampowered.com/feeds/news/app/440/"/>
+    <outline type="rss" text="No ending" xmlUrl="https://example.com/blog"/>
+    <outline type="rss" text="JSON Feed" xmlUrl="https://example.com/feed.json"/>
+    <outline text="A folder with no feeds"/>
+  </body>
+</opml>
+"""
+
+
+def opml(tmp_path, text: str = OPML, encoding: str = "utf-8") -> Path:
+    path = tmp_path / "subscriptions.opml"
+    path.write_bytes(text.encode(encoding))
+    return path
+
+
+def test_each_feed_goes_under_the_source_made_for_it(tmp_path):
+    found = read(opml(tmp_path))
+    assert found.entries == {
+        "feed": [
+            "https://blog.rust-lang.org/feed.xml",
+            "https://example.com/blog",
+            "https://example.com/feed.json",
+        ],
+        "youtube": [
+            "UCLA_DiR1FfKNvjuUpBHmylQ",
+            "https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
+        ],
+        "steam": ["https://store.steampowered.com/feeds/news/app/440/"],
+        "git": ["neovim/neovim"],
+    }
+    assert found.skipped == []
+
+
+def test_a_github_repos_feeds_are_one_git_entry_watching_each(tmp_path):
+    feeds = "".join(
+        f'<outline xmlUrl="https://github.com/{path}"/>'
+        for path in (
+            "o/r/releases.atom", "o/r/tags.atom", "o/r/releases.atom",
+            "x/y/commits/release/1.x.atom", "u/v/issues.atom",
+        )
+    )
+    found = read(opml(tmp_path, f"<opml><body>{feeds}</body></opml>"))
+    assert found.entries == {
+        "feed": ["https://github.com/u/v/issues.atom"],
+        "git": [
+            {"repo": "o/r", "watch": ["releases", "tags"]},
+            {"repo": "x/y", "watch": ["commits"], "branch": "release/1.x"},
+        ],
+    }
+
+
+def test_a_feed_listed_twice_is_added_once(tmp_path):
+    feed = '<outline xmlUrl="https://blog.rust-lang.org/feed.xml"/>'
+    path = opml(tmp_path, f"<opml><body>{feed}<outline text='Again'>{feed}</outline></body></opml>")
+    assert read(path).entries == {"feed": ["https://blog.rust-lang.org/feed.xml"]}
+
+
+def test_the_url_attribute_is_read_in_any_case(tmp_path):
+    path = opml(tmp_path, '<opml><body><outline xmlurl=" https://a.example/rss.xml "/>'
+                          '<outline xmlURL="https://b.example/atom.xml"/></body></opml>')
+    assert read(path).entries == {"feed": ["https://a.example/rss.xml", "https://b.example/atom.xml"]}
+
+
+def test_the_file_encoding_is_followed(tmp_path):
+    text = '<?xml version="1.0" encoding="ISO-8859-1"?><opml><body><outline text="Café" xmlUrl="https://café.example/rss"/></body></opml>'
+    assert read(opml(tmp_path, text, "iso-8859-1")).entries == {"feed": ["https://café.example/rss"]}
+
+
+def test_an_address_that_is_not_http_is_skipped(tmp_path):
+    path = opml(tmp_path, '<opml><body><outline xmlUrl="feed://example.com/rss.xml"/></body></opml>')
+    found = read(path)
+    assert found.entries == {}
+    assert found.skipped == [("feed://example.com/rss.xml", "`feed://example.com/rss.xml` is not an http(s) feed URL")]
+
+
+def test_a_feed_url_with_credentials_is_not_shown(tmp_path):
+    path = opml(tmp_path, '<opml><body><outline xmlUrl="ftp://user:secret@example.com/rss.xml"/></body></opml>')
+    found = read(path)
+    assert "secret" not in repr(found.skipped)
+
+
+@pytest.mark.parametrize(
+    "text, error",
+    [("not xml at all", "it is not OPML"), ("<rss><channel/></rss>", "expected an <opml> document, found <rss>")],
+)
+def test_a_file_that_is_not_opml_says_so(tmp_path, text, error):
+    with pytest.raises(ConfigError, match=error):
+        read(opml(tmp_path, text))
+
+
+def test_an_itch_devlog_is_its_game(tmp_path):
+    path = opml(tmp_path, '<opml><body><outline xmlUrl="https://hempuli.itch.io/baba-is-you/devlog.rss"/></body></opml>')
+    assert read(path).entries == {"itch": ["https://hempuli.itch.io/baba-is-you"]}
+
+
+def test_an_old_username_feed_stays_a_feed(tmp_path):
+    url = "https://www.youtube.com/feeds/videos.xml?user=NASAtelevision"
+    path = opml(tmp_path, f'<opml><body><outline xmlUrl="{url}"/></body></opml>')
+    assert read(path).entries == {"feed": [url]}
+
 # what a file is
 
 @pytest.mark.parametrize(
@@ -459,6 +573,8 @@ def test_ruby_that_is_not_a_brewfile_entry_is_ignored(tmp_path):
         ("requirements.in", "requirements.txt"),
         ("requirements/base.txt", "requirements.txt"),
         ("pyproject.toml", "pyproject.toml"),
+        ("subscriptions.opml", "OPML"),
+        ("Feeds.OPML", "OPML"),
     ],
 )
 def test_a_file_is_known_by_its_name(tmp_path, name, kind):
@@ -467,7 +583,7 @@ def test_a_file_is_known_by_its_name(tmp_path, name, kind):
 
 @pytest.mark.parametrize("name", ["deps.json", "Brewfile.lock.json", "notes.txt", "constraints.txt"])
 def test_a_file_named_otherwise_needs_a_format(tmp_path, name):
-    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| requirements.txt \| pyproject.toml \| Brewfile\)"):
+    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| requirements.txt \| pyproject.toml \| Brewfile \| OPML\)"):
         file_kind(tmp_path / name)
 
 
@@ -588,6 +704,16 @@ def test_a_file_that_cannot_be_read_writes_nothing(config, project, capsys):
     assert main(["import", "-c", str(config), str(project / "package.json"), str(project / "nope.txt")]) == 1
     assert "Config error" in capsys.readouterr().out
     assert config.read_text(encoding="utf-8") == EXAMPLE_CONFIG
+
+
+def test_import_adds_a_feed_readers_subscriptions(config, tmp_path, capsys):
+    assert main(["import", "-c", str(config), str(opml(tmp_path))]) == 0
+    sources = load_config(config).sources
+    assert "https://blog.rust-lang.org/feed.xml" in sources["feed"]
+    assert "UCLA_DiR1FfKNvjuUpBHmylQ" in sources["youtube"]
+    out = capsys.readouterr().out
+    assert "Already watching 440 under steam" in out
+    assert sources["steam"][0] == 440 and len(sources["steam"]) == 2
 
 
 def test_import_without_a_file_is_a_usage_error(config, capsys):

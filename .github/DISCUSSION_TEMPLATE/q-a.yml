@@ -1,0 +1,24 @@
+# The file name must match the category's slug (q-a) for GitHub to use it.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If something is broken, a [bug report](https://github.com/Void1-1/youpdated/issues/new/choose)
+        gets it fixed sooner. [Troubleshooting](https://void1-1.github.io/youpdated/troubleshooting/)
+        may already answer it.
+
+        **Please don't paste API keys or tokens.**
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you're trying to do, and where you got stuck.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `youpdated --version`, or the app's version.

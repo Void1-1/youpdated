@@ -10,6 +10,35 @@ Use [GitHub's private vulnerability reporting](https://github.com/Void1-1/youpda
 
 Expect an acknowledgement within a week or so. This is a small project maintained in spare time and there is no guaranteed response window.
 
+## Verifying a release
+
+Since 0.1.1, every file on PyPI was uploaded by this repository's `release.yml`, through
+[Trusted Publishing](https://docs.pypi.org/trusted-publishers/), with no API token stored anywhere. Each
+of those files has a [PEP 740](https://peps.python.org/pep-0740/) attestation: a Sigstore-signed statement
+that ties its SHA-256 to the workflow run and commit that built it. PyPI serves it alongside the
+file, and [`pypi-attestations`](https://pypi.org/project/pypi-attestations/) checks it:
+
+```sh
+pip download youpdated==0.7.0b2 --no-deps -d dist
+pipx run pypi-attestations verify pypi --repository https://github.com/Void1-1/youpdated \
+    dist/youpdated-0.7.0b2-py3-none-any.whl
+```
+
+`pip hash dist/youpdated-0.7.0b2-py3-none-any.whl` prints a downloaded file's SHA-256, to compare with
+the one PyPI lists for it (under **Download files**, or at `https://pypi.org/pypi/youpdated/<version>/json`).
+
+Releases on GitHub are immutable, so a release's files can't be changed or swapped after it's published,
+and GitHub attests each of them.
+
+You can also verify a desktop app's download with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh release verify-asset app-macos-v0.11.0-beta.2 Youpdated-0.11.0-beta.2-macOS.dmg -R Void1-1/youpdated
+gh release verify-asset app-windows-v0.11.0-beta.2 Youpdated-0.11.0-beta.2-Windows-x64.zip -R Void1-1/youpdated
+```
+
+Release tags are signed, and GitHub marks them **Verified**.
+
 ## What's in scope
 
 Youpdated is a local CLI that reads public endpoints. The interesting attack surface is narrow but real:

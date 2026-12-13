@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Ask a question
+    url: https://github.com/Void1-1/youpdated/discussions/categories/q-a
+    about: How to do something, or if Youpdated can do that thing. Not sure if it's a bug? Ask here first.
   - name: Adding your own source
     url: https://void1-1.github.io/youpdated/adding-sources/
     about: A guide to writing a source, in-tree or as a separate package.

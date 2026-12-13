@@ -70,6 +70,9 @@ youpdated add pypi django --installed 5.1.4 # watch something, starting from the
 youpdated import package.json Brewfile # watch everything listed in dependency files
 youpdated import --test requirements.txt # show what it would add without writing
 youpdated import --format requirements.txt <(pip freeze) # a pipe works too
+youpdated import subscriptions.opml    # the feeds a feed reader exported
+youpdated export opml > youpdated.opml # what you watch that has a feed, for a feed reader
+youpdated export brewfile > Brewfile   # the Homebrew formulae and casks you watch
 youpdated scan --test                  # what's installed here that could be watched (needs youpdated[scanning])
 youpdated scan --only steam            # watch every installed Steam game
 youpdated scan                         # again later: keeps installed versions current
@@ -119,14 +122,26 @@ If the config is written in a way these can't edit safely, they refuse and say t
 
 `edit` opens the config in the [`settings.editor`](configuration.md#where-is-the-config) if set, then `$VISUAL`, then `$EDITOR`, then your device default text editor, and saves it once closed. Over SSH or without a desktop, the fallback is `nano` or `vi`. An editor that opens a window and returns immediately, like the defaults or `code`, is waited for: save, then press Enter in the cli. It edits a copy, so nothing is saved if the editor exits with an error. Before saving, common issues an editor or a paste can make are fixed and listed: smart quotes around a value (`“@NASA”`), a value starting with `@` or a backtick that needs quotes, and no-break or invisible spaces. The copy is checked with `check --test`: if it doesn't load or has an entry no source can read, it asks to edit again (keeping changes), save anyway, or discard. For an encrypted config, see [Encryption](encryption.md).
 
-`import` reads a `package.json`, `requirements.txt`, `pyproject.toml`, or `Brewfile` and adds what it lists. A file is recognized by its name (`requirements-dev.txt`, `requirements/base.txt`, and `~/.Brewfile` count); `--format` reads one named otherwise.
+`import` reads a `package.json`, `requirements.txt`, `pyproject.toml`, or `Brewfile` and adds what it lists, or feeds in a feed reader's OPML export. A file is recognized by its name (`requirements-dev.txt`, `requirements/base.txt`, `~/.Brewfile`, and any `.opml` count); `--format` reads one named otherwise.
 
 - **package.json**: `dependencies`, `devDependencies`, `optionalDependencies`, and `peerDependencies`, under `npm`. An alias (`npm:lodash@^4`) watches the package it installs.
 - **requirements.txt**: each requirement, under `pypi`, following `-r` includes. Versions, extras, and markers are dropped. A file that installs from another index (`--index-url`, `--no-index`) is skipped, since PyPI's package of the same name may be a different one; `--extra-index-url` is shown as a warning.
 - **pyproject.toml**: `[project]` `dependencies` and `optional-dependencies` extras, and every `[dependency-groups]` group, under `pypi`. A dependency uv gets elsewhere through `[tool.uv.sources]` (git, URL, path, workspace, or a non-PyPI index) is skipped. Any other uv index is shown as a warning. Dependencies the build backend fills in (`dynamic`) and Poetry's `[tool.poetry]` tables aren't read, with a warning.
 - **Brewfile**: `brew` lines as formulae and `cask` lines as casks, under `homebrew`.
+- **OPML**: every feed, in any folder, under `feed`. A YouTube channel's or playlist's feed goes under `youtube`, which keeps working through the YouTube feed's outages, and a feed another source is built for, like a Steam game's news, goes under that source. A GitHub repo's releases, tags, and commits feeds go under `git`, as one entry watching each kind, and an itch.io devlog under `itch`.
 
 If a dependency is found that no source can watch, it is listed as skipped: a dependency installed from a path, URL, git repo, editable install, formula from a third-party tap, or `mas` and `vscode` lines.
+
+`export FORMAT` prints what you watch as one of the files `import` reads, for another tool to use. Redirect it to a file with `youpdated export opml > youpdated.opml`. The format's name can be in any case. Nothing is fetched, and use `-s` to pick sources.
+
+- **OPML**: the feeds each target's source reads, for a feed reader: a `feed` or `sparkle` entry's URL, a Steam game's news, an itch.io game's devlog, a YouTube channel's or playlist's feed (one per kind with `include:`), and a GitHub repo's releases, tags, or commits feeds. Registries, browsers, web pages, and other forges have no feed a reader can follow, and are listed as left out. A YouTube `@handle` is exported only after a `check` has found its channel.
+- **Brewfile**: `homebrew` formulae as `brew` lines, then casks as `cask` lines, for `brew bundle`.
+- **requirements.txt**: `pypi` packages, one name per line, by their normalized names.
+- **package.json**: `npm` packages under `dependencies`, each as `*`, or its `tag:` if it has one.
+
+Only names and feeds are written, not versions or an entry's rules. `import` reads an export back as the same targets, except that a YouTube channel in OPML comes back by its id and an `include:` channel as its playlists.
+
+**The export isn't encrypted**, even when your config is, and lists what you follow.
 
 `scan` finds existing installed sources and adds them, the way `import` adds a file's dependencies. It needs the optional youpdated-scanning package: `youpdated extras install scanning` adds it, or `pipx install 'youpdated[scanning]'` for a new install. While the release with `scan` is a beta, pipx installs it only when asked: `pipx install 'youpdated[scanning]' --pip-args=--pre`. Each scanner runs only where it applies, and `--only` (repeatable) picks some:
 
@@ -227,3 +242,72 @@ To hear about what a scheduled run found without reading its log, set up [notifi
 ```
 
 If your config is encrypted, an unattended run needs the passphrase in the environment: see [Encryption at rest](encryption.md#unattended-runs).
+
+### On GitHub Actions
+
+A scheduled workflow can do the checking with no machine of your own, using [notifications](notifications.md) to tell you what it found. **Use a private repository.** The run's log lists what you watch and what's new, and in a public repository anyone can read it.
+
+1. Create a private repository, and add the config as an Actions secret named `YOUPDATED_YAML` (**Settings → Secrets and variables → Actions**). Paste the whole file, `notify:` webhooks included.
+2. Save this as `.github/workflows/youpdated.yml`:
+
+```yaml
+name: youpdated
+
+on:
+  schedule:
+    - cron: "17 9 * * *"    # 9:17 UTC daily, GitHub often delays runs on exact hours
+  workflow_dispatch:        # a Run workflow button, for testing
+
+concurrency: youpdated      # one run at a time
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install
+        run: pipx install youpdated
+
+      - name: Restore history
+        uses: actions/cache/restore@v6
+        with:
+          path: state.sqlite3
+          key: youpdated-state-${{ github.run_id }}
+          restore-keys: youpdated-state-
+
+      - name: Check
+        run: |
+          printf '%s\n' "$YOUPDATED_YAML" > youpdated.yaml
+          youpdated check -c youpdated.yaml --state state.sqlite3
+        env:
+          YOUPDATED_YAML: ${{ secrets.YOUPDATED_YAML }}
+          GITHUB_TOKEN: ${{ github.token }}   # raises GitHub's rate limit for git and winget
+
+      - name: Save history
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: state.sqlite3
+          key: youpdated-state-${{ github.run_id }}
+```
+
+The first run records a baseline, like anywhere else: run it once from the **Actions** tab, and the scheduled runs after it will report what's new. `GITHUB_TOKEN` is the workflow's own short-lived token, and only goes to `api.github.com`. Add `--fail-on-error` to `check` to have GitHub email you when a source fails.
+
+Some things to know:
+
+- **The history is kept in the Actions cache.** Each run saves a new copy and restores the latest one. GitHub will drop a cache that goes unused for 7 days, so an action scheduled for runs weekly, or longer, starts from a fresh baseline each time, and misses what came out in between checks. The cache is not encrypted unless your setup is.
+- **An encrypted config** can be committed to the repository instead, since it's unreadable without the key. Export a [keyfile](encryption.md#keyfiles), add it as a secret named `YOUPDATED_KEY`, add `- uses: actions/checkout@v7` as the first step, and replace the `Check` step's `run:` and `env:` with the following. The history is then encrypted too, in the cache.
+
+  ```yaml
+          run: |
+            install -m 600 /dev/null "$RUNNER_TEMP/key"
+            printf '%s\n' "$YOUPDATED_KEY" > "$RUNNER_TEMP/key"
+            YOUPDATED_KEYFILE="$RUNNER_TEMP/key" youpdated check -c config.yaml --state state.sqlite3
+          env:
+            YOUPDATED_KEY: ${{ secrets.YOUPDATED_KEY }}
+            GITHUB_TOKEN: ${{ github.token }}
+  ```
+
+- **Schedules can stop.** In a public repository, GitHub turns scheduled workflows off after 60 days without a commit, and they have to be turned back on in the Actions tab. Scheduled runs can also start late, or be skipped when GitHub is busy.
