@@ -47,7 +47,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "httpx[socks]>=0.27",
+    "httpx[socks]>=0.27,<1",
     "feedparser>=6.0.10,<7",
     "packaging>=22",
     "rich>=13.0",

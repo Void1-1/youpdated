@@ -73,6 +73,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- **Betas installed with `--pre` now run.** `pipx install --pip-args=--pre` also installed httpx's 1.0 development release, which Youpdated can't run on. httpx is now kept below 1.0, so `pipx upgrade youpdated` replaces it.
 - **Hints for optional packages now include the command for an existing install.** All now give the `youpdated extras install ...` and the command it runs for the particular installation.
 - **An unattended run on Windows no longer waits forever for a passphrase.** With stdin from `NUL` (Task Scheduler, or a script's `subprocess.DEVNULL`), Windows reports a terminal, so Youpdated asked for the passphrase on an empty console. It now says the passphrase variable is needed, as it does on macOS and Linux.
 - **A named config's passphrase variable** (`YOUPDATED_PASSPHRASE_<NAME>`) is no longer passed to notification commands or to the editor `youpdated edit` opens, as `YOUPDATED_PASSPHRASE` already wasn't.
