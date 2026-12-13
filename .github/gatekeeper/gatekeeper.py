@@ -19,6 +19,11 @@ a PR's code: it reads the diff as text, through the API.
 
 A maintainer who reopens one, or adds the "maintainer cleared" label, overrides
 closing: findings on it from then on are only reported.
+
+The issue triage workflow copies a PR's labels to the issues it closes, so a PR's
+"needs template" reaches its issue too. When the PR's description passes, the label
+comes off those issues as well, unless an issue fails its own form. Triage can't do
+this itself: a label removed with the workflow token starts no other workflow.
 """
 
 from __future__ import annotations
@@ -449,11 +454,23 @@ def maintainers(setting: str, owner: str) -> list[str]:
 
 
 class GitHub:
-    def __init__(self, token: str, repo: str, api: str = "https://api.github.com") -> None:
+    def __init__(self, token: str, repo: str, api: str = "https://api.github.com",
+                 graphql_url: str = "https://api.github.com/graphql") -> None:
         self.token, self.repo, self.api = token, repo, api.rstrip("/")
+        self.graphql_url = graphql_url
 
     def request(self, method: str, path: str, body: Any = None) -> Any:
         url = f"{self.api}{path}" if path.startswith("/") else f"{self.api}/repos/{self.repo}/{path}"
+        return self._send(method, url, body)
+
+    def graphql(self, query: str, **variables: Any) -> Any:
+        """A query's `data`. GraphQL answers errors with a 200, so they're raised here."""
+        answer = self._send("POST", self.graphql_url, {"query": query, "variables": variables})
+        if answer.get("errors"):
+            raise RuntimeError(f"GraphQL: {answer['errors']}")
+        return answer["data"]
+
+    def _send(self, method: str, url: str, body: Any) -> Any:
         request = urllib.request.Request(
             url, method=method, data=None if body is None else json.dumps(body).encode(),
             headers={
@@ -520,6 +537,51 @@ def label(gh: GitHub, number: int, have: set[str], name: str, on: bool) -> None:
         gh.request("DELETE", f"issues/{number}/labels/{urllib.parse.quote(name)}")
 
 
+def form_problems(body: str, form: Form | None) -> list[str]:
+    """What an issue is missing from `form`, the form it was written from"""
+    return issue_problems(body, form) if form else ["It doesn't follow an issue form."]
+
+
+CLOSING_ISSUES = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      closingIssuesReferences(first: 50) {
+        nodes {
+          number state body authorAssociation
+          author { __typename login }
+          repository { nameWithOwner }
+          labels(first: 100) { nodes { name } }
+        }
+      }
+    }
+  }
+}"""
+
+
+def clear_closed_issues(gh: GitHub, number: int) -> list[str]:
+    """Takes "needs template" off the open issues PR `number` closes, once its description passes.
+
+    Issue triage copied it there from the PR. An issue that fails its own form keeps it.
+    """
+    owner, name = gh.repo.split("/")
+    pr = gh.graphql(CLOSING_ISSUES, owner=owner, name=name, number=number)["repository"]["pullRequest"]
+    forms = load_forms()
+    report = []
+    for issue in pr["closingIssuesReferences"]["nodes"]:
+        if (issue["state"] != "OPEN" or issue["repository"]["nameWithOwner"] != gh.repo
+                or NEEDS_TEMPLATE not in {l["name"] for l in issue["labels"]["nodes"]}):
+            continue
+        author = issue["author"] or {"__typename": "User", "login": "ghost"}
+        user = {"login": author["login"], "type": "Bot" if author["__typename"] == "Bot" else "User"}
+        body = issue["body"] or ""
+        if not can_write(gh, user, issue["authorAssociation"]) and form_problems(body, match_form(body, forms)):
+            continue
+        label(gh, issue["number"], {NEEDS_TEMPLATE}, NEEDS_TEMPLATE, False)
+        report.append(f"#{issue['number']}: {NEEDS_TEMPLATE} cleared, as #{number} passes")
+    return report
+
+
 def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str]:
     pr = event["pull_request"]
     number = pr["number"]
@@ -553,13 +615,14 @@ def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str
                                               mention=mention if new else [], pinged=pinged | new))
     label(gh, number, have, NEEDS_TEMPLATE, bool(template))
     label(gh, number, have, SECURITY_REVIEW, bool(findings))
+    cleared_issues = [] if template else clear_closed_issues(gh, number)
     closing = any(f.level == CLOSE for f in findings)
     if closing:
         gh.request("PATCH", f"pulls/{number}", {"state": "closed"})
 
     report = [f"#{number}: {'closed' if closing else 'open'}"]
     report += [f"template: {p}" for p in template] + [f"{f.level}: {f.text}" for f in findings]
-    return report
+    return report + cleared_issues
 
 
 def handle_issue(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str]:
@@ -579,7 +642,7 @@ def handle_issue(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[
 
     body = issue.get("body") or ""
     form = match_form(body, load_forms())
-    problems = issue_problems(body, form) if form else ["It doesn't follow an issue form."]
+    problems = form_problems(body, form)
     closing = form is None and event["action"] == "opened" and CLEARED not in have
 
     existing = our_comment(gh, number)
@@ -597,7 +660,8 @@ def handle_issue(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[
 def main() -> int:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     gh = GitHub(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
-                os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+                os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+                os.environ.get("GITHUB_GRAPHQL_URL", "https://api.github.com/graphql"))
     mention = maintainers(os.environ.get("MAINTAINERS", ""), event["repository"]["owner"]["login"])
     name = os.environ["GITHUB_EVENT_NAME"]
     if name == "pull_request_target":

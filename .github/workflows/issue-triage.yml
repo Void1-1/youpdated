@@ -26,6 +26,9 @@ name: issue triage
 #                                           PRs close it, the issue only gets labels
 #                                           they all have, and they get none from it
 #
+# The one exception: once a PR's description passes, the gatekeeper takes the "needs
+# template" this copied off the issues it closes (see .github/gatekeeper/gatekeeper.py).
+#
 # pull_request_target runs this file from main, with a token that can write to
 # issues even for PRs from forks. Nothing here checks out or runs PR code.
 

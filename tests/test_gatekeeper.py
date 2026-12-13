@@ -278,6 +278,73 @@ def test_an_issue_without_a_form_is_closed_with_a_pointer_to_the_forms():
     assert "https://github.com/o/r/issues/new/choose" in body and "cc @someone" in body
 
 
+class FakeGitHub:
+    """Answers the closing-issues query with `issues` and records the requests made"""
+
+    repo = "o/r"
+
+    def __init__(self, *issues: dict, writers: tuple[str, ...] = ()) -> None:
+        self.issues, self.writers, self.calls = list(issues), writers, []
+
+    def graphql(self, query: str, **variables):
+        assert variables == {"owner": "o", "name": "r", "number": 7}
+        return {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": self.issues}}}}
+
+    def request(self, method: str, path: str, body=None):
+        self.calls.append((method, path))
+        if path.startswith("collaborators/"):
+            login = path.split("/")[1]
+            if login not in self.writers:
+                raise gk.urllib.error.HTTPError(path, 404, "Not Found", {}, None)  # type: ignore[arg-type]
+            return {"role_name": "write", "permission": "write"}
+        return None
+
+
+def closed_issue(number: int, *, labels=("needs template",), body: str = "", login: str = "someone",
+                 association: str = "NONE", state: str = "OPEN", repo: str = "o/r",
+                 kind: str = "User") -> dict:
+    return {"number": number, "state": state, "body": body, "authorAssociation": association,
+            "author": {"__typename": kind, "login": login}, "repository": {"nameWithOwner": repo},
+            "labels": {"nodes": [{"name": name} for name in labels]}}
+
+
+def removed(gh: FakeGitHub) -> list[str]:
+    return [path for method, path in gh.calls if method == "DELETE"]
+
+
+def test_needs_template_comes_off_the_issues_a_passing_pr_closes():
+    gh = FakeGitHub(closed_issue(135, association="OWNER"),
+                    closed_issue(136, login="writer"),
+                    closed_issue(137, body=rendered(FORMS[0])), writers=("writer",))
+    report = gk.clear_closed_issues(gh, 7)  # type: ignore[arg-type]
+    assert removed(gh) == [f"issues/{n}/labels/needs%20template" for n in (135, 136, 137)]
+    assert report == [f"#{n}: needs template cleared, as #7 passes" for n in (135, 136, 137)]
+
+
+def test_an_issue_that_fails_its_own_form_keeps_needs_template():
+    form = FORMS[0]
+    required = next(f.label for f in form.fields if f.required and f.kind != "checkboxes")
+    gh = FakeGitHub(closed_issue(138, body=rendered(form, skip=required)),
+                    closed_issue(139, body="no form at all"))
+    assert gk.clear_closed_issues(gh, 7) == []  # type: ignore[arg-type]
+    assert removed(gh) == []
+
+
+def test_issues_without_the_label_closed_or_elsewhere_are_left_alone():
+    gh = FakeGitHub(closed_issue(1, labels=("good first issue",), association="OWNER"),
+                    closed_issue(2, state="CLOSED", association="OWNER"),
+                    closed_issue(3, repo="o/other", association="OWNER"))
+    assert gk.clear_closed_issues(gh, 7) == []  # type: ignore[arg-type]
+    assert gh.calls == []
+
+
+def test_a_deleted_authors_issue_is_checked_against_its_form():
+    issue = closed_issue(140, body="no form at all")
+    issue["author"] = None
+    gh = FakeGitHub(issue)
+    assert gk.clear_closed_issues(gh, 7) == []  # type: ignore[arg-type]
+
+
 def test_maintainers_setting():
     assert gk.maintainers("", "owner") == ["owner"]
     assert gk.maintainers("@a, b  org/team", "owner") == ["a", "b", "org/team"]
