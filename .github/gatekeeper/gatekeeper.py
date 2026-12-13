@@ -6,6 +6,9 @@ date, a few labels, and for the worst cases by closing. It never checks out or r
 a PR's code: it reads the diff as text, through the API.
 
     PR description without a section of the template -> "needs template" + comment
+    PR into the default branch with a commit that    -> "needs signing" + comment
+      has no verified signature (the branch's rules
+      take only verified commits)
     Issue with an empty required field of its form   -> "needs template" + comment
     Issue that follows no form (blank issues are off,
       so it was sent through the API)                -> closed as not planned
@@ -19,6 +22,11 @@ a PR's code: it reads the diff as text, through the API.
 
 A maintainer who reopens one, or adds the "maintainer cleared" label, overrides
 closing: findings on it from then on are only reported.
+
+The issue triage workflow copies a PR's labels to the issues it closes, so a PR's
+"needs template" reaches its issue too. When the PR's description passes, the label
+comes off those issues as well, unless an issue fails its own form. Triage can't do
+this itself: a label removed with the workflow token starts no other workflow.
 """
 
 from __future__ import annotations
@@ -34,7 +42,7 @@ import urllib.request
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterator, Sequence
 
 import yaml
 
@@ -43,13 +51,20 @@ PR_TEMPLATE = ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md"
 ISSUE_FORMS = ROOT / ".github" / "ISSUE_TEMPLATE"
 
 NEEDS_TEMPLATE = "needs template"
+NEEDS_SIGNING = "needs signing"
 SECURITY_REVIEW = "security review"
 CLEARED = "maintainer cleared"
 LABELS = {
     NEEDS_TEMPLATE: ("fbca04", "Missing part of the PR template or issue form"),
+    NEEDS_SIGNING: ("fbca04", "Has commits without a verified signature"),
     SECURITY_REVIEW: ("b60205", "Gatekeeper found something a maintainer should look at"),
     CLEARED: ("0e8a16", "A maintainer looked: gatekeeper reports but won't close"),
 }
+
+# Unsigned commits named in the comment before the rest are only counted
+UNSIGNED_SHOWN = 10
+SIGNING_GUIDE = ("https://docs.github.com/en/authentication/managing-commit-signature-verification/"
+                 "about-commit-signature-verification")
 
 # The sections of PULL_REQUEST_TEMPLATE.md a description has to fill
 PR_SECTIONS = ("What this changes", "Why", "How it was verified")
@@ -302,6 +317,12 @@ def pr_template_problems(body: str, paths: list[str]) -> list[str]:
     return problems
 
 
+def unsigned_commits(commits: list[dict[str, Any]]) -> list[str]:
+    """Short SHAs of the commits GitHub doesn't show as verified: unsigned, or signed by a key it can't match"""
+    return [c["sha"][:7] for c in commits
+            if not ((c.get("commit") or {}).get("verification") or {}).get("verified")]
+
+
 @dataclass(frozen=True)
 class Field:
     label: str
@@ -400,17 +421,28 @@ def _footer(mention: list[str], pinged: set[str]) -> list[str]:
 
 
 def pr_comment(repo: str, template: list[str], findings: list[Finding], *, was_cleared: bool,
-               mention: list[str], pinged: set[str]) -> str:
+               mention: list[str], pinged: set[str], unsigned: Sequence[str] = (), base: str = "main") -> str:
     parts = [MARKER]
     closes = [f.text for f in findings if f.level == CLOSE]
     flags = [f.text for f in findings if f.level == FLAG]
-    if not template and not findings:
+    if not template and not findings and not unsigned:
         parts.append("Everything checks out now. Thanks!")
     if template:
         link = f"https://github.com/{repo}/blob/main/.github/PULL_REQUEST_TEMPLATE.md"
         parts.append(f"Thanks for the pull request! The description is missing parts of the "
                      f"[template]({link}), which say what a reviewer needs to know:\n\n{_bullets(template)}\n\n"
                      "Editing the description runs this check again.")
+    if unsigned:
+        shown = ", ".join(f"`{sha}`" for sha in unsigned[:UNSIGNED_SHOWN])
+        if len(unsigned) > UNSIGNED_SHOWN:
+            shown += f", and {len(unsigned) - UNSIGNED_SHOWN} more"
+        some = "This commit doesn't" if len(unsigned) == 1 else f"These {len(unsigned)} commits don't"
+        parts.append(f"{some} have a verified signature, and `{base}` only takes commits that do: {shown}. "
+                     "`Signed-off-by` lines are a different thing and don't count. Any SSH or GPG key added "
+                     f"to your GitHub account as a signing key works ([GitHub's guide]({SIGNING_GUIDE})). "
+                     "With signing set up (`git config commit.gpgsign true`), rebasing onto the latest "
+                     f"`{base}` with `git rebase -S` signs each commit as it goes; then force-push. Squashing "
+                     "to one signed commit is fine too. Pushing runs this check again.")
     if closes:
         parts.append("**This was closed automatically**, because ordinary contributions almost never do "
                      f"this:\n\n{_bullets(closes)}\n\nA maintainer has been told and will reopen it if it's "
@@ -449,11 +481,23 @@ def maintainers(setting: str, owner: str) -> list[str]:
 
 
 class GitHub:
-    def __init__(self, token: str, repo: str, api: str = "https://api.github.com") -> None:
+    def __init__(self, token: str, repo: str, api: str = "https://api.github.com",
+                 graphql_url: str = "https://api.github.com/graphql") -> None:
         self.token, self.repo, self.api = token, repo, api.rstrip("/")
+        self.graphql_url = graphql_url
 
     def request(self, method: str, path: str, body: Any = None) -> Any:
         url = f"{self.api}{path}" if path.startswith("/") else f"{self.api}/repos/{self.repo}/{path}"
+        return self._send(method, url, body)
+
+    def graphql(self, query: str, **variables: Any) -> Any:
+        """A query's `data`. GraphQL answers errors with a 200, so they're raised here."""
+        answer = self._send("POST", self.graphql_url, {"query": query, "variables": variables})
+        if answer.get("errors"):
+            raise RuntimeError(f"GraphQL: {answer['errors']}")
+        return answer["data"]
+
+    def _send(self, method: str, url: str, body: Any) -> Any:
         request = urllib.request.Request(
             url, method=method, data=None if body is None else json.dumps(body).encode(),
             headers={
@@ -520,6 +564,51 @@ def label(gh: GitHub, number: int, have: set[str], name: str, on: bool) -> None:
         gh.request("DELETE", f"issues/{number}/labels/{urllib.parse.quote(name)}")
 
 
+def form_problems(body: str, form: Form | None) -> list[str]:
+    """What an issue is missing from `form`, the form it was written from"""
+    return issue_problems(body, form) if form else ["It doesn't follow an issue form."]
+
+
+CLOSING_ISSUES = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      closingIssuesReferences(first: 50) {
+        nodes {
+          number state body authorAssociation
+          author { __typename login }
+          repository { nameWithOwner }
+          labels(first: 100) { nodes { name } }
+        }
+      }
+    }
+  }
+}"""
+
+
+def clear_closed_issues(gh: GitHub, number: int) -> list[str]:
+    """Takes "needs template" off the open issues PR `number` closes, once its description passes.
+
+    Issue triage copied it there from the PR. An issue that fails its own form keeps it.
+    """
+    owner, name = gh.repo.split("/")
+    pr = gh.graphql(CLOSING_ISSUES, owner=owner, name=name, number=number)["repository"]["pullRequest"]
+    forms = load_forms()
+    report = []
+    for issue in pr["closingIssuesReferences"]["nodes"]:
+        if (issue["state"] != "OPEN" or issue["repository"]["nameWithOwner"] != gh.repo
+                or NEEDS_TEMPLATE not in {l["name"] for l in issue["labels"]["nodes"]}):
+            continue
+        author = issue["author"] or {"__typename": "User", "login": "ghost"}
+        user = {"login": author["login"], "type": "Bot" if author["__typename"] == "Bot" else "User"}
+        body = issue["body"] or ""
+        if not can_write(gh, user, issue["authorAssociation"]) and form_problems(body, match_form(body, forms)):
+            continue
+        label(gh, issue["number"], {NEEDS_TEMPLATE}, NEEDS_TEMPLATE, False)
+        report.append(f"#{issue['number']}: {NEEDS_TEMPLATE} cleared, as #{number} passes")
+    return report
+
+
 def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str]:
     pr = event["pull_request"]
     number = pr["number"]
@@ -544,22 +633,30 @@ def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str
     if was_cleared:
         findings = cleared(findings)
     template = [] if pr.get("draft") else pr_template_problems(pr.get("body") or "", [f["filename"] for f in files])
+    # The default branch's rules take only verified commits. The commits API lists at most 250
+    base = pr["base"]["ref"]
+    unsigned = ([] if pr.get("draft") or base != event["repository"]["default_branch"]
+                else unsigned_commits(gh.pages(f"pulls/{number}/commits", limit=3)))
 
     existing = our_comment(gh, number)
     pinged = read_state(existing.get("body") if existing else None)
     new = {fingerprint(f.key) for f in findings} - pinged
-    if existing or template or findings:
+    if existing or template or findings or unsigned:
         post(gh, number, existing, pr_comment(gh.repo, template, findings, was_cleared=was_cleared,
-                                              mention=mention if new else [], pinged=pinged | new))
+                                              mention=mention if new else [], pinged=pinged | new,
+                                              unsigned=unsigned, base=base))
     label(gh, number, have, NEEDS_TEMPLATE, bool(template))
+    label(gh, number, have, NEEDS_SIGNING, bool(unsigned))
     label(gh, number, have, SECURITY_REVIEW, bool(findings))
+    cleared_issues = [] if template else clear_closed_issues(gh, number)
     closing = any(f.level == CLOSE for f in findings)
     if closing:
         gh.request("PATCH", f"pulls/{number}", {"state": "closed"})
 
     report = [f"#{number}: {'closed' if closing else 'open'}"]
     report += [f"template: {p}" for p in template] + [f"{f.level}: {f.text}" for f in findings]
-    return report
+    report += [f"unsigned: {sha}" for sha in unsigned]
+    return report + cleared_issues
 
 
 def handle_issue(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str]:
@@ -579,7 +676,7 @@ def handle_issue(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[
 
     body = issue.get("body") or ""
     form = match_form(body, load_forms())
-    problems = issue_problems(body, form) if form else ["It doesn't follow an issue form."]
+    problems = form_problems(body, form)
     closing = form is None and event["action"] == "opened" and CLEARED not in have
 
     existing = our_comment(gh, number)
@@ -597,7 +694,8 @@ def handle_issue(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[
 def main() -> int:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     gh = GitHub(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
-                os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+                os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+                os.environ.get("GITHUB_GRAPHQL_URL", "https://api.github.com/graphql"))
     mention = maintainers(os.environ.get("MAINTAINERS", ""), event["repository"]["owner"]["login"])
     name = os.environ["GITHUB_EVENT_NAME"]
     if name == "pull_request_target":
