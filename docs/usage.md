@@ -143,7 +143,7 @@ Only names and feeds are written, not versions or an entry's rules. `import` rea
 
 **The export isn't encrypted**, even when your config is, and lists what you follow.
 
-`scan` finds existing installed sources and adds them, the way `import` adds a file's dependencies. It needs the optional youpdated-scanning package: `youpdated extras install scanning` adds it, or `pipx install 'youpdated[scanning]'` for a new install. While the release with `scan` is a beta, pipx installs it only when asked: `pipx install 'youpdated[scanning]' --pip-args=--pre`. Each scanner runs only where it applies, and `--only` (repeatable) picks some:
+`scan` finds existing installed sources and adds them, the way `import` adds a file's dependencies. It needs the optional youpdated-scanning package: `youpdated extras install scanning` adds it, or `pipx install 'youpdated[scanning]'` for a new install. Each scanner runs only where it applies, and `--only` (repeatable) picks some:
 
 - **steam**: games in every Steam library, from their app manifests. On macOS, a library on another drive (`/Volumes/...`) or in Desktop, Documents, Downloads, or iCloud Drive is passed over with a warning, because macOS asks before the terminal can read those. `scan --only steam` reads it, after macOS asks you.
 - **modrinth**: Minecraft modpacks and mods from the Modrinth App, under `modrinth`. An instance installed from a modpack adds the pack, not the mods within. Each mod, resource pack, or shader you added from Modrinth to an instance is added with that instance's Minecraft version as `game_versions:`, and a mod with its loader as `loaders:`, so only versions that fit the instance are reported: `{project: create, loaders: neoforge, game_versions: 1.21.1}`.

@@ -27,8 +27,6 @@ youpdated scan
 youpdated scan --only steam --only apps   # certain scanners
 ```
 
-While the Youpdated release with `scan` is a beta, add `--pip-args=--pre` to `pipx install`.
-
 Scanning is local only. It reads files and the Modrinth App's database, runs package managers already installed and Spotlight's `mdls`, and makes no network requests on its own.
 
 - winget isn't run, because `winget export` refreshes its index over the network when that's over 15 minutes old.

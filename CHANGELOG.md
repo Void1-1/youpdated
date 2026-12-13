@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-14
+
 ### Added
 
 - **`youpdated migrate`, run before v1.0.0.** v1.0.0 drops conversions and migrations from older beta versions, and reads only configs and history in the v1 format, so v0.7.0 is the release to convert them. `migrate` updates every config in the app folder and its history (or one with `-c`), and keeps comments and layout. It moves the default `config.yaml` and `state.sqlite3` from before named configs into `configs/` and `history/`, moves settings still at the top level under `settings:`, lists `github:` entries under `git:`, upgrades the history, and marks both as the v1 format. `--test` lists the changes without making them. Until it's run `check` will have warnings. The engine runs the same steps the first time it opens a config and history, so the Mac and Windows apps migrate automatically. See [Upgrading to v1](https://void1-1.github.io/youpdated/configuration/#upgrading-to-v1).
@@ -340,6 +342,7 @@ First release.
 - Firefox publishes current versions, so it reports one item per channel.
 - Edge exposes release notes only for the stable and beta channels. (But like, it's Edge, why do you want to know when it updates?)
 
+[0.7.0]: https://github.com/Void1-1/youpdated/releases/tag/v0.7.0
 [0.6.0]: https://github.com/Void1-1/youpdated/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Void1-1/youpdated/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Void1-1/youpdated/releases/tag/v0.4.0
