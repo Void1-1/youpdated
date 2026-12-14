@@ -103,7 +103,7 @@ body:
     attributes:
       label: Youpdated version
       description: The output of `youpdated --version`.
-      placeholder: youpdated 0.6.0
+      placeholder: youpdated 0.7.0
     validations:
       required: true
 

@@ -54,9 +54,9 @@ git push -u origin my-change
 gh pr create --fill
 ```
 
-CI runs the suite on Linux, macOS, and Windows across Python 3.11–3.14. All 13 jobs must be green, along with the `skip-actions label` check, and the branch must be up to date with `main`. No review approvals are required.
+CI runs the suite on Linux, macOS, and Windows across Python 3.11–3.14. All 13 jobs must be green, along with the `skip-actions label` check, and the branch must be up to date with `main`. A maintainer's approval is required.
 
-Every commit on `main` must be [verified](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) (signed with GPG, SSH, or S/MIME). If a PR's commits aren't signed, it can still be squash-merged.
+Every commit on `main` must be [verified](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) (signed with GPG, SSH, or S/MIME), so a PR with an unsigned commit can't be merged. With signing set up (`git config commit.gpgsign true`), `git rebase -S` onto the latest `main` signs a branch's commits; then force-push. To have `git push` refuse unsigned commits and tags before GitHub does, turn on the repository's hook with `git config core.hooksPath .githooks`.
 
 To open a PR before it's ready without running CI on every push, add the `skip-actions` label. CI is skipped while it's on, and the PR can't be merged. Remove the label to run CI.
 
@@ -129,10 +129,10 @@ Publishing is done by [.github/workflows/release.yml](.github/workflows/release.
 [scanning/](scanning/) is its own PyPI package, `youpdated-scanning`, with its own version in `scanning/pyproject.toml` and `__version__` in `scanning/youpdated_scanning/__init__.py`. [.github/workflows/scanning-release.yml](.github/workflows/scanning-release.yml) publishes it from a GitHub Release tagged `scanning-v<version>`. Its wheel is installed with `youpdated` from PyPI before uploading, so release the `youpdated` version required first.
 
 ```sh
-git tag -s scanning-v0.1.0 -m "youpdated-scanning 0.1.0"
-git verify-tag scanning-v0.1.0
-git push origin scanning-v0.1.0
-gh release create scanning-v0.1.0 --verify-tag --notes-from-tag --latest=false
+git tag -s scanning-v0.2.0 -m "youpdated-scanning 0.2.0"
+git verify-tag scanning-v0.2.0
+git push origin scanning-v0.2.0
+gh release create scanning-v0.2.0 --verify-tag --notes-from-tag --latest=false
 ```
 
 `--latest=false` keeps the CLI's release as the repo's latest. The `pypi` environment has to allow `scanning-v*` tags, and PyPI needs a trusted publisher for `youpdated-scanning` naming `scanning-release.yml` and the `pypi` environment.
