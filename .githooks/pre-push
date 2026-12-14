@@ -1,0 +1,47 @@
+#!/bin/sh
+# Refuses to push an unsigned commit or tag.
+# `main` only takes verified commits and releases need signed tags (CONTRIBUTING.md), so this catches one before GitHub. 
+# Turn it on with `git config core.hooksPath .githooks`, and skip it once with `git push --no-verify`.
+#
+# Only commits the remote doesn't have yet are checked. An uncheckable signature passes:
+# GitHub checks it. No signature (`N`) and a bad one (`B`) don't.
+
+remote="$1"
+if git remote get-url "$remote" >/dev/null 2>&1; then
+  known="--remotes=$remote"
+else
+  known="--remotes"
+fi
+
+status=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+
+  case "$local_ref" in
+    refs/tags/*)
+      tag=${local_ref#refs/tags/}
+      if [ "$(git cat-file -t "$local_sha")" != tag ]; then
+        echo "pre-push: tag $tag is a lightweight tag, which can't be signed; make it with \`git tag -s\`" >&2
+        status=1
+      elif ! git verify-tag "$local_sha" >/dev/null 2>&1; then
+        echo "pre-push: tag $tag isn't signed, or its signature doesn't check out (\`git verify-tag $tag\`)" >&2
+        status=1
+      fi
+      ;;
+  esac
+
+  for commit in $(git rev-list "$local_sha^{commit}" --not $known); do
+    case "$(git log -1 --format=%G? "$commit")" in
+      N) why="isn't signed" ;;
+      B) why="has a bad signature" ;;
+      *) continue ;;
+    esac
+    echo "pre-push: $(git log -1 --format='%h %s' "$commit") $why" >&2
+    status=1
+  done
+done
+
+if [ "$status" -ne 0 ]; then
+  echo "pre-push: sign them first, for example \`git rebase -S <base>\` for commits, then push again" >&2
+fi
+exit "$status"

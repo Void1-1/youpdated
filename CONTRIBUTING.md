@@ -54,9 +54,9 @@ git push -u origin my-change
 gh pr create --fill
 ```
 
-CI runs the suite on Linux, macOS, and Windows across Python 3.11–3.14. All 13 jobs must be green, along with the `skip-actions label` check, and the branch must be up to date with `main`. No review approvals are required.
+CI runs the suite on Linux, macOS, and Windows across Python 3.11–3.14. All 13 jobs must be green, along with the `skip-actions label` check, and the branch must be up to date with `main`. A maintainer's approval is required.
 
-Every commit on `main` must be [verified](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) (signed with GPG, SSH, or S/MIME). If a PR's commits aren't signed, it can still be squash-merged.
+Every commit on `main` must be [verified](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) (signed with GPG, SSH, or S/MIME), so a PR with an unsigned commit can't be merged. With signing set up (`git config commit.gpgsign true`), `git rebase -S` onto the latest `main` signs a branch's commits; then force-push. To have `git push` refuse unsigned commits and tags before GitHub does, turn on the repository's hook with `git config core.hooksPath .githooks`.
 
 To open a PR before it's ready without running CI on every push, add the `skip-actions` label. CI is skipped while it's on, and the PR can't be merged. Remove the label to run CI.
 
