@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-14
+
 ### Added
 
 - **`youpdated migrate`, run before v1.0.0.** v1.0.0 drops conversions and migrations from older beta versions, and reads only configs and history in the v1 format, so v0.7.0 is the release to convert them. `migrate` updates every config in the app folder and its history (or one with `-c`), and keeps comments and layout. It moves the default `config.yaml` and `state.sqlite3` from before named configs into `configs/` and `history/`, moves settings still at the top level under `settings:`, lists `github:` entries under `git:`, upgrades the history, and marks both as the v1 format. `--test` lists the changes without making them. Until it's run `check` will have warnings. The engine runs the same steps the first time it opens a config and history, so the Mac and Windows apps migrate automatically. See [Upgrading to v1](https://void1-1.github.io/youpdated/configuration/#upgrading-to-v1).
@@ -71,6 +73,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- **Betas installed with `--pre` now run.** `pipx install --pip-args=--pre` also installed httpx's 1.0 development release, which Youpdated can't run on. httpx is now kept below 1.0, so `pipx upgrade youpdated` replaces it.
 - **Hints for optional packages now include the command for an existing install.** All now give the `youpdated extras install ...` and the command it runs for the particular installation.
 - **An unattended run on Windows no longer waits forever for a passphrase.** With stdin from `NUL` (Task Scheduler, or a script's `subprocess.DEVNULL`), Windows reports a terminal, so Youpdated asked for the passphrase on an empty console. It now says the passphrase variable is needed, as it does on macOS and Linux.
 - **A named config's passphrase variable** (`YOUPDATED_PASSPHRASE_<NAME>`) is no longer passed to notification commands or to the editor `youpdated edit` opens, as `YOUPDATED_PASSPHRASE` already wasn't.
@@ -340,6 +343,7 @@ First release.
 - Firefox publishes current versions, so it reports one item per channel.
 - Edge exposes release notes only for the stable and beta channels. (But like, it's Edge, why do you want to know when it updates?)
 
+[0.7.0]: https://github.com/Void1-1/youpdated/releases/tag/v0.7.0
 [0.6.0]: https://github.com/Void1-1/youpdated/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Void1-1/youpdated/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Void1-1/youpdated/releases/tag/v0.4.0

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "youpdated-scanning"
-version = "0.1.0"
+version = "0.2.0"
 description = "Find installed sources on this machine and watch them with Youpdated"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -22,7 +22,7 @@ classifiers = [
     "Topic :: Utilities",
     "Typing :: Typed",
 ]
-dependencies = ["youpdated>=0.7.0b2"]
+dependencies = ["youpdated>=0.7.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]

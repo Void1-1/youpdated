@@ -129,10 +129,10 @@ Publishing is done by [.github/workflows/release.yml](.github/workflows/release.
 [scanning/](scanning/) is its own PyPI package, `youpdated-scanning`, with its own version in `scanning/pyproject.toml` and `__version__` in `scanning/youpdated_scanning/__init__.py`. [.github/workflows/scanning-release.yml](.github/workflows/scanning-release.yml) publishes it from a GitHub Release tagged `scanning-v<version>`. Its wheel is installed with `youpdated` from PyPI before uploading, so release the `youpdated` version required first.
 
 ```sh
-git tag -s scanning-v0.1.0 -m "youpdated-scanning 0.1.0"
-git verify-tag scanning-v0.1.0
-git push origin scanning-v0.1.0
-gh release create scanning-v0.1.0 --verify-tag --notes-from-tag --latest=false
+git tag -s scanning-v0.2.0 -m "youpdated-scanning 0.2.0"
+git verify-tag scanning-v0.2.0
+git push origin scanning-v0.2.0
+gh release create scanning-v0.2.0 --verify-tag --notes-from-tag --latest=false
 ```
 
 `--latest=false` keeps the CLI's release as the repo's latest. The `pypi` environment has to allow `scanning-v*` tags, and PyPI needs a trusted publisher for `youpdated-scanning` naming `scanning-release.yml` and the `pypi` environment.

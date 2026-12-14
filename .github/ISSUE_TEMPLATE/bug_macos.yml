@@ -47,7 +47,7 @@ body:
     attributes:
       label: App and engine version
       description: App version and Engine version, from the bottom of Settings.
-      placeholder: App 0.10.0, Engine 0.6.0
+      placeholder: App 0.11.0, Engine 0.7.0
     validations:
       required: true
 
