@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Dependency import from `go.mod`** (#136). `youpdated import` reads a Go module's `go.mod`: `require` lines and `require ( ... )` blocks are added under `go`, while `// indirect` requirements are left out with a warning; a module a `replace` directive points at a local path is skipped, and one replaced by another module is watched as the original with a warning.
+
 ## [0.7.0] — 2026-12-14
 
 ### Added
