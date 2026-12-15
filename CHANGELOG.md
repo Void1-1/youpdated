@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Dependency import from `composer.json`** (#137). `youpdated import` reads a PHP project's `composer.json`: `require` and `require-dev` packages are added under `packagist`, platform packages (`php`, `ext-*`, `lib-*`, `composer`, `composer-plugin-api`, `composer-runtime-api`, `hhvm`) and packages when Packagist is disabled are skipped, and non-Packagist `repositories` entries are shown as warnings.
+
 ## [0.7.0] — 2026-12-14
 
 ### Added
