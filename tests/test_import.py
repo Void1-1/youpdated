@@ -1,4 +1,4 @@
-"""`import`: entries read from a package.json, requirements.txt, pyproject.toml, or Brewfile"""
+"""`import`: entries read from a package.json, requirements.txt, pyproject.toml, Cargo.toml, or Brewfile"""
 
 from __future__ import annotations
 
@@ -395,6 +395,195 @@ def test_entries_of_the_wrong_type_are_ignored(tmp_path):
     )
     assert read(path).entries == {"pypi": ["mypy"]}
 
+# Cargo.toml
+
+def cargo_toml(tmp_path, text: str) -> Path:
+    path = tmp_path / "Cargo.toml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_dependency_sections_are_read_once(tmp_path):
+    path = cargo_toml(
+        tmp_path,
+        "[dependencies]\n"
+        'serde = "1"\n'
+        "[dev-dependencies]\n"
+        'tempfile = "3"\n'
+        "[build-dependencies]\n"
+        'cc = "1"\n'
+        "[target.'cfg(unix)'.dependencies]\n"
+        'libc = "0.2"\n'
+        "[target.'cfg(windows)'.dev-dependencies]\n"
+        'winapi = "0.3"\n'
+        "[workspace.dependencies]\n"
+        'anyhow = "1"\n',
+    )
+    found = read(path)
+    assert found.entries == {"crates": ["serde", "tempfile", "cc", "libc", "winapi", "anyhow"]}
+    assert found.skipped == []
+    assert found.warnings == []
+
+
+def test_cargo_underscore_dependency_sections_are_read(tmp_path):
+    path = cargo_toml(
+        tmp_path,
+        "[dev_dependencies]\n"
+        'tempfile = "3"\n'
+        "[build_dependencies]\n"
+        'cc = "1"\n'
+        "[target.'cfg(unix)'.dev_dependencies]\n"
+        'libc = "0.2"\n'
+        "[target.'cfg(unix)'.build_dependencies]\n"
+        'pkg-config = "0.3"\n',
+    )
+    found = read(path)
+    assert found.entries == {"crates": ["tempfile", "cc", "libc", "pkg-config"]}
+    assert found.skipped == []
+    assert found.warnings == []
+
+
+def test_an_alias_watches_the_crate_it_installs(tmp_path):
+    path = cargo_toml(
+        tmp_path,
+        "[dependencies]\n"
+        'serde_json = { version = "1", package = "serde-json" }\n'
+        '[target."cfg(unix)".dependencies]\n'
+        'libc = { version = "0.2", package = "rustix" }\n',
+    )
+    found = read(path)
+    assert found.entries == {"crates": ["serde-json", "rustix"]}
+    assert found.skipped == []
+
+
+def test_a_dependency_listed_twice_is_added_once(tmp_path):
+    path = cargo_toml(
+        tmp_path,
+        "[dependencies]\n"
+        'serde = "1"\n'
+        "[dev-dependencies]\n"
+        'serde = "1"\n',
+    )
+    found = read(path)
+    assert found.entries == {"crates": ["serde"]}
+    assert found.skipped == []
+
+
+@pytest.mark.parametrize(
+    "dep, why",
+    [
+        ('thing = { path = "../thing" }', "installed from `../thing`, not crates.io"),
+        (
+            'thing = { git = "https://github.com/owner/thing" }',
+            "installed from `https://github.com/owner/thing`, not crates.io",
+        ),
+        ('thing = { version = "1", registry = "sparse" }', "installed from registry `sparse`, not crates.io"),
+    ],
+)
+def test_a_cargo_dependency_from_outside_the_registry_is_skipped(tmp_path, dep, why):
+    path = cargo_toml(tmp_path, f"[dependencies]\n{dep}\n")
+    found = read(path)
+    assert found.entries == {}
+    assert found.skipped == [("thing", why)]
+
+
+def test_a_dependency_that_is_not_a_name_or_table_is_skipped(tmp_path):
+    path = cargo_toml(tmp_path, "[dependencies]\nthing = 3\n")
+    found = read(path)
+    assert found.entries == {}
+    assert found.skipped == [("thing", "a dependency that isn't a name or table")]
+
+
+def test_a_crate_name_that_no_source_accepts_is_skipped(tmp_path):
+    path = cargo_toml(tmp_path, '[dependencies]\n"has space" = "1"\n')
+    found = read(path)
+    assert found.entries == {}
+    assert found.skipped == [("has space", "`has space` is not a crate name")]
+
+
+def test_a_dependency_from_the_crates_io_registry_is_watched(tmp_path):
+    path = cargo_toml(
+        tmp_path,
+        '[dependencies]\n'
+        'thing = { version = "1", registry = "crates-io" }\n',
+    )
+    found = read(path)
+    assert found.entries == {"crates": ["thing"]}
+    assert found.skipped == []
+
+
+def test_a_cargo_toml_that_is_not_toml_is_an_error(tmp_path):
+    with pytest.raises(ConfigError, match="is not valid TOML"):
+        read(cargo_toml(tmp_path, "[dependencies\n"))
+
+
+def test_a_cargo_toml_without_dependencies_finds_nothing(tmp_path):
+    found = read(cargo_toml(tmp_path, "[workspace]\nmembers = ['crates']\n"))
+    assert (found.entries, found.skipped, found.warnings) == ({}, [], [])
+
+
+@pytest.mark.parametrize(
+    "patch, why",
+    [
+        ('thing = { path = "../thing" }', "installed from `../thing`, not crates.io"),
+        (
+            'thing = { git = "https://github.com/owner/thing" }',
+            "installed from `https://github.com/owner/thing`, not crates.io",
+        ),
+    ],
+)
+def test_a_crate_patched_away_from_crates_io_is_not_watched(tmp_path, patch, why):
+    path = cargo_toml(
+        tmp_path,
+        "[dependencies]\n"
+        'thing = "1"\n'
+        'other = "1"\n'
+        "[patch.crates-io]\n"
+        f"{patch}\n",
+    )
+    found = read(path)
+    assert found.entries == {"crates": ["other"]}
+    assert found.skipped == [("thing", why)]
+    assert found.warnings == []
+
+
+def test_a_renamed_crate_patched_by_its_real_name_is_not_watched(tmp_path):
+    path = cargo_toml(
+        tmp_path,
+        "[dependencies]\n"
+        'alias = { version = "1", package = "thing" }\n'
+        "[patch.crates-io]\n"
+        'thing = { git = "https://github.com/owner/thing" }\n',
+    )
+    found = read(path)
+    assert found.entries == {}
+    assert found.skipped == [("thing", "installed from `https://github.com/owner/thing`, not crates.io")]
+
+
+def test_a_patch_alone_is_not_a_dependency(tmp_path):
+    path = cargo_toml(
+        tmp_path,
+        "[patch.crates-io]\n"
+        'thing = { git = "https://github.com/owner/thing" }\n',
+    )
+    found = read(path)
+    assert (found.entries, found.skipped, found.warnings) == ({}, [], [])
+
+
+def test_a_workspace_dependency_from_git_is_not_watched_when_inherited(tmp_path):
+    path = cargo_toml(
+        tmp_path,
+        "[workspace.dependencies]\n"
+        'thing = { git = "https://github.com/owner/thing" }\n'
+        "[dependencies]\n"
+        "thing = { workspace = true }\n",
+    )
+    found = read(path)
+    assert found.entries == {}
+    assert found.skipped == [("thing", "installed from `https://github.com/owner/thing`, not crates.io")]
+
+
+
 # Brewfile
 
 def test_formulae_and_casks_are_read_as_brew_bundle_dump_writes_them(tmp_path):
@@ -573,6 +762,8 @@ def test_an_old_username_feed_stays_a_feed(tmp_path):
         ("requirements.in", "requirements.txt"),
         ("requirements/base.txt", "requirements.txt"),
         ("pyproject.toml", "pyproject.toml"),
+        ("cargo.toml", "Cargo.toml"),
+        ("Cargo.toml", "Cargo.toml"),
         ("subscriptions.opml", "OPML"),
         ("Feeds.OPML", "OPML"),
     ],
@@ -583,7 +774,7 @@ def test_a_file_is_known_by_its_name(tmp_path, name, kind):
 
 @pytest.mark.parametrize("name", ["deps.json", "Brewfile.lock.json", "notes.txt", "constraints.txt"])
 def test_a_file_named_otherwise_needs_a_format(tmp_path, name):
-    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| requirements.txt \| pyproject.toml \| Brewfile \| OPML\)"):
+    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| requirements.txt \| pyproject.toml \| Cargo.toml \| Brewfile \| OPML\)"):
         file_kind(tmp_path / name)
 
 
