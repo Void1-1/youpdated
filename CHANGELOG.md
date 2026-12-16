@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - **Dependency import from `go.mod`** (#136). `youpdated import` reads a Go module's `go.mod`: `require` lines and `require ( ... )` blocks are added under `go`, while `// indirect` requirements are left out with a warning; a module a `replace` directive points at a local path is skipped, and one replaced by another module is watched as the original with a warning.
+- **Dependency import from `Cargo.toml`** (#135). `youpdated import` reads a Rust project's `Cargo.toml`: the `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, `[target.'...'.dependencies]`, and `[workspace.dependencies]` tables are added under `crates`, with a `package = "..."` rename watched as the crate it names; a dependency with `path =`, `git =`, or a `registry =` other than crates.io is skipped, as is a crate `[patch.crates-io]` sends elsewhere.
 - **Dependency import from `composer.json`** (#137). `youpdated import` reads a PHP project's `composer.json`: `require` and `require-dev` packages are added under `packagist`, platform packages (`php`, `ext-*`, `lib-*`, `composer`, `composer-plugin-api`, `composer-runtime-api`, `hhvm`) and packages when Packagist is disabled are skipped, and non-Packagist `repositories` entries are shown as warnings.
 
 ## [0.7.0] — 2026-12-14

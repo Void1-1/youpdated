@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterator, Mapping
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import url2pathname
 from xml.etree import ElementTree as ET
@@ -46,6 +46,14 @@ _CREDENTIALS_RE = re.compile(r"(?<=://)[^/\s@]+@")
 _BREWFILE_RE = re.compile(r"""^\s*([a-z_]+)\s*\(?\s*(["'])(.+?)\2""")
 # other `brew bundle` entries, which no source watches
 _BUNDLE_KINDS = ("mas", "vscode", "go", "cargo", "uv", "flatpak", "whalebrew")
+# Cargo.toml dependency table keys; target tables may repeat them (including pre-2024 underscore aliases)
+_CARGO_DEP_KEYS = (
+    "dependencies",
+    "dev-dependencies",
+    "dev_dependencies",
+    "build-dependencies",
+    "build_dependencies",
+)
 # A channel's or playlist's feed, which the `youtube` source reads with fallbacks for its outages
 _YOUTUBE_HOSTS = ("youtube.com", "www.youtube.com", "m.youtube.com")
 # A GitHub repo's feeds: `/o/r/releases.atom`, `/o/r/tags.atom`, `/o/r/commits.atom`, `/o/r/commits/main.atom`
@@ -124,6 +132,8 @@ def file_kind(path: Path, fallback: str | None = None) -> str:
         return "requirements.txt"
     if name == "pyproject.toml":
         return "pyproject.toml"
+    if name == "cargo.toml":
+        return "Cargo.toml"
     if path.suffix.lower() == ".opml":
         return "OPML"
     if fallback is not None:
@@ -531,6 +541,68 @@ def _uv_source(spec: object, indexes: dict[str, tuple[str, bool, bool]]) -> str 
                 return f"installed from {url}, not PyPI"
     return None
 
+# Cargo.toml
+
+def read_cargo_toml(path: Path, found: Found) -> None:
+    """crate dependencies from a Cargo.toml, under crates"""
+    import tomllib
+
+    try:
+        doc = tomllib.loads(_read(path))
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
+    workspace = _table(_table(doc, "workspace"), "dependencies")
+    # `[patch.crates-io]` replaces a crates.io crate's source outright,
+    # so a crate patched to a path, git repo, or other registry is
+    # installed from there, not from crates.io
+    patches = _table(_table(doc, "patch"), "crates-io")
+    for name, spec in _cargo_deps(doc):
+        if isinstance(spec, dict) and spec.get("workspace") is True:
+            inherited = workspace.get(name)
+            # no workspace table here: watch the name, as before
+            spec = inherited if isinstance(inherited, (dict, str)) else name
+        if isinstance(spec, dict):
+            crate = spec["package"] if isinstance(spec.get("package"), str) else name
+            why = _cargo_not_crates_io(spec)
+        elif isinstance(spec, str):
+            crate, why = name, None
+        else:
+            found.skip(name, "a dependency that isn't a name or table")
+            continue
+        if why is None and isinstance(patches.get(crate), dict):
+            why = _cargo_not_crates_io(patches[crate])
+        if why is not None:
+            found.skip(crate, why)
+            continue
+        found.add("crates", crate)
+
+
+def _cargo_not_crates_io(spec: dict) -> str | None:
+    """why a Cargo dependency or patch spec isn't installed from crates.io"""
+    if "path" in spec:
+        return f"installed from `{spec['path']}`, not crates.io"
+    if "git" in spec:
+        return f"installed from `{spec['git']}`, not crates.io"
+    registry = spec.get("registry")
+    if registry is not None and registry != "crates-io":
+        return f"installed from registry `{registry}`, not crates.io"
+    return None
+
+
+def _cargo_deps(doc: dict) -> Iterator[tuple[str, object]]:
+    """each crate a Cargo.toml lists, from the root and the target tables"""
+    for key in _CARGO_DEP_KEYS:
+        for name, spec in _table(doc, key).items():
+            yield name, spec
+    for target in _table(doc, "target").values():
+        if not isinstance(target, dict):
+            continue
+        for key in _CARGO_DEP_KEYS:
+            for name, spec in _table(target, key).items():
+                yield name, spec
+    for name, spec in _table(_table(doc, "workspace"), "dependencies").items():
+        yield name, spec
+
 # Brewfile
 
 def read_brewfile(path: Path, found: Found) -> None:
@@ -758,6 +830,7 @@ READERS: dict[str, Callable[[Path, Found], None]] = {
     "requirements.txt": read_requirements,
     "pyproject.toml": read_pyproject,
     "go.mod": read_go_mod,
+    "Cargo.toml": read_cargo_toml,
     "Brewfile": read_brewfile,
     "OPML": read_opml,
 }
