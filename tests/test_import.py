@@ -678,6 +678,7 @@ def test_an_old_username_feed_stays_a_feed(tmp_path):
         ("requirements.in", "requirements.txt"),
         ("requirements/base.txt", "requirements.txt"),
         ("pyproject.toml", "pyproject.toml"),
+        ("go.mod", "go.mod"),
         ("subscriptions.opml", "OPML"),
         ("Feeds.OPML", "OPML"),
     ],
@@ -688,7 +689,7 @@ def test_a_file_is_known_by_its_name(tmp_path, name, kind):
 
 @pytest.mark.parametrize("name", ["deps.json", "Brewfile.lock.json", "notes.txt", "constraints.txt"])
 def test_a_file_named_otherwise_needs_a_format(tmp_path, name):
-    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| composer.json \| requirements.txt \| pyproject.toml \| Brewfile \| OPML\)"):
+    with pytest.raises(ConfigError, match=r"name with --format \(package.json | composer.json | requirements.txt | pyproject.toml | go.mod | Brewfile | OPML\)"):
         file_kind(tmp_path / name)
 
 
@@ -778,6 +779,188 @@ def test_a_file_with_nothing_to_watch_says_so(config, tmp_path, capsys):
     assert main(["import", "-c", str(config), str(path)]) == 0
     assert "Nothing to watch in these files" in capsys.readouterr().out
     assert config.read_text(encoding="utf-8") == EXAMPLE_CONFIG
+
+
+# go.mod
+
+
+def go_mod(tmp_path, text: str) -> Path:
+    path = tmp_path / "go.mod"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_go_mod_require_lines_and_blocks_are_read(tmp_path):
+    path = go_mod(
+        tmp_path,
+        "module example.com/demo\n"
+        "\n"
+        "go 1.22\n"
+        "\n"
+        "require github.com/spf13/cobra v1.8.0\n"
+        "require (\n"
+        "\tgithub.com/jackc/pgx/v5 v5.7.1\n"
+        "\tgolang.org/x/tools v0.26.0 // indirect\n"
+        ")\n",
+    )
+    found = read(path)
+    assert found.entries == {"go": ["github.com/spf13/cobra", "github.com/jackc/pgx/v5"]}
+    assert found.skipped == []
+    assert found.warnings == [f"{path} leaves out 1 indirect Go module requirement"]
+
+
+def test_go_mod_require_without_space_and_quoted_paths(tmp_path):
+    path = go_mod(
+        tmp_path,
+        "module example.com/demo\n"
+        "require(\n"
+        "\tgithub.com/a/b v1.0.0\n"
+        ")\n"
+        "require `github.com/c/d` v1.0.0\n"
+        'require "github.com/e/f" v1.0.0\n',
+    )
+    found = read(path)
+    assert found.entries == {"go": ["github.com/a/b", "github.com/c/d", "github.com/e/f"]}
+
+
+def test_go_mod_indirect_requirements_are_left_out(tmp_path):
+    path = go_mod(
+        tmp_path,
+        "module example.com/demo\n"
+        "require github.com/direct/one v1.0.0\n"
+        "require (\n"
+        "\tgithub.com/indirect/one v1.0.0 // indirect\n"
+        "\tgithub.com/indirect/two v1.0.0 // indirect\n"
+        ")\n",
+    )
+    found = read(path)
+    assert found.entries == {"go": ["github.com/direct/one"]}
+    assert found.warnings == [f"{path} leaves out 2 indirect Go module requirements"]
+
+
+def test_go_mod_indirect_comment_follows_go_modfile_rule(tmp_path):
+    path = go_mod(
+        tmp_path,
+        "module example.com/demo\n"
+        "require (\n"
+        "\tgithub.com/direct/note v1.0.0 // not indirect\n"
+        "\tgithub.com/indirect/semi v1.0.0 // indirect; kept for tests\n"
+        "\tgithub.com/direct/trailing v1.0.0 // indirect;\n"
+        ")\n",
+    )
+    found = read(path)
+    assert found.entries == {"go": ["github.com/direct/note", "github.com/direct/trailing"]}
+    assert found.warnings == [f"{path} leaves out 1 indirect Go module requirement"]
+
+
+@pytest.mark.skipif(not os.path.isdir("/dev/fd"), reason="needs /dev/fd")
+def test_go_mod_is_read_once_from_a_pipe():
+    read_end, write_end = os.pipe()
+    os.write(write_end, b"require github.com/a/b v1.0.0\nrequire github.com/c/d v1.0.0\n")
+    os.close(write_end)
+    try:
+        found = read(Path(f"/dev/fd/{read_end}"), "go.mod")
+    finally:
+        os.close(read_end)
+    assert found.entries == {"go": ["github.com/a/b", "github.com/c/d"]}
+
+
+def test_go_mod_replace_to_local_path_is_skipped(tmp_path):
+    path = go_mod(
+        tmp_path,
+        "module example.com/demo\n"
+        "\n"
+        "go 1.22\n"
+        "\n"
+        "require (\n"
+        "\tgithub.com/spf13/cobra v1.8.0\n"
+        "\texample.com/local v0.0.0\n"
+        ")\n"
+        "\n"
+        "replace example.com/local => ../local\n"
+        "replace github.com/spf13/cobra => github.com/myfork/cobra v1.8.1\n",
+    )
+    found = read(path)
+    assert found.entries == {"go": ["github.com/spf13/cobra"]}
+    assert found.skipped == [("example.com/local", "replaced by a local path in go.mod")]
+    assert found.warnings == [
+        f"{path} replaces github.com/spf13/cobra with github.com/myfork/cobra; "
+        "github.com/spf13/cobra is watched, not github.com/myfork/cobra"
+    ]
+
+
+def test_go_mod_replace_recognizes_windows_and_dot_directory_paths(tmp_path):
+    path = go_mod(
+        tmp_path,
+        "module example.com/demo\n"
+        "require (\n"
+        "\tgithub.com/a/b v1.0.0\n"
+        "\tgithub.com/a/c v1.0.0\n"
+        "\tgithub.com/a/d v1.0.0\n"
+        "\tgithub.com/a/e v1.0.0\n"
+        "\tgithub.com/a/f v1.0.0\n"
+        "\tgithub.com/a/g v1.0.0\n"
+        ")\n"
+        "replace (\n"
+        "\tgithub.com/a/b => ..\\b\n"
+        "\tgithub.com/a/c => .\\c\n"
+        "\tgithub.com/a/d => .\n"
+        "\tgithub.com/a/e => ..\n"
+        "\tgithub.com/a/f => \\abs\\f\n"
+        "\tgithub.com/a/g => C:rel\n"
+        ")\n",
+    )
+    found = read(path)
+    assert found.entries == {}
+    assert found.warnings == []
+    assert found.skipped == [
+        ("github.com/a/b", "replaced by a local path in go.mod"),
+        ("github.com/a/c", "replaced by a local path in go.mod"),
+        ("github.com/a/d", "replaced by a local path in go.mod"),
+        ("github.com/a/e", "replaced by a local path in go.mod"),
+        ("github.com/a/f", "replaced by a local path in go.mod"),
+        ("github.com/a/g", "replaced by a local path in go.mod"),
+    ]
+
+
+def test_go_mod_replace_block_and_versioned_replace(tmp_path):
+    path = go_mod(
+        tmp_path,
+        "module example.com/demo\n"
+        "go 1.22\n"
+        "require (\n"
+        "\texample.com/one v1.0.0\n"
+        "\texample.com/two v1.0.0\n"
+        ")\n"
+        "replace (\n"
+        "\texample.com/one v1.0.0 => ./one\n"
+        "\texample.com/two => example.com/other v1.2.3\n"
+        ")\n",
+    )
+    found = read(path)
+    assert found.entries == {"go": ["example.com/two"]}
+    assert found.skipped == [("example.com/one", "replaced by a local path in go.mod")]
+    assert found.warnings == [
+        f"{path} replaces example.com/two with example.com/other; "
+        "example.com/two is watched, not example.com/other"
+    ]
+
+
+def test_go_mod_replace_to_the_same_module_is_not_warned_about(tmp_path):
+    path = go_mod(
+        tmp_path,
+        "module example.com/demo\n"
+        "go 1.22\n"
+        "require (\n"
+        "\texample.com/one v1.0.0\n"
+        "\texample.com/two v1.0.0\n"
+        ")\n"
+        "replace example.com/one v1.0.0 => example.com/one v1.0.1\n"
+        "replace example.com/unused => example.com/fork v1.0.0\n",
+    )
+    found = read(path)
+    assert found.entries == {"go": ["example.com/one", "example.com/two"]}
+    assert found.warnings == []
 
 
 def test_a_warning_is_shown_with_what_was_added(config, tmp_path, capsys):
