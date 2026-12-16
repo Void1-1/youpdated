@@ -259,10 +259,12 @@ def run(
     save: bool = True,
     progress: ProgressReporter | None = None,
     by: str = "library",
+    add_links: bool = False,
 ) -> RunResult:
     """Fetch every target of ``config``, report what ``state`` hasn't seen, and record it
 
-    ``by`` is what ran the check, recorded with it as :func:`record` does
+    ``by`` is what ran the check, recorded with it as :func:`record` does. ``add_links`` fills in
+    each update's ``adds`` where its source can, see :mod:`youpdated.addlinks`
     """
     if config.privacy.proxy and client.privacy.proxy != config.privacy.proxy:
         # A Client made without the config's privacy settings would send every request direct
@@ -272,6 +274,8 @@ def run(
             "make it with Client(config.privacy, ...)"
         )
     configured, errors = build_targets(config)
+    for target in configured:
+        target.add_links = add_links
     # Sources whose targets could not be listed, so none of their history is known stale
     unlisted = {e.source for e in errors}
     targets = configured

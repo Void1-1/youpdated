@@ -136,6 +136,31 @@ public struct FeedStatus: Hashable, Sendable {
 }
 
 public enum Feed {
+    public static let maxAdds = 3
+
+    /// The item's Add to Youpdated links, while enabled
+    public static func adds(_ item: InboxItem, enabled: Bool) -> [AddLink] {
+        guard enabled else { return [] }
+        var links: [AddLink] = []
+        for var link in item.adds ?? [] {
+            link.value = link.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if link.display.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { link.display = link.value }
+            if !link.value.isEmpty, !links.contains(where: { $0.value == link.value }) { links.append(link) }
+            if links.count == maxAdds { break }
+        }
+        return links
+    }
+
+    public static func addDetail(_ link: AddLink) -> String? {
+        link.source.map { SourceLabel.label(source: $0, key: link.key) }
+    }
+
+    /// If ``link`` is already followed
+    public static func isFollowed(_ link: AddLink, in targets: [Target]) -> Bool {
+        guard let key = link.targetKey else { return false }
+        return targets.contains { $0.source == key.source && $0.key == key.key }
+    }
+
     /// Where cards go, and the headings for them.
     /// `pinned`: items read while the window was open keep their place until `settle`
     public static func build(

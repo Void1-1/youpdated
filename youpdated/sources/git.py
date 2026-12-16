@@ -19,7 +19,7 @@ from ..http import Client, Fetched
 from ..models import Target, Update
 from ..registry import register
 from .base import ConfigEntryError, accepted, entry_fields, parse_iso, require
-from .feed import html_to_text, is_feed_url, parse_feed
+from .feed import body_and_adds, html_to_text, is_feed_url, parse_feed
 
 VALID_WATCH = ("releases", "tags", "commits")
 FORGES = ("github", "gitlab", "forgejo")
@@ -458,6 +458,7 @@ def _github_atom_updates(
         target=target.key,
         version_of=_version_from_entry if tag != "commit" else None,
         tags=(tag,),
+        add_links=target.add_links,
     )
     if tag == "commit":
         return updates
@@ -530,6 +531,7 @@ def _github_release(source: str, target: Target, release: dict[str, Any]) -> Upd
     published = release.get("published_at") or release.get("created_at")
     legacy = f"release:{release['id']}"
     tag_name = release.get("tag_name")
+    body, adds = body_and_adds(release.get("body"), target.add_links)
     return Update(
         source=source,
         target=target.key,
@@ -539,8 +541,9 @@ def _github_release(source: str, target: Target, release: dict[str, Any]) -> Upd
         url=release.get("html_url", ""),
         published=parse_iso(published),
         version=release.get("tag_name"),
-        body=html_to_text(release.get("body")),
+        body=body,
         tags=("release",) + (("prerelease",) if release.get("prerelease") else ()),
+        adds=adds,
         # <= 0.3.1 keyed this path by release id
         aliases=(legacy,) if tag_name else (),
     )
@@ -660,6 +663,7 @@ def _gitlab_release(
     if not tag:
         return None
     links = release.get("_links") or {}
+    body, adds = body_and_adds(release.get("description"), target.add_links)
     return Update(
         source=source,
         target=target.key,
@@ -668,8 +672,9 @@ def _gitlab_release(
         url=links.get("self") or f"{web}/-/releases/{quote(tag, safe='')}",
         published=parse_iso(release.get("released_at") or release.get("created_at")),
         version=tag,
-        body=html_to_text(release.get("description")),
+        body=body,
         tags=_versioned("release", tag),
+        adds=adds,
     )
 
 # Forgejo and Gitea: /api/v1, the same on every instance
@@ -764,6 +769,7 @@ def _forgejo_release(
     tag = release.get("tag_name")
     if release.get("draft") or not tag:
         return None
+    body, adds = body_and_adds(release.get("body"), target.add_links)
     return Update(
         source=source,
         target=target.key,
@@ -772,6 +778,7 @@ def _forgejo_release(
         url=release.get("html_url") or f"{web}/releases/tag/{quote(tag, safe='')}",
         published=parse_iso(release.get("published_at") or release.get("created_at")),
         version=tag,
-        body=html_to_text(release.get("body")),
+        body=body,
         tags=("release",) + (("prerelease",) if release.get("prerelease") else ()),
+        adds=adds,
     )

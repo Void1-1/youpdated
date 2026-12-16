@@ -4,7 +4,8 @@
     "id": 45,
     "op": "settings.set",
     "settings": {
-      "show_icons": true
+      "show_icons": true,
+      "add_buttons": false
     }
   },
   "events": [],
@@ -17,7 +18,8 @@
       "os_notifications": true,
       "self_watch_declined": false,
       "cli_notice_shown": false,
-      "show_icons": true
+      "show_icons": true,
+      "add_buttons": false
     }
   }
 }

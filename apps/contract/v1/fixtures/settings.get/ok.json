@@ -14,7 +14,8 @@
       "os_notifications": true,
       "self_watch_declined": false,
       "cli_notice_shown": false,
-      "show_icons": false
+      "show_icons": false,
+      "add_buttons": false
     }
   }
 }

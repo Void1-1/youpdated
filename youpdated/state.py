@@ -969,6 +969,11 @@ class State:
                 ).rowcount
                 if inserted:
                     added.append(item_id)
+                    if u.adds:
+                        self._conn.execute(
+                            "INSERT OR REPLACE INTO kv (namespace, key, value) VALUES ('app', ?, ?)",
+                            (f"adds:{item_id}", json.dumps(list(u.adds), separators=(",", ":"))),
+                        )
             self._conn.commit()
             if added:
                 self._dirty = True
@@ -1322,8 +1327,22 @@ class State:
         return removed
 
     def _drop_orphans(self) -> int:
-        """Snoozes of items no longer in the inbox"""
+        """Snoozes and add links of items no longer in the inbox"""
         return self._conn.execute(
             "DELETE FROM kv WHERE namespace='app' AND key LIKE 'snooze:%' "
             "AND substr(key, 8) NOT IN (SELECT id FROM inbox)"
+        ).rowcount + self._conn.execute(
+            "DELETE FROM kv WHERE namespace='app' AND key LIKE 'adds:%' "
+            "AND substr(key, 6) NOT IN (SELECT id FROM inbox)"
         ).rowcount
+
+    def clear_adds(self) -> int:
+        """Forget every item's add links"""
+        with self._lock:
+            removed = self._conn.execute(
+                "DELETE FROM kv WHERE namespace='app' AND key LIKE 'adds:%'"
+            ).rowcount
+            self._conn.commit()
+            if removed:
+                self._dirty = True
+        return removed

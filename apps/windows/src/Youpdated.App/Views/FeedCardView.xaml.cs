@@ -154,6 +154,14 @@ public sealed partial class FeedCardView : UserControl
             : new NotesPreview([new NoteBlock(NoteBlockKind.Paragraph, [new NoteSpan(NoteSpanKind.Link, card.Lead.Title, card.Lead.Url)])], false));
         FullNotesButton.Visibility = Bind.Show(notes.Clipped);
 
+        AddLinksPanel.Children.Clear();
+        var followed = AppController.Current?.App.Sources.Targets ?? [];
+        foreach (var link in card.Adds(Feed?.ShowsAddButtons == true))
+        {
+            AddLinksPanel.Children.Add(AddLinkRow(link, AddLinks.IsFollowed(link, followed)));
+        }
+        AddLinksSection.Visibility = Bind.Show(AddLinksPanel.Children.Count > 0);
+
         AlsoNewList.Children.Clear();
         foreach (var item in card.AlsoNew)
         {
@@ -175,6 +183,70 @@ public sealed partial class FeedCardView : UserControl
 
         ReadButton.Content = Text.Get(card.ShowsUnread ? "MenuMarkRead" : "MenuMarkUnread");
         PriorityPicker.Priority = card.Priority;
+    }
+
+    /// <summary>An Add to Youpdated link in the notes: what it follows, and a Follow button</summary>
+    private static Grid AddLinkRow(AddLink link, bool followed)
+    {
+        FrameworkElement icon = link.Target is { } target
+            ? new IconView { Target = target, Display = link.Name, Size = 28 }
+            : new AddToYoupdatedIcon { Width = 28, Height = 28 };
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        var name = new TextBlock
+        {
+            Text = link.Name,
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var words = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { name } };
+        if (AddLinks.Detail(link, Text.Get("SourceBrowsers")) is { } source)
+        {
+            var detail = new TextBlock
+            {
+                Text = source,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            Themed.Brush(detail, "TextFillColorSecondaryBrush", (text, brush) => text.Foreground = brush);
+            words.Children.Add(detail);
+        }
+        ToolTipService.SetToolTip(words, link.Value);
+        Grid.SetColumn(words, 1);
+
+        FrameworkElement action;
+        if (followed)
+        {
+            // Checkmark
+            var check = new FontIcon { Glyph = "\uE73E", FontSize = 12 };
+            var said = new TextBlock { Text = Text.Get("CardFollowing") };
+            Themed.Brush(check, "TextFillColorSecondaryBrush", (glyph, brush) => glyph.Foreground = brush);
+            Themed.Brush(said, "TextFillColorSecondaryBrush", (text, brush) => text.Foreground = brush);
+            action = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { check, said } };
+        }
+        else
+        {
+            var follow = new Button { Content = Text.Get("CardFollow") };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(follow, Text.Format("CardFollowName", link.Name));
+            follow.Click += async (_, _) =>
+            {
+                if (AppController.Current?.App is { } app)
+                {
+                    await app.AddAsync(link.Value);
+                }
+            };
+            action = follow;
+        }
+        action.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(action, 2);
+
+        var row = new Grid { ColumnSpacing = 10 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.Children.Add(icon);
+        row.Children.Add(words);
+        row.Children.Add(action);
+        return row;
     }
 
     private void UpdateDot(bool immediate = false)

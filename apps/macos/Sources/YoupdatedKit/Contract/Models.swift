@@ -114,12 +114,34 @@ public struct InboxItem: Codable, Sendable, Hashable, Identifiable {
     public var priority: Priority
     public var starred: Bool
     public var snoozedUntil: Date?
+    /// Its body's Add to Youpdated links, when `add_buttons` is on. Missing from older engines
+    public var adds: [AddLink]?
 
     public var targetKey: TargetKey { TargetKey(source: source, key: target) }
     public var targetRef: TargetRef { TargetRef(source: source, key: target, display: display) }
     /// The source's label
     public var label: String { SourceLabel.label(source: source, key: target) }
     public var date: Date { published ?? foundAt }
+}
+
+/// An Add to Youpdated link in an item's body and what it would follow
+public struct AddLink: Codable, Sendable, Hashable {
+    public var value: String
+    public var source: String?
+    public var key: String?
+    public var display: String
+
+    public init(value: String, source: String? = nil, key: String? = nil, display: String? = nil) {
+        self.value = value
+        self.source = source
+        self.key = key
+        self.display = display ?? value
+    }
+
+    public var targetKey: TargetKey? {
+        guard let source, let key else { return nil }
+        return TargetKey(source: source, key: key)
+    }
 }
 
 /// An unreleased item
@@ -206,6 +228,7 @@ public struct Settings: Codable, Sendable, Hashable {
     public var cliNoticeShown: Bool
     /// Real icons instead of monograms
     public var showIcons: Bool
+    public var addButtons: Bool?
 
     public static let defaults = Settings(
         checkIntervalHours: 6, digestTime: nil, osNotifications: true,
@@ -214,7 +237,7 @@ public struct Settings: Codable, Sendable, Hashable {
 
     public init(
         checkIntervalHours: Int, digestTime: String?, osNotifications: Bool,
-        selfWatchDeclined: Bool, cliNoticeShown: Bool, showIcons: Bool = false
+        selfWatchDeclined: Bool, cliNoticeShown: Bool, showIcons: Bool = false, addButtons: Bool? = nil
     ) {
         self.checkIntervalHours = checkIntervalHours
         self.digestTime = digestTime
@@ -222,10 +245,11 @@ public struct Settings: Codable, Sendable, Hashable {
         self.selfWatchDeclined = selfWatchDeclined
         self.cliNoticeShown = cliNoticeShown
         self.showIcons = showIcons
+        self.addButtons = addButtons
     }
 
     enum CodingKeys: String, CodingKey {
-        case checkIntervalHours, digestTime, osNotifications, selfWatchDeclined, cliNoticeShown, showIcons
+        case checkIntervalHours, digestTime, osNotifications, selfWatchDeclined, cliNoticeShown, showIcons, addButtons
     }
 
     public init(from decoder: Decoder) throws {
@@ -236,6 +260,7 @@ public struct Settings: Codable, Sendable, Hashable {
         selfWatchDeclined = try container.decode(Bool.self, forKey: .selfWatchDeclined)
         cliNoticeShown = try container.decode(Bool.self, forKey: .cliNoticeShown)
         showIcons = try container.decodeIfPresent(Bool.self, forKey: .showIcons) ?? false
+        addButtons = try container.decodeIfPresent(Bool.self, forKey: .addButtons)
     }
 
     public var checkInterval: TimeInterval { TimeInterval(checkIntervalHours) * 3600 }
@@ -248,10 +273,12 @@ public struct SettingsPatch: Encodable, Sendable, Equatable {
     public var selfWatchDeclined: Bool?
     public var cliNoticeShown: Bool?
     public var showIcons: Bool?
+    public var addButtons: Bool?
 
     public init(
         checkIntervalHours: Int? = nil, digestTime: String?? = nil, osNotifications: Bool? = nil,
-        selfWatchDeclined: Bool? = nil, cliNoticeShown: Bool? = nil, showIcons: Bool? = nil
+        selfWatchDeclined: Bool? = nil, cliNoticeShown: Bool? = nil, showIcons: Bool? = nil,
+        addButtons: Bool? = nil
     ) {
         self.checkIntervalHours = checkIntervalHours
         self.digestTime = digestTime
@@ -259,10 +286,11 @@ public struct SettingsPatch: Encodable, Sendable, Equatable {
         self.selfWatchDeclined = selfWatchDeclined
         self.cliNoticeShown = cliNoticeShown
         self.showIcons = showIcons
+        self.addButtons = addButtons
     }
 
     enum CodingKeys: String, CodingKey {
-        case checkIntervalHours, digestTime, osNotifications, selfWatchDeclined, cliNoticeShown, showIcons
+        case checkIntervalHours, digestTime, osNotifications, selfWatchDeclined, cliNoticeShown, showIcons, addButtons
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -275,6 +303,7 @@ public struct SettingsPatch: Encodable, Sendable, Equatable {
         try container.encodeIfPresent(selfWatchDeclined, forKey: .selfWatchDeclined)
         try container.encodeIfPresent(cliNoticeShown, forKey: .cliNoticeShown)
         try container.encodeIfPresent(showIcons, forKey: .showIcons)
+        try container.encodeIfPresent(addButtons, forKey: .addButtons)
     }
 }
 

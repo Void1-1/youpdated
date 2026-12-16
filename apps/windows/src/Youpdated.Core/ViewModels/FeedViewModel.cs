@@ -57,6 +57,9 @@ public sealed partial class FeedCard : ObservableObject
 
     public bool HasNotes => !string.IsNullOrWhiteSpace(Data.Lead.Body);
 
+    /// <summary>What the lead's Add to Youpdated buttons add, while shown</summary>
+    public IReadOnlyList<AddLink> Adds(bool shown) => AddLinks.For(Data.Lead, shown);
+
     public string Key => Data.Key;
 
     [ObservableProperty]
@@ -134,6 +137,10 @@ public sealed partial class FeedViewModel : ObservableObject
 
     [ObservableProperty]
     public partial IReadOnlyList<FeedSection> Sections { get; private set; } = [];
+
+    /// <summary>The add_buttons setting: expanded cards show their Add to Youpdated buttons</summary>
+    [ObservableProperty]
+    public partial bool ShowsAddButtons { get; set; }
 
     [ObservableProperty]
     public partial AppUpdate? SelfUpdate { get; private set; }

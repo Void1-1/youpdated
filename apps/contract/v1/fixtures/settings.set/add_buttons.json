@@ -1,0 +1,24 @@
+{
+  "description": "Turning on Add to Youpdated buttons; checks from now on look for add links in new items",
+  "request": {
+    "id": 46,
+    "op": "settings.set",
+    "settings": {
+      "add_buttons": true
+    }
+  },
+  "events": [],
+  "reply": {
+    "id": 46,
+    "ok": true,
+    "settings": {
+      "check_interval_hours": 6,
+      "digest_time": null,
+      "os_notifications": true,
+      "self_watch_declined": false,
+      "cli_notice_shown": false,
+      "show_icons": false,
+      "add_buttons": true
+    }
+  }
+}

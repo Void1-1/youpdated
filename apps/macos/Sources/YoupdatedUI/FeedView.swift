@@ -403,6 +403,13 @@ struct ExpandedCard: View {
                     }
                 }
             }
+            let adds = Feed.adds(card.newest, enabled: model.settings.addButtons == true)
+            if !adds.isEmpty {
+                Divider()
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(adds, id: \.value) { AddLinkRow(link: $0) }
+                }
+            }
             if card.items.count > 1 {
                 Divider()
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -433,6 +440,46 @@ struct ExpandedCard: View {
                 }
                 Spacer()
                 PriorityMenu(priority: card.priority, target: card.target.targetKey, showsName: true)
+            }
+        }
+    }
+}
+
+/// An Add to Youpdated link in the notes
+struct AddLinkRow: View {
+    let link: AddLink
+    @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
+
+    var body: some View {
+        let followed = Feed.isFollowed(link, in: model.sources.targets)
+        HStack(spacing: 10) {
+            if let source = link.source, let key = link.key {
+                IconView(source: source, key: key, name: link.display, size: 28)
+            } else {
+                AddToYoupdatedIcon().frame(width: 28, height: 28)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(link.display)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let detail = Feed.addDetail(link) {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .help(link.value)
+            Spacer(minLength: 8)
+            if followed {
+                Label(String(localized: "Following"), systemImage: "checkmark")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                Button(String(localized: "Follow")) { window.add(link.value, model: model) }
+                    .accessibilityLabel(String(localized: "Follow \(link.display)"))
             }
         }
     }

@@ -28,7 +28,8 @@
         "baseline": false,
         "priority": "normal",
         "starred": false,
-        "snoozed_until": null
+        "snoozed_until": null,
+        "adds": []
       }
     ],
     "alerts": [

@@ -540,6 +540,7 @@ class YouTubeSource:
             target=target.key,
             limit=MAX_ITEMS,
             tags=("video",),
+            add_links=target.add_links,
         )
         views = {
             entry.get("yt_videoid"): (entry.get("media_statistics") or {}).get("views")
