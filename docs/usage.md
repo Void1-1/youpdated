@@ -132,8 +132,7 @@ If the config is written in a way these can't edit safely, they refuse and say t
 - **Brewfile**: `brew` lines as formulae and `cask` lines as casks, under `homebrew`.
 - **OPML**: every feed, in any folder, under `feed`. A YouTube channel's or playlist's feed goes under `youtube`, which keeps working through the YouTube feed's outages, and a feed another source is built for, like a Steam game's news, goes under that source. A GitHub repo's releases, tags, and commits feeds go under `git`, as one entry watching each kind, and an itch.io devlog under `itch`.
 
-If a dependency is found that no source can watch, it is listed as skipped: a dependency installed from a path, URL, git repo, or editable install; a formula from a third-party tap; `mas` or `vscode` Brewfile lines; or a Go module replaced by a local path; or a crate from a path, git repo, or another registry.
-If a dependency is found that no source can watch, it is listed as skipped: a dependency installed from a path, URL, git repo, or editable install; a formula from a third-party tap; `mas` or `vscode` Brewfile lines; or a Go module replaced by a local path; or `mas` and `vscode` Brewfile lines.
+If a dependency is found that no source can watch, it is listed as skipped: a dependency installed from a path, URL, git repo, or editable install; a formula from a third-party tap; `mas` or `vscode` Brewfile lines; a Go module replaced by a local path; a crate from a path, git repo, or another registry; Composer platform packages (`php`, `ext-*`, `lib-*`, `composer-*`); or packages skipped when `packagist.org` is turned off in `composer.json`.
 
 `export FORMAT` prints what you watch as one of the files `import` reads, for another tool to use. Redirect it to a file with `youpdated export opml > youpdated.opml`. The format's name can be in any case. Nothing is fetched, and use `-s` to pick sources.
 
