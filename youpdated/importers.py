@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterator, Mapping
+from typing import Any, Callable, Iterator, Mapping, Sequence
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import url2pathname
 from xml.etree import ElementTree as ET
@@ -32,6 +32,7 @@ _SEMVER_RANGE_RE = re.compile(rf"^\s*{_RANGE}(?:\s*\|\|\s*{_RANGE})*\s*$")
 _NPM_ARCHIVES = (".tgz", ".tar", ".tar.gz")
 _ARCHIVES = (".whl", ".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")
 _PYPI_HOSTS = ("pypi.org", "pypi.python.org")
+_RUBYGEMS_HOSTS = ("rubygems.org",)
 _COMMENT_RE = re.compile(r"(^|\s+)#.*$")
 # `user:token@` in a URL
 _CREDENTIALS_RE = re.compile(r"(?<=://)[^/\s@]+@")
@@ -47,6 +48,32 @@ _CARGO_DEP_KEYS = (
     "build-dependencies",
     "build_dependencies",
 )
+# `gem "rails", "~> 7"`, `gem("pg")`, and `source "https://rubygems.org" do`
+_GEMFILE_GEM_RE = re.compile(r"""^gem\s*\(?\s*(["'])(.+?)\1(.*)$""")
+_GEMFILE_SOURCE_RE = re.compile(r"""^source\s*\(?\s*(["'])(.+?)\1(.*)$""")
+# `git "..." do`, `path "..." do`, `github "..." do`, `gist`, `bitbucket`, or custom `git_source`
+_GEMFILE_BLOCK_RE = re.compile(r"""^(\w+)\s*\(?\s*(["'])(.+?)\2""")
+_GEMFILE_BLOCK_PREFIXES = {
+    "git": "",
+    "path": "",
+    "github": "https://github.com/",
+    "gist": "https://gist.github.com/",
+    "bitbucket": "https://bitbucket.org/",
+}
+# `git: "..."` and the older `:git => "..."`
+_GEMFILE_OPTION_RE = re.compile(r"""(?:(\w+):|:(\w+)\s*=>)\s*(["'])(.*?)\3""")
+# a `gemspec` line pulls its dependencies from a .gemspec file, which is not read
+_GEMFILE_GEMSPEC_RE = re.compile(r"^gemspec\b")
+# `eval_gemfile "..."` pulls in another Gemfile, which is not read
+_GEMFILE_EVAL_RE = re.compile(r"^eval_gemfile\b")
+# `git_source(:gitlab) { |repo| ... }` registers a custom git shorthand option/block
+_GEMFILE_GIT_SOURCE_RE = re.compile(r"""^git_source\s*\(?\s*(?::(\w+)|(["'])(\w+)\2)""")
+# block arguments after `do` or `{`, such as `do |p|`
+_GEMFILE_BLOCK_ARGS_RE = re.compile(r"^\|[^|]*\|\s*")
+# blocks that open without `do` or `{`, such as `if RUBY_VERSION >= "3.0"`
+_GEMFILE_OPENER_RE = re.compile(r"^(?:if|unless|case|begin|while|until|for|def|class|module)\b")
+# words that end a statement or open/close a block outside a string
+_GEMFILE_KEYWORDS = {"do", "then", "else", "elsif", "end"}
 # A channel's or playlist's feed, which the `youtube` source reads with fallbacks for its outages
 _YOUTUBE_HOSTS = ("youtube.com", "www.youtube.com", "m.youtube.com")
 # A GitHub repo's feeds: `/o/r/releases.atom`, `/o/r/tags.atom`, `/o/r/commits.atom`, `/o/r/commits/main.atom`
@@ -116,6 +143,8 @@ def file_kind(path: Path, fallback: str | None = None) -> str:
         return "go.mod"
     if name in ("brewfile", ".brewfile") or name.endswith(".brewfile"):
         return "Brewfile"
+    if name in ("gemfile", "gems.rb"):
+        return "Gemfile"
     # requirements.txt, requirements-dev.txt, requirements.in, requirements/base.txt
     if path.suffix.lower() in (".txt", ".in") and (
         "requirements" in name or path.parent.name.lower() == "requirements"
@@ -512,6 +541,261 @@ def read_brewfile(path: Path, found: Found) -> None:
         elif kind in _BUNDLE_KINDS:
             found.skip(f"{kind} {name}", f"no source watches `{kind}` entries")
 
+# Gemfile
+
+def read_gemfile(path: Path, found: Found) -> None:
+    """``gem`` lines, with gems from outside rubygems.org skipped"""
+    default: str | None = None
+    # ``None`` is a block that keeps the surrounding source; ``""`` is a rubygems.org block
+    blocks: list[str | None] = []
+    git_sources: list[str] = []
+    hashes = 0
+    after_opener = False
+
+    def block_source() -> str | None:
+        for reason in reversed(blocks):
+            if reason is not None:
+                return reason or None
+        return default
+
+    def code_of(text: str) -> str:
+        nonlocal after_opener
+        code = text.strip()
+        if after_opener:
+            code = _GEMFILE_BLOCK_ARGS_RE.sub("", code, count=1)
+            after_opener = False
+        return code
+
+    def source_reason(url: str) -> str:
+        return f"installed from {url}, not rubygems.org"
+
+    def record_git_source(code: str) -> bool:
+        match = _GEMFILE_GIT_SOURCE_RE.match(code)
+        if match is None:
+            return False
+        name = match.group(1) or match.group(3)
+        if name and name not in git_sources:
+            git_sources.append(name)
+        return True
+
+    def statement(text: str) -> None:
+        nonlocal default
+        code = code_of(text)
+        if not code:
+            return
+        if _GEMFILE_GEMSPEC_RE.match(code):
+            found.warn(f"{path} uses a `gemspec`, whose dependencies are not read")
+            return
+        if _GEMFILE_EVAL_RE.match(code):
+            found.warn(f"{path} uses `eval_gemfile`, whose dependencies are not read")
+            return
+        if record_git_source(code):
+            return
+        match = _GEMFILE_SOURCE_RE.match(code)
+        if match is not None:
+            url = match.group(2).strip()
+            default = None if _is_rubygems(url) else source_reason(url)
+            return
+        match = _GEMFILE_GEM_RE.match(code)
+        if match is not None:
+            name, options = match.group(2).strip(), match.group(3)
+            why = _gemfile_elsewhere(options, block_source(), git_sources)
+            if why is None:
+                found.add("rubygems", name)
+            else:
+                found.skip(name, why)
+            return
+        if _GEMFILE_OPENER_RE.match(code):
+            # `if`, `group`-like openers, and other blocks keep the gems inside them
+            blocks.append(None)
+
+    def opener(text: str) -> None:
+        nonlocal after_opener
+        code = code_of(text)
+        match = _GEMFILE_SOURCE_RE.match(code)
+        if match is not None:
+            url = match.group(2).strip()
+            blocks.append("" if _is_rubygems(url) else source_reason(url))
+        elif record_git_source(code):
+            blocks.append(None)
+        elif _GEMFILE_GEMSPEC_RE.match(code) or _GEMFILE_EVAL_RE.match(code) or _GEMFILE_GEM_RE.match(code):
+            statement(code)
+            blocks.append(None)
+        else:
+            # `git`, `path`, `github`, `gist`, `bitbucket`, and custom git_source blocks
+            blocks.append(_gemfile_block(code, git_sources))
+        after_opener = True
+
+    for code in _gemfile_lines(_read(path)):
+        pending = ""
+        for token in _ruby_tokens(code):
+            if token == "{":
+                head = pending.rstrip()
+                if hashes or not head or head[-1] in ",=:([":
+                    # a hash literal, part of the statement being read
+                    hashes += 1
+                    pending += "{"
+                else:
+                    opener(pending)
+                    pending = ""
+            elif token == "do":
+                opener(pending)
+                pending = ""
+            elif token == "}":
+                if hashes:
+                    hashes -= 1
+                    pending += "}"
+                else:
+                    statement(pending)
+                    pending = ""
+                    after_opener = False
+                    if blocks:
+                        blocks.pop()
+            elif token == "end":
+                statement(pending)
+                pending = ""
+                if blocks:
+                    blocks.pop()
+            elif token in (";", "then", "else", "elsif"):
+                statement(pending)
+                pending = ""
+            else:
+                pending += token
+        statement(pending)
+        hashes = 0
+
+
+def _gemfile_lines(text: str) -> list[str]:
+    """Code lines with comments stripped and trailing-comma continuations joined."""
+    joined: list[str] = []
+    current = ""
+    for line in text.splitlines():
+        code = _ruby_code(line).strip()
+        if not code:
+            continue
+        current = f"{current} {code}" if current else code
+        if not current.endswith(","):
+            joined.append(current)
+            current = ""
+    if current:
+        joined.append(current)
+    return joined
+
+
+def _ruby_code(line: str) -> str:
+    """``line`` without its comment, keeping a `#` inside a string"""
+    quote = ""
+    for index, char in enumerate(line):
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            return line[:index]
+    return line
+
+
+def _ruby_tokens(code: str) -> list[str]:
+    """``code`` split at ``;``, braces, and block keywords outside a string"""
+    tokens: list[str] = []
+    text: list[str] = []
+    index = 0
+    while index < len(code):
+        char = code[index]
+        if char in "\"'":
+            end = index + 1
+            while end < len(code):
+                if code[end] == "\\":
+                    end += 2
+                elif code[end] == char:
+                    end += 1
+                    break
+                else:
+                    end += 1
+            text.append(code[index:end])
+            index = end
+        elif char in ";{}":
+            if text:
+                tokens.append("".join(text))
+                text = []
+            tokens.append(char)
+            index += 1
+        elif char.isalpha() or char == "_":
+            end = index + 1
+            while end < len(code) and (code[end].isalnum() or code[end] == "_"):
+                end += 1
+            word = code[index:end]
+            before = code[index - 1] if index else ""
+            after = code[end] if end < len(code) else ""
+            if (
+                word in _GEMFILE_KEYWORDS
+                and not (before.isalnum() or before in (".", "_", ":"))
+                and after not in (":", "?", "!", "=")
+            ):
+                if text:
+                    tokens.append("".join(text))
+                    text = []
+                tokens.append(word)
+            else:
+                text.append(word)
+            index = end
+        else:
+            text.append(char)
+            index += 1
+    if text:
+        tokens.append("".join(text))
+    return tokens
+
+
+def _gemfile_options(text: str) -> dict[str, str]:
+    """``git: "..."`` and ``:git => "..."`` as ``{git: ...}``"""
+    return {
+        match.group(1) or match.group(2): match.group(4)
+        for match in _GEMFILE_OPTION_RE.finditer(text)
+    }
+
+
+def _gemfile_block(code: str, git_sources: Sequence[str] = ()) -> str | None:
+    """reason gems in this git/path/github/gist/bitbucket/git_source block aren't from rubygems.org, or None"""
+    match = _GEMFILE_BLOCK_RE.match(code)
+    if match is None:
+        return None
+    kind = match.group(1)
+    target = match.group(3).strip()
+    if kind in _GEMFILE_BLOCK_PREFIXES:
+        return f"installed from {_GEMFILE_BLOCK_PREFIXES[kind]}{target}, not rubygems.org"
+    if kind in git_sources:
+        return f"installed from git source `{kind}` (`{target}`), not rubygems.org"
+    return None
+
+
+def _gemfile_elsewhere(options: str, source: str | None, git_sources: Sequence[str] = ()) -> str | None:
+    """why a gem isn't from rubygems.org"""
+    given = _gemfile_options(options)
+    if "git" in given:
+        return f"installed from {given['git']}, not rubygems.org"
+    if "github" in given:
+        return f"installed from https://github.com/{given['github']}, not rubygems.org"
+    if "gist" in given:
+        return f"installed from https://gist.github.com/{given['gist']}, not rubygems.org"
+    if "bitbucket" in given:
+        return f"installed from https://bitbucket.org/{given['bitbucket']}, not rubygems.org"
+    if "path" in given:
+        return f"installed from {given['path']}, not rubygems.org"
+    for name in git_sources:
+        if name in given:
+            return f"installed from git source `{name}` (`{given[name]}`), not rubygems.org"
+    url = given.get("source")
+    if url:
+        return None if _is_rubygems(url) else f"installed from {url}, not rubygems.org"
+    return source
+
+
+def _is_rubygems(url: str) -> bool:
+    parts = url_parts(url)
+    return bool(parts) and parts[0] in _RUBYGEMS_HOSTS
+
 
 # go.mod
 
@@ -724,5 +1008,6 @@ READERS: dict[str, Callable[[Path, Found], None]] = {
     "go.mod": read_go_mod,
     "Cargo.toml": read_cargo_toml,
     "Brewfile": read_brewfile,
+    "Gemfile": read_gemfile,
     "OPML": read_opml,
 }
