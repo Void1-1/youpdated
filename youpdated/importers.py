@@ -131,6 +131,8 @@ def file_kind(path: Path, fallback: str | None = None) -> str:
     name = path.name.lower()
     if name == "package.json":
         return "package.json"
+    if name == "go.mod":
+        return "go.mod"
     if name in ("brewfile", ".brewfile") or name.endswith(".brewfile"):
         return "Brewfile"
     if name in ("gemfile", "gems.rb"):
@@ -723,6 +725,127 @@ def _is_rubygems(url: str) -> bool:
     return bool(parts) and parts[0] in _RUBYGEMS_HOSTS
 
 
+# go.mod
+
+_GO_TOKEN_RE = re.compile(r'"(?:\\.|[^"\\])*"|`[^`]*`|[()]|[^\s()]+')
+
+
+def read_go_mod(path: Path, found: Found) -> None:
+    """required modules, skipping ones replaced by a local path"""
+    directives = _go_directives(_read(path))
+    local: set[str] = set()
+    replaced: dict[str, str] = {}
+    for kind, fields in directives:
+        if kind != "replace":
+            continue
+        module, target = _go_replace(fields)
+        if not module or not target:
+            continue
+        if _go_local_path(target):
+            local.add(module)
+        elif target != module:
+            replaced[module] = target
+
+    indirect = 0
+    for kind, fields in directives:
+        if kind != "require":
+            continue
+        required = _go_require(fields)
+        if required is None:
+            continue
+        module, is_indirect = required
+        if module in local:
+            found.skip(module, f"replaced by a local path in {path.name}")
+            continue
+        if is_indirect:
+            indirect += 1
+            continue
+        found.add("go", module)
+        if module in replaced and module in found.entries.get("go", []):
+            found.warn(
+                f"{path} replaces {module} with {replaced[module]}; "
+                f"{module} is watched, not {replaced[module]}"
+            )
+    if indirect:
+        found.warn(
+            f"{path} leaves out {indirect} indirect Go module requirement"
+            f"{'' if indirect == 1 else 's'}"
+        )
+
+
+def _go_directives(text: str) -> list[tuple[str, list[str]]]:
+    """(directive, fields) for single lines and block contents"""
+    directives: list[tuple[str, list[str]]] = []
+    block: str | None = None
+    for raw in text.splitlines():
+        code, _, comment = raw.partition("//")
+        line = code.strip()
+        if not line:
+            continue
+        fields = _go_fields(line)
+        comment_fields = comment.split()
+        if comment_fields == ["indirect"] or (
+            len(comment_fields) >= 2 and comment_fields[0] == "indirect;"
+        ):
+            fields.append("// indirect")
+        if block is not None:
+            if line == ")":
+                block = None
+                continue
+            if fields:
+                directives.append((block, fields))
+            continue
+        if line == ")":
+            continue
+        if not fields:
+            continue
+        kind = fields[0]
+        if len(fields) > 1 and fields[1] == "(":
+            block = kind
+            continue
+        directives.append((kind, fields[1:]))
+    return directives
+
+
+def _go_fields(line: str) -> list[str]:
+    fields: list[str] = []
+    for token in _GO_TOKEN_RE.findall(line):
+        if token[0] in ('"', "`"):
+            fields.append(token[1:-1])
+        else:
+            fields.append(token)
+    return fields
+
+
+def _go_require(fields: list[str]) -> tuple[str, bool] | None:
+    # module version [// indirect]
+    if len(fields) >= 2:
+        return fields[0], "// indirect" in fields
+    return None
+
+
+def _go_replace(fields: list[str]) -> tuple[str | None, str | None]:
+    # old [v] => new [v]
+    if "=>" not in fields:
+        return None, None
+    arrow = fields.index("=>")
+    left = fields[:arrow]
+    right = fields[arrow + 1 :]
+    if not left or not right:
+        return None, None
+    module = left[0]
+    target = right[0]
+    return module, target
+
+
+def _go_local_path(value: str) -> bool:
+    """Match Go's modfile.IsDirectoryPath across Unix and Windows path forms."""
+    if value in (".", "..") or value.startswith(("./", "../", "/", ".\\", "..\\", "\\")):
+        return True
+    # Windows drive letter followed by `:`
+    return len(value) >= 2 and value[0].isalpha() and value[1] == ":"
+
+
 # OPML
 
 def read_opml(path: Path, found: Found) -> None:
@@ -810,6 +933,7 @@ READERS: dict[str, Callable[[Path, Found], None]] = {
     "package.json": read_package_json,
     "requirements.txt": read_requirements,
     "pyproject.toml": read_pyproject,
+    "go.mod": read_go_mod,
     "Brewfile": read_brewfile,
     "Gemfile": read_gemfile,
     "OPML": read_opml,

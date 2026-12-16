@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- **Dependency import from `go.mod`** (#136). `youpdated import` reads a Go module's `go.mod`: `require` lines and `require ( ... )` blocks are added under `go`, while `// indirect` requirements are left out with a warning; a module a `replace` directive points at a local path is skipped, and one replaced by another module is watched as the original with a warning.
 - **Dependency import from `Gemfile`** (#139). `youpdated import` reads a Ruby project's `Gemfile`: every `gem` line (including wrapped lines and those in `group` blocks) is added under `rubygems`; gems from `git`, `path`, `github`, `gist`, `bitbucket`, custom `git_source`s, or a source other than rubygems.org are skipped, and `gemspec` and `eval_gemfile` lines are shown as warnings.
 
 ## [0.7.0] — 2026-12-14
