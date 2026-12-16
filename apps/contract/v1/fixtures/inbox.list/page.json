@@ -29,7 +29,8 @@
         "baseline": false,
         "priority": "normal",
         "starred": true,
-        "snoozed_until": null
+        "snoozed_until": null,
+        "adds": []
       },
       {
         "id": "i_8f3a1c2e9b7d4a10",
@@ -49,7 +50,8 @@
         "baseline": false,
         "priority": "high",
         "starred": false,
-        "snoozed_until": null
+        "snoozed_until": null,
+        "adds": []
       }
     ],
     "cursor": "c_2",

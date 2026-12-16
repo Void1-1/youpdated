@@ -76,6 +76,7 @@ class FeedSource:
             limit=target.params["limit"],
             version_of=_version_from_title,
             tags=("item",),
+            add_links=target.add_links,
         )
 
     def icon(self, target: Target, client: Client) -> list[str]:

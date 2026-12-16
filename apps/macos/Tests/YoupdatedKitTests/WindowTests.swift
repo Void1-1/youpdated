@@ -329,6 +329,39 @@ private var utc: Calendar {
         #expect(String(decoding: patch, as: UTF8.self) == #"{"show_icons":true}"#)
     }
 
+    @Test func addButtonsSettingDecodes() throws {
+        let settings: SettingsReply = try Fixtures.reply("settings.set/add_buttons")
+        #expect(settings.settings.addButtons == true)
+        let older = try ContractCoding.decoder().decode(Settings.self, from: Data(
+            #"{"check_interval_hours":6,"digest_time":null,"os_notifications":true,"self_watch_declined":false,"cli_notice_shown":false,"show_icons":false}"#.utf8))
+        #expect(older.addButtons == nil)
+        let patch = try ContractCoding.encoder().encode(SettingsPatch(addButtons: false))
+        #expect(String(decoding: patch, as: UTF8.self) == #"{"add_buttons":false}"#)
+    }
+
+    @Test func followButtonsShowWhatEachLinkFollows() throws {
+        let post = try #require((try Fixtures.reply("inbox.list/adds", as: InboxPage.self)).items.first)
+        let links = Feed.adds(post, enabled: true)
+        #expect(links.map(\.display) == ["youpdated-scanning", "express"])
+        #expect(Feed.addDetail(links[0]) == "PyPI")
+        #expect(links[1].targetKey == nil)
+        #expect(Feed.addDetail(links[1]) == nil)
+        #expect(Feed.adds(post, enabled: false).isEmpty)
+        let older = (try Fixtures.reply("inbox.list/ok", as: InboxPage.self)).items[0]
+        #expect(Feed.adds(older, enabled: true).isEmpty)
+        var spammed = post
+        spammed.adds = [" a ", "a", "b", "", "c", "d"].map { AddLink(value: $0) }
+        #expect(Feed.adds(spammed, enabled: true).map(\.value) == ["a", "b", "c"])
+    }
+
+    @Test func aFollowedLinkSaysSo() throws {
+        let targets = (try Fixtures.reply("targets.list/ok", as: TargetsReply.self)).targets
+        let followed = try #require(targets.first)
+        #expect(Feed.isFollowed(AddLink(value: "x", source: followed.source, key: followed.key, display: "x"), in: targets))
+        #expect(!Feed.isFollowed(AddLink(value: "x", source: "npm", key: "not-followed", display: "x"), in: targets))
+        #expect(!Feed.isFollowed(AddLink(value: followed.key), in: targets))
+    }
+
     @Test func viewOptionsAddedLaterDecodeAsDefaults() throws {
         let options = try JSONDecoder().decode(ViewOptions.self, from: Data(#"{"density":"compact"}"#.utf8))
         #expect(options.density == .compact)

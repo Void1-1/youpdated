@@ -237,6 +237,19 @@ class Entry(_LazyDict):
             return _markup_text(summary, to_text)
         return to_text(summary)
 
+    def body_markup(self) -> str | None:
+        """The body :meth:`body_text` reads: sanitizing drops links to schemes it doesn't know, like youpdated://"""
+        content = dict.get(self, "content")
+        if content and isinstance(content, list):
+            first = content[0]
+            value = dict.get(first, "value") if isinstance(first, dict) else None
+            if value:
+                return value.raw if type(value) is _Markup else str(value)
+        summary = self._summary()
+        if type(summary) is _Markup:
+            return summary.raw
+        return summary if isinstance(summary, str) else None
+
     def _summary(self) -> Any:
         """What ``get('summary')`` gives, still unresolved"""
         if dict.__contains__(self, "summary"):

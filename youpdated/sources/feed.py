@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 import feedparser
 
+from ..addlinks import find_adds, strip_adds
 from ..http import FetchError
 from ..models import Update
 from . import fastfeed
@@ -122,6 +123,26 @@ def entry_body(entry: Any) -> str | None:
     return html_to_text(entry.get("summary"))
 
 
+def entry_adds(entry: Any) -> tuple[str, ...]:
+    """What the entry's Add to Youpdated links add, see :mod:`youpdated.addlinks`"""
+    return find_adds(_entry_markup(entry))
+
+
+def _entry_markup(entry: Any) -> str | None:
+    if isinstance(entry, fastfeed.Entry):
+        return entry.body_markup()
+    content = entry.get("content")
+    if content and isinstance(content, list) and content[0].get("value"):
+        return content[0]["value"]
+    return entry.get("summary")
+
+
+def body_and_adds(markup: str | None, add_links: bool) -> tuple[str | None, tuple[str, ...]]:
+    """The text of a body, with ``add_links`` what its add links add"""
+    adds = find_adds(markup) if add_links else ()
+    return html_to_text(strip_adds(markup) if adds and markup else markup), adds
+
+
 def parse_document(content: bytes) -> Any:
     """Parse feed bytes once.
 
@@ -151,8 +172,10 @@ def parse_entries(
     limit: int | None = 20,
     version_of: Callable[[Any], str | None] | None = None,
     tags: tuple[str, ...] = (),
+    add_links: bool = False,
 ) -> list[Update]:
-    """Turn an already-parsed feed into Updates, newest first."""
+    """Turn an already-parsed feed into Updates, newest first. ``add_links`` fills in their
+    ``adds``"""
     updates: list[Update] = []
     # Sort before truncating: some feeds list oldest first. Undated entries sort last
     entries = sorted(
@@ -163,7 +186,8 @@ def parse_entries(
         link = entry.get("link") or ""
         title = (entry.get("title") or "").strip() or "(untitled)"
         uid = entry.get("id") or link or f"{title}|{entry.get('published', '')}"
-        body = entry_body(entry)
+        adds = entry_adds(entry) if add_links else ()
+        body = html_to_text(strip_adds(_entry_markup(entry) or "")) if adds else entry_body(entry)
         if title == "(untitled)" and body:
             line = body.split("\n", 1)[0].strip()
             if len(line) > UNTITLED_LIMIT:
@@ -180,6 +204,7 @@ def parse_entries(
                 version=version_of(entry) if version_of else None,
                 body=body,
                 tags=tags,
+                adds=adds,
             )
         )
 
@@ -194,6 +219,7 @@ def parse_feed(
     limit: int | None = 20,
     version_of: Callable[[Any], str | None] | None = None,
     tags: tuple[str, ...] = (),
+    add_links: bool = False,
 ) -> list[Update]:
     """Turn feed bytes into Updates, newest first."""
     return parse_entries(
@@ -203,4 +229,5 @@ def parse_feed(
         limit=limit,
         version_of=version_of,
         tags=tags,
+        add_links=add_links,
     )

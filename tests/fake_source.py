@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Iterable
 
 from youpdated import registry
+from youpdated.addlinks import find_adds
 from youpdated.http import Client
 from youpdated.models import Target, Update
 from youpdated.sources.base import entry_fields, parse_iso
@@ -55,7 +56,9 @@ class FakeSource:
                 url=item.get("url", f"https://example.com/{target.key}/{item['uid']}"),
                 published=parse_iso(item.get("published")),
                 version=item.get("version", item["uid"]),
+                body=item.get("body"),
                 tags=tuple(item.get("tags", ("release",))),
+                adds=find_adds(item.get("body")) if target.add_links else (),
             )
             for item in items
         ]

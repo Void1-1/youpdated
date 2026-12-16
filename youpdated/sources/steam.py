@@ -78,6 +78,7 @@ class SteamSource:
             source=self.name,
             target=target.key,
             tags=("news",),
+            add_links=target.add_links,
         )
         if target.track_latest:
             latest = self._latest_update_post(target, client)

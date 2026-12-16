@@ -1,0 +1,53 @@
+{
+  "description": "A post whose body links to something to follow, found while add_buttons was on",
+  "request": {
+    "id": 21,
+    "op": "inbox.list",
+    "sort": "newest",
+    "limit": 100
+  },
+  "events": [],
+  "reply": {
+    "id": 21,
+    "ok": true,
+    "items": [
+      {
+        "id": "i_4c1d8e2a7b9f3065",
+        "source": "feed",
+        "target": "https://void1-1.github.io/youpdated/news.xml",
+        "display": "Youpdated News",
+        "title": "Follow the scanners",
+        "url": "https://void1-1.github.io/youpdated/blog/2026/12/16/follow-the-scanners/",
+        "version": null,
+        "published": "2026-12-16T15:00:00Z",
+        "tags": [
+          "item"
+        ],
+        "body": "youpdated-scanning has its own releases now.",
+        "found_at": "2026-12-16T15:20:11Z",
+        "read": false,
+        "baseline": false,
+        "priority": "normal",
+        "starred": false,
+        "snoozed_until": null,
+        "adds": [
+          {
+            "value": "https://pypi.org/project/youpdated-scanning/",
+            "source": "pypi",
+            "key": "youpdated-scanning",
+            "display": "youpdated-scanning"
+          },
+          {
+            "value": "express",
+            "source": null,
+            "key": null,
+            "display": "express"
+          }
+        ]
+      }
+    ],
+    "cursor": null,
+    "total": 1,
+    "unread": 1
+  }
+}

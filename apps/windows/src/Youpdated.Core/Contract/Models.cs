@@ -69,12 +69,22 @@ public sealed record InboxItem(
     bool Baseline,
     Priority Priority,
     bool Starred,
-    DateTimeOffset? SnoozedUntil)
+    DateTimeOffset? SnoozedUntil,
+    // Its body's Add to Youpdated links, when add_buttons is on. Missing from older engines
+    IReadOnlyList<AddLink>? Adds = null)
 {
     public TargetKey TargetKey => new(Source, Target);
 
     /// <summary>When it came out, or when it was found if no date</summary>
     public DateTimeOffset When => Published ?? FoundAt;
+}
+
+/// <summary>An Add to Youpdated link in an item's body, and what it would follow</summary>
+public sealed record AddLink(string Value, string? Source = null, string? Key = null, string? Display = null)
+{
+    public TargetKey? Target => Source is { } source && Key is { } key ? new TargetKey(source, key) : null;
+
+    public string Name => string.IsNullOrWhiteSpace(Display) ? Value : Display;
 }
 
 /// <summary>An unreleased item. A check reports it as new once it's out</summary>
@@ -136,7 +146,8 @@ public sealed record Settings(
     bool OsNotifications,
     bool SelfWatchDeclined,
     bool CliNoticeShown,
-    bool ShowIcons)
+    bool ShowIcons,
+    bool? AddButtons = null)
 {
     public static IReadOnlyList<int> IntervalChoices { get; } = [1, 3, 6, 12, 24];
 

@@ -59,6 +59,12 @@
                     </controls:SettingsCard.HeaderIcon>
                     <ToggleSwitch IsOn="{x:Bind Settings.ShowIcons, Mode=TwoWay}" />
                 </controls:SettingsCard>
+                <controls:SettingsCard x:Uid="SettingsAddButtons" IsEnabled="{x:Bind Settings.CanSetAddButtons, Mode=OneWay}">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE710;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <ToggleSwitch IsOn="{x:Bind Settings.AddButtons, Mode=TwoWay}" />
+                </controls:SettingsCard>
 
                 <TextBlock x:Uid="SettingsGroupChecking" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="1,24,0,4" />
                 <controls:SettingsCard x:Uid="SettingsInterval">

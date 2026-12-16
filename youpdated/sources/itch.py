@@ -133,6 +133,7 @@ class ItchSource:
             source=self.name,
             target=target.key,
             tags=("devlog",),
+            add_links=target.add_links,
         )
 
     # build fingerprint from the game page
