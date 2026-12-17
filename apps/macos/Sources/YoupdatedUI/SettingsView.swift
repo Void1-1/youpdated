@@ -731,12 +731,18 @@ struct AboutSettings: View {
             Section {
                 Link(String(localized: "Youpdated on GitHub"), destination: URL(string: "https://github.com/Void1-1/youpdated")!)
                 if let path = model.status?.configPath {
+                    let shown = (path as NSString).abbreviatingWithTildeInPath
                     LabeledContent(String(localized: "Config")) {
-                        Button((path as NSString).abbreviatingWithTildeInPath) {
+                        Button {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
+                        } label: {
+                            Text(verbatim: shown)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
                         }
                         .buttonStyle(.link)
                     }
+                    .help(shown)
                 }
             }
         }
