@@ -30,8 +30,8 @@ final class Router {
     }
 
     func showSettings() {
-        NSApp.activate()
         openSettings?()
+        bringToFront { $0.identifier?.rawValue.contains("Settings") == true }
     }
 
     func open() {
@@ -40,7 +40,17 @@ final class Router {
             return
         }
         openWindow(id: WindowID.main)
+        bringToFront { $0.identifier?.rawValue.hasPrefix(WindowID.main) == true }
+    }
+
+    private func bringToFront(_ matches: @escaping (NSWindow) -> Bool) {
         NSApp.activate()
+        DispatchQueue.main.async {
+            guard let window = NSApp.windows.first(where: { $0.isVisible && matches($0) }) else { return }
+            window.orderFrontRegardless()
+            window.makeKey()
+            NSApp.activate()
+        }
     }
 
     fileprivate func connect(open: OpenWindowAction, settings: OpenSettingsAction) {
