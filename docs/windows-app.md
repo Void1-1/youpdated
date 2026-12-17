@@ -59,7 +59,7 @@ Youpdated's own entry follows only the Windows app's releases. To see the comman
 
 The app and the `youpdated` command share a config and history, so what you follow in one should appear in the other.
 
-Use version 0.7.0 or newer of the command-line tool (`youpdated --version` to check). The app moves your config and history to the v1 format the first time it opens them (see [Upgrading to v1](configuration.md#upgrading-to-v1)), and older versions can't find them there. The command-line tool sends a webhook or command only the updates at its `priority:` and above, using the priorities you set in the app. It has no digest, so it ignores `digest:` and sends updates as it finds them.
+Use version 1.0.0 or newer of the command-line tool (`youpdated --version` to check). Both read only the v1 format, and a config or history from a beta has to be migrated first (see [Upgrading to v1](configuration.md#upgrading-to-v1)). The command-line tool sends a webhook or command only the updates at its `priority:` and above, using the priorities you set in the app. It has no digest, so it ignores `digest:` and sends updates as it finds them.
 
 ## Privacy
 

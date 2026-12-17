@@ -145,7 +145,7 @@ def read_keyfile(path: Path) -> bytes:
 
 
 def key_id_of(*paths: Path | None) -> bytes | None:
-    """The key the first of ``paths`` in the current layout is under"""
+    """The key the first of ``paths`` with a readable header is under"""
     for path in paths:
         if path is None:
             continue
@@ -153,7 +153,7 @@ def key_id_of(*paths: Path | None) -> bytes | None:
             header = crypto.header_of(path)
         except crypto.EncryptionError:
             continue
-        if header is not None and not header.legacy:
+        if header is not None:
             return header.key_id
     return None
 

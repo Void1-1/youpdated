@@ -60,7 +60,7 @@ Youpdated's own entry follows only the Mac app's releases. To also see the comma
 
 The app and the `youpdated` command share a config and history, so what you follow in one should appear in the other.
 
-Use version 0.7.0 or newer of the command-line tool (`youpdated --version` to check). The app moves your config and history to the v1 format the first time it opens them (see [Upgrading to v1](configuration.md#upgrading-to-v1)), and older versions can't find them there. The command-line tool sends a webhook or command only the updates at its `priority:` and above, using the priorities you set in the app. It has no digest, so it ignores `digest:` and sends updates as it finds them.
+Use version 1.0.0 or newer of the command-line tool (`youpdated --version` to check). Both read only the v1 format, and a config or history from a beta has to be migrated first (see [Upgrading to v1](configuration.md#upgrading-to-v1)). The command-line tool sends a webhook or command only the updates at its `priority:` and above, using the priorities you set in the app. It has no digest, so it ignores `digest:` and sends updates as it finds them.
 
 ## Privacy
 
@@ -85,4 +85,4 @@ That leaves your data, which the command-line tool also uses. To remove that:
 - **Your follows and history:** delete `~/Library/Application Support/youpdated/`. This also removes the command-line tool's config and history, named configs included.
 - **The app's display settings:** run `defaults delete io.github.void1-1.Youpdated`.
 - **A diagnostic log:** delete `~/Library/Logs/Youpdated/`.
-- **A stored key:** delete the `Youpdated key` item in the Passwords section of Keychain Access (an older version's is named `Youpdated`).
+- **A stored key:** delete the `Youpdated key` item in the Passwords section of Keychain Access. App 0.10 and earlier remembered the passphrase instead, in an item named `Youpdated`: delete that one too if it's there.

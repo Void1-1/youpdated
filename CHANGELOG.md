@@ -13,6 +13,18 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Dependency import from `Gemfile`** (#139). `youpdated import` reads a Ruby project's `Gemfile`: every `gem` line (including wrapped lines and those in `group` blocks) is added under `rubygems`; gems from `git`, `path`, `github`, `gist`, `bitbucket`, custom `git_source`s, or a source other than rubygems.org are skipped, and `gemspec` and `eval_gemfile` lines are shown as warnings.
 - **Dependency import from `composer.json`** (#137). `youpdated import` reads a PHP project's `composer.json`: `require` and `require-dev` packages are added under `packagist`, platform packages (`php`, `ext-*`, `lib-*`, `composer`, `composer-plugin-api`, `composer-runtime-api`, `hhvm`) and packages when Packagist is disabled are skipped, and non-Packagist `repositories` entries are shown as warnings.
 
+### Removed
+
+- **Old conversions and support for beta (0.x) formats.** v1 reads only configs and history in the v1 format, and refuses older ones with a message to run `youpdated migrate` with v0.7.0 first, the last release that converts them. See [Upgrading to v1](https://void1-1.github.io/youpdated/configuration/#upgrading-to-v1).
+  - `youpdated migrate`, and the engine's migration the first time it opens a config and history.
+  - A config file needs `about: version: 1`. One without it is refused, unless it holds nothing at all. The library's `parse_config` and `load_config` don't require it.
+  - Settings at the top level (`privacy`, `notify`, `expiry`, `track_latest`, `editor`) are an error naming where they go, not a warning, and `youpdated edit` no longer moves them under `settings:`.
+  - The `github` source name. List those entries under `git:`.
+  - The default `config.yaml` and `state.sqlite3` from before named configs aren't read, and `uninstall` no longer removes them.
+  - History upgrades: a history without the v1 format mark is refused. GitHub releases recorded by release id or atom entry id, before v0.3.2, no longer count as seen.
+  - Files encrypted in the layout from before v0.7.0, without a key of their own.
+  - The Mac and Windows apps no longer use a passphrase app 0.10 or earlier remembered. They ask for it once, and `uninstall` and **Remove Youpdated from this Mac** don't touch that item anymore. The Mac app no longer takes `app-v*` releases as its updates.
+
 ## [0.7.0] — 2026-12-14
 
 ### Added

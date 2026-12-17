@@ -122,7 +122,6 @@ final class FakePlatform: AppPlatform {
     var withdrawn: [String] = []
     var opened: [URL] = []
     var key: String?
-    var legacy: String?
     var snapshotURL: URL?
 
     func post(_ notifications: [NotificationContent]) { posted += notifications }
@@ -133,8 +132,6 @@ final class FakePlatform: AppPlatform {
     func withdraw(itemIds: [String]) { withdrawn += itemIds }
     func storedKey() -> String? { key }
     func storeKey(_ key: String?) { self.key = key }
-    func legacyPassphrase() -> String? { legacy }
-    func forgetLegacyPassphrase() { legacy = nil }
     var authenticates = true
     var authenticationReasons: [String] = []
     func authenticate(reason: String) async -> Bool {

@@ -283,13 +283,6 @@ def test_a_mapping_of_rules_is_shorthand_for_every_source():
     assert build_targets(config)[0][0].versions == VersionRules(bump="major")
 
 
-def test_rules_under_an_alias_cover_its_entries():
-    config = _config("github", ["python/cpython"], versions={"github": {"bump": "minor"}})
-    (target,), _ = build_targets(config)
-    assert target.source == "git"
-    assert target.versions == VersionRules(bump="minor")
-
-
 @pytest.mark.parametrize(
     "value,numbers",
     [(4, (4,)), ("3.13", (3, 13)), ("v1.4.2", (1, 4, 2)), (" 2.0 ", (2,))],
@@ -341,10 +334,10 @@ def test_empty_rules_are_not_recorded():
 def test_versions_keys_that_cover_nothing_are_warned_about():
     config = parse_config({
         "sources": {"git": ["python/cpython"]},
-        "versions": {"*": {"bump": "major"}, "git": {"bump": "major"}, "github": {"min": 1}},
+        "versions": {"*": {"bump": "major"}, "git": {"bump": "major"}, "gitlab": {"min": 1}},
     })
-    (moved,) = rule_warnings(config)
-    assert "`versions.github` covers nothing" in moved and "need `versions.git`" in moved
+    (typo,) = rule_warnings(config)
+    assert "`versions.gitlab` covers nothing" in typo
 
 
 def test_add_and_rm_see_through_an_entrys_rules():

@@ -452,6 +452,7 @@ def test_another_key_is_stale_and_a_rekeyed_file_isnt_written_back_under_the_old
 
 
 def _legacy(payload: bytes, passphrase: str, log2_n: int = 16) -> bytes:
+    """A file in the layout a beta version wrote: a key derived from the passphrase for each file"""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     salt, nonce = os.urandom(16), os.urandom(12)
@@ -459,32 +460,24 @@ def _legacy(payload: bytes, passphrase: str, log2_n: int = 16) -> bytes:
     return header + AESGCM(crypto._derive(passphrase, salt, log2_n, 8, 1)).encrypt(nonce, payload, header)
 
 
-def test_legacy_files_open_and_are_written_back_in_the_current_layout():
-    blob = _legacy(b"from 0.x", PASSPHRASE)
-    assert crypto.parse_header(blob).legacy
-    assert crypto.decrypt(blob, PASSPHRASE) == b"from 0.x"
-    with pytest.raises(crypto.WrongPassphrase):
-        crypto.decrypt(blob, "not it")
+TO_MIGRATE = "youpdated migrate` with v0.7.0"
 
-    setup = crypto.Unlocked(PASSPHRASE)
-    payload, header = setup.open(blob, crypto.ROLE_HISTORY)
-    written = setup.seal(payload, crypto.ROLE_HISTORY, header)
-    assert not crypto.parse_header(written).legacy
-    assert crypto.decrypt(written, PASSPHRASE) == b"from 0.x"
-    with pytest.raises(crypto.StaleKey):
-        crypto.Unlocked(key=setup.key).open(blob)
+
+def test_a_file_0x_encrypted_is_refused_with_the_way_forward():
+    blob = _legacy(b"from 0.x", PASSPHRASE)
+    for read in (crypto.parse_header, lambda b: crypto.decrypt(b, PASSPHRASE)):
+        with pytest.raises(crypto.EncryptionError, match=TO_MIGRATE):
+            read(blob)
 
 
 @pytest.mark.parametrize("name", ["legacy.bin", "current.bin"])
 def test_the_layout_is_told_apart_in_fixed_files(name):
     blob = (FIXTURES / name).read_bytes()
-    assert crypto.parse_header(blob).legacy == (name == "legacy.bin")
-    assert crypto.decrypt(blob, "fixture passphrase") == b"a fixed payload"
-
-
-def test_a_legacy_file_with_a_low_cost_still_opens(monkeypatch):
-    blob = _legacy(b"x", PASSPHRASE, log2_n=10)
-    assert crypto.decrypt(blob, PASSPHRASE) == b"x"
+    if name == "legacy.bin":
+        with pytest.raises(crypto.EncryptionError, match=TO_MIGRATE):
+            crypto.decrypt(blob, "fixture passphrase")
+    else:
+        assert crypto.decrypt(blob, "fixture passphrase") == b"a fixed payload"
 
 
 def test_derive_ahead_leaves_unreadable_files_to_open(tmp_path):
@@ -551,16 +544,13 @@ def test_encrypted_state_stays_under_its_key_across_saves(tmp_path):
     assert _header(path).slots == first.slots
 
 
-def test_a_legacy_history_is_written_back_in_the_current_layout_when_opened(tmp_path):
+def test_a_history_0x_encrypted_is_refused(tmp_path):
     path = tmp_path / "state.sqlite3"
     with State(path, passphrase=PASSPHRASE) as state:
         state.mark_seen([update("v1")])
-    payload = crypto.decrypt(path.read_bytes(), PASSPHRASE)
-    path.write_bytes(_legacy(payload, PASSPHRASE))
-
-    with State(path, passphrase=PASSPHRASE) as state:
-        assert state.seen_count() == 1
-    assert not _header(path).legacy
+    path.write_bytes(_legacy(crypto.decrypt(path.read_bytes(), PASSPHRASE), PASSPHRASE))
+    with pytest.raises(crypto.EncryptionError, match=TO_MIGRATE):
+        State(path, passphrase=PASSPHRASE)
 
 
 def test_encrypted_state_is_not_readable_as_sqlite(tmp_path):
@@ -700,7 +690,7 @@ def test_init_encrypt_never_writes_plaintext(tmp_path, monkeypatch):
 
 def test_init_encrypt_respects_force(tmp_path, monkeypatch, capsys):
     config = tmp_path / "youpdated.yaml"
-    config.write_text("sources:\n  npm: [express]\n", encoding="utf-8")
+    config.write_text("about:\n  version: 1\nsources:\n  npm: [express]\n", encoding="utf-8")
     monkeypatch.setenv(crypto.PASSPHRASE_ENV, PASSPHRASE)
 
     assert main(["init", "--encrypt", "-c", str(config)]) == 1
@@ -847,19 +837,6 @@ def test_decrypt_changes_neither_file_when_the_history_cant_be_written(tmp_path,
     load_config(config, passphrase=PASSPHRASE)
 
 
-def test_passphrase_keep_key_says_a_legacy_setup_had_no_key_to_keep(tmp_path, monkeypatch, capsys):
-    config, state = tmp_path / "youpdated.yaml", tmp_path / "state.sqlite3"
-    config.write_bytes(_legacy(EXAMPLE_CONFIG.encode("utf-8"), PASSPHRASE))
-    monkeypatch.setenv(crypto.PASSPHRASE_ENV, PASSPHRASE)
-    _typed(monkeypatch, "a new passphrase")
-
-    assert main(["passphrase", "--keep-key", "-c", str(config), "--state", str(state)]) == 0
-    out = " ".join(capsys.readouterr().out.split())
-    assert "There was no key to keep" in out and "The key was kept the same" not in out
-    assert len(_key_ids(config)) == 1
-    load_config(config, passphrase="a new passphrase")
-
-
 def test_passphrase_rotate_only_keeps_the_passphrase(tmp_path, monkeypatch):
     config, state = _encrypted_setup(tmp_path, monkeypatch)
     before = _key_ids(config, state)
@@ -885,26 +862,3 @@ def test_passphrase_on_a_plain_setup_says_so(tmp_path, capsys):
     config.write_text(EXAMPLE_CONFIG, encoding="utf-8")
     assert main(["passphrase", "-c", str(config), "--state", str(tmp_path / "s")]) == 1
     assert "Nothing is encrypted" in capsys.readouterr().out
-
-
-def test_migrate_rewrites_a_legacy_setup_under_one_key(tmp_path):
-    from youpdated import migrate as migration
-    from youpdated.config import CONFIG_FORMAT
-
-    config, state = tmp_path / "youpdated.yaml", tmp_path / "state.sqlite3"
-    text = f"about:\n  version: {CONFIG_FORMAT}\n" + INIT_CONFIG
-    with State(state) as history:
-        history.mark_seen([update("v1")])
-    image = state.read_bytes()
-    config.write_bytes(_legacy(text.encode(), PASSPHRASE))
-    state.write_bytes(_legacy(image, PASSPHRASE))
-
-    found = migration.plan(config, state, name=None, passphrase=PASSPHRASE, move=False)
-    assert migration.REENCRYPT in found.config_changes and migration.REENCRYPT in found.history_changes
-    migration.apply(found)
-
-    assert not _header(config).legacy and not _header(state).legacy
-    assert len(_key_ids(config, state)) == 1
-    assert load_config(config, passphrase=PASSPHRASE, allow_empty=True)
-    again = migration.plan(config, state, name=None, passphrase=PASSPHRASE, move=False)
-    assert not again.needed

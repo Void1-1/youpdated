@@ -395,9 +395,9 @@ def test_a_missing_command_is_reported():
 def _setup(tmp_path, notify_block: str) -> list[str]:
     config = tmp_path / "youpdated.yaml"
     config.write_text(
-        "settings:\n  privacy:\n    jitter: [0, 0]\n"
+        "about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\n"
         + "".join(f"  {line}" for line in notify_block.splitlines(True))
-        + "sources:\n  github:\n    - python/cpython\n",
+        + "sources:\n  git:\n    - python/cpython\n",
         encoding="utf-8",
     )
     return ["check", "-c", str(config), "--state", str(tmp_path / "state.db"), "--json"]

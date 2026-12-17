@@ -36,10 +36,13 @@ def app_dir(tmp_path, monkeypatch):
 
 
 def _populate(directory):
-    """A setup from before named configs"""
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / "config.yaml").write_text("sources:\n  npm: [express]\n", encoding="utf-8")
-    (directory / "state.sqlite3").write_bytes(b"sqlite")
+    """The default config and its history"""
+    (directory / "configs").mkdir(parents=True, exist_ok=True)
+    (directory / "history").mkdir(parents=True, exist_ok=True)
+    (directory / "configs" / "default.yaml").write_text(
+        "about:\n  version: 1\nsources:\n  npm: [express]\n", encoding="utf-8"
+    )
+    (directory / "history" / "default-state.sqlite3").write_bytes(b"sqlite")
 
 
 def _populate_named(directory, *names):
@@ -47,7 +50,7 @@ def _populate_named(directory, *names):
     for name in ("default", *names):
         config_path = directory / "configs" / f"{name}.yaml"
         config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text("sources:\n  npm: [express]\n", encoding="utf-8")
+        config_path.write_text("about:\n  version: 1\nsources:\n  npm: [express]\n", encoding="utf-8")
         state_path = directory / "history" / f"{name}-state.sqlite3"
         state_path.parent.mkdir(parents=True, exist_ok=True)
         state_path.write_bytes(b"sqlite")
@@ -81,7 +84,6 @@ def test_keep_config_keeps_every_named_config(app_dir):
 
 def test_removes_named_configs_and_their_folders(app_dir):
     _populate_named(app_dir, "work")
-    _populate(app_dir)
     removed, failed = remove_traces(find_traces())
 
     assert not failed
@@ -95,7 +97,7 @@ def test_a_configs_folder_outside_an_app_folder_is_not_removed(tmp_path):
     _, failed = remove_traces([Trace(stranger, "directory", "test")])
 
     assert stranger.exists()
-    assert any("not a youpdated directory" in reason for _, reason in failed)
+    assert any("not a Youpdated directory" in reason for _, reason in failed)
 
 
 def test_finds_config_state_and_directory(app_dir):
@@ -104,7 +106,17 @@ def test_finds_config_state_and_directory(app_dir):
     kinds = {t.kind for t in traces}
 
     assert kinds == {"config", "state", "directory"}
-    assert app_dir / "config.yaml" in [t.path for t in traces]
+    assert app_dir / "configs" / "default.yaml" in [t.path for t in traces]
+
+
+def test_the_files_betas_kept_beside_the_folders_are_left_alone(app_dir):
+    """v0.7.0's `migrate` moved them; from v1 they aren't Youpdated's to remove"""
+    _populate(app_dir)
+    (app_dir / "config.yaml").write_text("sources: {}\n", encoding="utf-8")
+    (app_dir / "state.sqlite3").write_bytes(b"sqlite")
+
+    paths = [t.path for t in find_traces()]
+    assert app_dir / "config.yaml" not in paths and app_dir / "state.sqlite3" not in paths
 
 
 def test_reports_nothing_when_nothing_was_installed(app_dir):
@@ -128,7 +140,7 @@ def test_an_empty_leftover_directory_is_still_reported(app_dir):
 
 def test_explicit_overrides_are_included(app_dir, tmp_path):
     custom_config = tmp_path / "custom.yaml"
-    custom_config.write_text("sources: {}\n", encoding="utf-8")
+    custom_config.write_text("about:\n  version: 1\nsources: {}\n", encoding="utf-8")
     custom_state = tmp_path / "custom.sqlite3"
     custom_state.write_bytes(b"x")
 
@@ -145,7 +157,8 @@ def test_removes_files_then_the_emptied_directory(app_dir):
     removed, failed = remove_traces(find_traces())
 
     assert not failed
-    assert len(removed) == 3
+    # the config, the history, their folders, and the app folder
+    assert len(removed) == 5
     assert not app_dir.exists()
 
 
@@ -158,7 +171,7 @@ def test_refuses_to_remove_a_directory_holding_someone_elses_files(app_dir):
     assert app_dir.exists(), "a directory with unknown files must not be removed"
     assert (app_dir / "notes.txt").read_text(encoding="utf-8") == "not ours"
     assert any("not empty" in reason for _, reason in failed)
-    assert len(removed) == 2  # the config and state files go
+    assert len(removed) == 4
 
 
 def test_refuses_to_remove_a_directory_that_is_not_ours(tmp_path):
@@ -170,7 +183,7 @@ def test_refuses_to_remove_a_directory_that_is_not_ours(tmp_path):
 
     assert stranger.exists()
     assert not removed
-    assert any("not a youpdated directory" in reason for _, reason in failed)
+    assert any("not a Youpdated directory" in reason for _, reason in failed)
 
 
 def test_removal_is_idempotent(app_dir):
@@ -417,10 +430,10 @@ def test_uninstall_fails_when_a_file_is_left_in_place(app_dir, removals, capsys)
 def test_uninstall_removes_the_state_lock_with_the_state(app_dir, removals):
     from youpdated.state import State
 
-    app_dir.mkdir()
-    with State(app_dir / "state.sqlite3"):
+    history = app_dir / "history" / "default-state.sqlite3"
+    with State(history):
         pass
-    assert (app_dir / "state.sqlite3.lock").exists()
+    assert (app_dir / "history" / "default-state.sqlite3.lock").exists()
 
     assert cli.main(["uninstall", "--yes"]) == 0
     assert not app_dir.exists()

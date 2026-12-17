@@ -10,7 +10,7 @@
     "ok": false,
     "error": {
       "code": "history_busy",
-      "message": "/Users/me/Library/Application Support/youpdated/state.sqlite3 is in use by another youpdated run; try again once it finishes"
+      "message": "/Users/me/Library/Application Support/youpdated/history/default-state.sqlite3 is in use by another Youpdated run; try again once it finishes"
     }
   }
 }

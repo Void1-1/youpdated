@@ -12,17 +12,12 @@ namespace Youpdated.App.Platform;
 internal sealed class CredentialStore : ICredentialStore
 {
     private const string KeyTarget = "Youpdated/key";
-    private const string PassphraseTarget = "Youpdated/passphrase";
 
     public string? Read() => Read(KeyTarget);
 
     public void Write(string key) => Write(KeyTarget, key);
 
     public void Delete() => Delete(KeyTarget);
-
-    public string? ReadLegacyPassphrase() => Read(PassphraseTarget);
-
-    public void DeleteLegacyPassphrase() => Delete(PassphraseTarget);
 
     private static string? Read(string target)
     {

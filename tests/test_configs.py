@@ -26,7 +26,7 @@ from .fake_source import write_items
 
 encryption = pytest.mark.skipif(not crypto.available(), reason="cryptography is not installed")
 
-WATCHING = "settings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  fake:{entries}"
+WATCHING = "about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  fake:{entries}"
 
 
 @pytest.fixture
@@ -74,28 +74,23 @@ def test_init_writes_the_default_into_configs(app):
     assert not (app / "config.yaml").exists()
 
 
-def test_a_setup_from_before_named_configs_keeps_its_files(app):
+def test_a_setup_from_before_named_configs_is_refused_with_the_way_forward(app):
     write_config(app / "config.yaml", "alpha")
     (app / "state.sqlite3").write_bytes(b"")
+    assert default_config_path() == app / "configs" / "default.yaml"
+    assert default_state_path() == app / "history" / "default-state.sqlite3"
 
-    assert default_config_path() == app / "config.yaml"
-    assert default_state_path() == app / "state.sqlite3"
-
-
-def test_an_old_config_keeps_its_history_beside_it_before_the_first_check(app):
-    """The apps' older engines write state.sqlite3 for it, so the CLI must too"""
-    write_config(app / "config.yaml", "alpha")
-    assert default_state_path() == app / "state.sqlite3"
+    code, out = run("check", "--no-notify")
+    assert code == 1 and "`youpdated migrate` with v0.7.0" in " ".join(out.split())
+    assert (app / "config.yaml").is_file() and not (app / "configs").exists()
 
 
-def test_a_new_default_wins_over_the_old_one_with_a_warning(app):
+def test_a_new_default_is_used_beside_an_old_one(app):
     write_config(app / "config.yaml", "alpha")
     new = named_config(app, "default", "beta")
 
-    assert default_config_path() == new
     loaded = load_config()
-    assert loaded.path == new
-    assert any("config.yaml is ignored" in warning for warning in loaded.warnings)
+    assert loaded.path == new and loaded.warnings == []
 
 
 # selecting
@@ -346,12 +341,6 @@ def test_configs_shows_a_default_not_created_yet(app):
     assert code == 0 and "not created" in out
 
 
-def test_configs_says_when_the_default_could_be_migrated(app):
-    write_config(app / "config.yaml")
-    _, out = run("configs")
-    assert "`youpdated migrate`" in " ".join(out.split())
-
-
 @encryption
 def test_configs_shows_an_encrypted_config_without_asking(app, monkeypatch):
     path = app / "configs" / "work.yaml"
@@ -403,72 +392,6 @@ def test_configs_rm_a_missing_config(app):
     assert main(["configs", "rm", "work", "--yes"]) == 1
 
 
-# migrate
-
-
-def test_migrate_moves_the_old_default_and_keeps_its_history(app, fake):
-    write_items(fake, {"alpha": [{"uid": "1.0"}]})
-    write_config(app / "config.yaml", "alpha")
-    assert main(["check", "--no-notify"]) == 0
-    assert (app / "state.sqlite3").is_file()
-
-    assert main(["migrate", "--yes"]) == 0
-    assert (app / "configs" / "default.yaml").is_file()
-    assert (app / "history" / "default-state.sqlite3").is_file()
-    assert not (app / "config.yaml").exists() and not (app / "state.sqlite3").exists()
-    assert not (app / "state.sqlite3.lock").exists()
-
-    # Seen before the move: not new again
-    write_items(fake, {"alpha": [{"uid": "1.0"}, {"uid": "1.1"}]})
-    code, out = run("check", "--no-notify", "--json")
-    assert code == 0
-    assert [update["uid"] for update in json.loads(out)["updates"]] == ["1.1"]
-
-
-@encryption
-def test_migrate_moves_nothing_encrypted_without_a_passphrase(app, monkeypatch):
-    (app).mkdir()
-    crypto.write_private(app / "config.yaml", crypto.encrypt(b"sources: {}\n", "pw"))
-    monkeypatch.setattr("sys.stdin", io.StringIO())
-
-    assert main(["migrate", "--yes"]) == 1
-    assert crypto.is_encrypted_file(app / "config.yaml")
-    assert not (app / "configs" / "default.yaml").exists()
-
-
-@encryption
-def test_migrate_moves_encrypted_files_with_the_passphrase(app, monkeypatch):
-    (app).mkdir()
-    crypto.write_private(app / "config.yaml", crypto.encrypt(b"sources: {}\n", "pw"))
-    monkeypatch.setenv("YOUPDATED_PASSPHRASE", "pw")
-
-    assert main(["migrate", "--yes"]) == 0
-    assert crypto.is_encrypted_file(app / "configs" / "default.yaml")
-
-
-def test_migrate_leaves_an_old_default_a_new_one_shadows(app, monkeypatch):
-    monkeypatch.setenv("COLUMNS", "500")
-    write_config(app / "config.yaml", "alpha")
-    new = named_config(app, "default", "beta")
-
-    code, out = run("migrate", "--yes")
-    assert code == 0 and "config.yaml is ignored" in out
-    assert "beta" in new.read_text(encoding="utf-8")
-    assert "alpha" in (app / "config.yaml").read_text(encoding="utf-8")
-
-
-def test_migrate_with_no_configs(app):
-    code, out = run("migrate", "--yes")
-    assert code == 0 and "No configs to migrate" in out
-
-
-def test_migrate_test_moves_nothing(app):
-    write_config(app / "config.yaml")
-    code, out = run("migrate", "--test")
-    assert code == 0 and "nothing was changed" in out
-    assert (app / "config.yaml").exists()
-
-
 # check --all-configs
 
 
@@ -488,7 +411,7 @@ def test_all_configs_goes_on_past_a_broken_config(app, fake):
     write_items(fake, {"beta": [{"uid": "2.0"}]})
     broken = app / "configs" / "default.yaml"
     broken.parent.mkdir(parents=True)
-    broken.write_text("sources: [not a mapping\n", encoding="utf-8")
+    broken.write_text("about:\n  version: 1\nsources: [not a mapping\n", encoding="utf-8")
     named_config(app, "work", "beta")
 
     code, out = run("check", "--all-configs", "--no-notify")

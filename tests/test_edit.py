@@ -15,7 +15,6 @@ from youpdated.config import EXAMPLE_CONFIG, ConfigError, load_config, parse_con
 from youpdated.edit import (
     add_to_config,
     guess_source,
-    move_to_settings,
     remove_from_config,
     set_notify,
     set_privacy,
@@ -84,18 +83,6 @@ def test_an_added_entry_goes_after_a_trailing_comment_in_the_list_not_before_it(
 def test_adding_then_removing_gives_back_the_original():
     edited = add(EXAMPLE_CONFIG, "npm", "left-pad", "react")
     assert remove(edited, "npm", "left-pad", "react") == EXAMPLE_CONFIG
-
-def test_an_alias_adds_to_the_canonical_section():
-    change = add_to_config(EXAMPLE_CONFIG, "github", ["torvalds/linux"])
-    assert change.section == "git"
-    assert "github:" not in change.text
-
-
-def test_an_alias_section_is_used_when_it_is_the_only_one():
-    text = "sources:\n  github:\n    - python/cpython\n"
-    assert add(text, "git", "torvalds/linux") == (
-        "sources:\n  github:\n    - python/cpython\n    - torvalds/linux\n"
-    )
 
 def test_an_entry_already_watched_in_another_form_is_skipped():
     change = add_to_config(
@@ -268,19 +255,18 @@ def test_removing_the_last_entry_leaves_the_section_empty():
     assert "homebrew" not in parse_config(yaml.safe_load(edited)).sources
 
 
-def test_removing_matches_any_form_and_every_section_of_the_source():
+def test_removing_matches_any_form_of_the_entry():
     text = (
         "sources:\n"
-        "  github:\n"
-        "    - python/cpython\n"
         "  git:\n"
+        "    - python/cpython\n"
         "    - repo: https://github.com/python/cpython\n"
         "      watch: [commits]\n"
         "    - torvalds/linux\n"
     )
     change = remove_from_config(text, "git", ["github.com/python/cpython"])
     assert change.applied == ["github.com/python/cpython"]
-    assert change.text == "sources:\n  github:\n  git:\n    - torvalds/linux\n"
+    assert change.text == "sources:\n  git:\n    - torvalds/linux\n"
 
 
 def test_an_entry_the_source_cannot_read_is_removed_when_written_the_same():
@@ -629,100 +615,6 @@ def test_remove_wipe_on_an_encrypted_state_keeps_it_encrypted(config, tmp_path, 
     assert crypto.is_encrypted_file(state)
     assert not crypto.is_encrypted_file(config), "a plain config stays plain"
     assert ("steam", "440") not in _rows(state, PASSPHRASE)[0]
-
-
-# moving settings under `settings:`
-
-
-OLD_LAYOUT = """\
-# header
-
-privacy:
-  # every request through Tor
-  proxy: socks5://127.0.0.1:9050
-  timeout: 20
-
-ignore:
-  '*': [prerelease]
-
-# forget sooner
-expiry: 30d
-track_latest: true   # one more request
-editor: code
-
-sources:
-  npm: [express]
-"""
-
-
-def test_settings_move_with_their_comments_and_spacing():
-    text, moved = move_to_settings(OLD_LAYOUT)
-    assert moved == ["privacy", "expiry", "track_latest", "editor"]
-    assert text == """\
-# header
-
-settings:
-  privacy:
-    # every request through Tor
-    proxy: socks5://127.0.0.1:9050
-    timeout: 20
-
-  # forget sooner
-  expiry: 30d
-  track_latest: true   # one more request
-  editor: code
-
-ignore:
-  '*': [prerelease]
-
-sources:
-  npm: [express]
-"""
-    config = parse_config(yaml.safe_load(text))
-    assert config.warnings == []
-    assert config.privacy.proxy == "socks5://127.0.0.1:9050"
-
-
-def test_settings_join_an_existing_section_at_its_indent():
-    text = "settings:\n    expiry: 30d\nnotify:\n  command: echo\nsources:\n  npm: [x]\n"
-    assert move_to_settings(text) == (
-        "settings:\n    expiry: 30d\n    notify:\n      command: echo\nsources:\n  npm: [x]\n",
-        ["notify"],
-    )
-
-
-@pytest.mark.parametrize("empty", ["settings:", "settings: {}", "settings: ~  # later"])
-def test_settings_fill_an_empty_section(empty):
-    text = f"editor: vim\nsources:\n  npm: [x]\n{empty}\n"
-    moved, _ = move_to_settings(text)
-    assert yaml.safe_load(moved) == {"settings": {"editor": "vim"}, "sources": {"npm": ["x"]}}
-
-
-def test_a_setting_at_the_end_leaves_no_trailing_gap():
-    text = "sources:\n  npm: [x]\n\neditor: vim\n"
-    assert move_to_settings(text)[0] == "sources:\n  npm: [x]\n\nsettings:\n  editor: vim\n"
-
-
-def test_moving_keeps_windows_line_ends():
-    assert move_to_settings("editor: vim\r\nsources: {npm: [x]}\r\n") == (
-        "settings:\r\n  editor: vim\r\nsources: {npm: [x]}\r\n",
-        ["editor"],
-    )
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "sources:\n  npm: [x]\n",                                      # nothing to move
-        "settings:\n  editor: a\neditor: b\nsources: {npm: [x]}\n",   # in both: the user picks
-        "settings: {expiry: 1y}\neditor: b\n",                        # not a block to add to
-        "editor: vim\nsources: [\n",                                  # broken YAML
-        "{editor: vim, sources: {npm: [x]}}\n",                       # a flow mapping
-        "editor: &e vim\nsources:\n  npm: [*e]\nsettings: {}\n",      # an alias before its anchor
-    ],
-)
-def test_settings_are_left_alone_when_they_cannot_move_safely(text):
-    assert move_to_settings(text) == (text, [])
 
 
 # privacy options, from the app Settings

@@ -165,8 +165,6 @@ def _clean_path(path: str, forge: str, value: Any, source: str, addressed: bool)
 class GitSource:
     name: ClassVar[str] = "git"
     summary: ClassVar[str] = "Releases, tags, and commits on GitHub, GitLab, or Forgejo/Gitea"
-    # Config keys that list entries for this source (`github` was its own source <= 0.3.1)
-    aliases: ClassVar[tuple[str, ...]] = ("github",)
 
     def claim(self, value: str) -> str | None:
         """`owner/repo`, or a repo on a forge known by its host"""
@@ -529,13 +527,12 @@ def _github_release(source: str, target: Target, release: dict[str, Any]) -> Upd
     if release.get("draft"):
         return None
     published = release.get("published_at") or release.get("created_at")
-    legacy = f"release:{release['id']}"
     tag_name = release.get("tag_name")
     body, adds = body_and_adds(release.get("body"), target.add_links)
     return Update(
         source=source,
         target=target.key,
-        uid=f"release:{tag_name}" if tag_name else legacy,
+        uid=f"release:{tag_name}" if tag_name else f"release:{release['id']}",
         title=(release.get("name") or release.get("tag_name") or "").strip()
         or "(untitled)",
         url=release.get("html_url", ""),
@@ -544,8 +541,6 @@ def _github_release(source: str, target: Target, release: dict[str, Any]) -> Upd
         body=body,
         tags=("release",) + (("prerelease",) if release.get("prerelease") else ()),
         adds=adds,
-        # <= 0.3.1 keyed this path by release id
-        aliases=(legacy,) if tag_name else (),
     )
 
 
@@ -553,8 +548,8 @@ def _with_release_uid(update: Update) -> Update:
     match = re.search(r"/releases/tag/(.+)$", update.url)
     if not match:
         return update
-    # <= 0.3.1 keyed this path by the atom entry id
-    return replace(update, uid=f"release:{unquote(match.group(1))}", aliases=(update.uid,))
+    # keyed by tag, as the API path is
+    return replace(update, uid=f"release:{unquote(match.group(1))}")
 
 
 def _version_from_entry(entry: Any) -> str | None:

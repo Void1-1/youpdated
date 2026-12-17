@@ -4,7 +4,6 @@ import json
 import os
 import signal
 import sys
-from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -547,24 +546,6 @@ def test_tidy_fixes_slips(text, fixed):
 )
 def test_tidy_leaves_alone(text):
     assert tidy_config(text) == (text, [])
-
-
-def test_edit_moves_top_level_settings_and_saves_the_move(config, tmp_path, monkeypatch, capsys):
-    config.write_text("expiry: 30d\n" + EXAMPLE_CONFIG, encoding="utf-8")
-    log = use_editor(tmp_path, monkeypatch, "pass")
-
-    assert main(["edit", "-c", str(config)]) == 0
-    out = capsys.readouterr().out
-    assert "Moved `expiry` under `settings:`" in out
-    assert "    timeout: 20\n  expiry: 30d\n" in runs(log)[0]["text"]
-    loaded = load_config(config)
-    assert (loaded.expiry, loaded.warnings) == (timedelta(days=30), [])
-
-
-def test_tidy_moves_a_setting_typed_at_the_top_level():
-    text, fixes = tidy_config("sources:\n  npm: [x]\neditor: vim\n")
-    assert text == "sources:\n  npm: [x]\nsettings:\n  editor: vim\n"
-    assert fixes == ["top-level `editor` --> under `settings:`"]
 
 
 # `user_agent: youpdated` on an encrypted + proxied setup

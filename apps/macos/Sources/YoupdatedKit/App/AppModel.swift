@@ -214,8 +214,6 @@ public final class AppModel {
         if status?.locked == true {
             if let known = key ?? (lockedByUser ? nil : platform.storedKey()) {
                 await unlock(key: known)
-            } else if !lockedByUser, let legacy = platform.legacyPassphrase() {
-                await unlock(legacy, remember: nil, converting: true)
             } else {
                 needsPassphrase = true
             }
@@ -227,23 +225,12 @@ public final class AppModel {
     /// Unlocks with a passphrase from the prompt. `remember` stores the key it gives, or forgets a stored one
     @discardableResult
     public func unlock(_ passphrase: String, remember: Bool?) async -> Bool {
-        await unlock(passphrase, remember: remember, converting: false)
-    }
-
-    /// `converting`: the passphrase app 0.11 and earlier remembered, replaced by the key once it unlocks
-    @discardableResult
-    private func unlock(_ passphrase: String, remember: Bool?, converting: Bool) async -> Bool {
         guard let engine else { return false }
         passphraseError = nil
         do {
             _ = try await engine.unlock(passphrase: passphrase)
         } catch let error as EngineError where error.code == .wrongPassphrase {
-            if converting {
-                platform.forgetLegacyPassphrase()
-                remembersByDefault = true
-            } else {
-                passphraseError = String(localized: "That passphrase didn't unlock Youpdated.")
-            }
+            passphraseError = String(localized: "That passphrase didn't unlock Youpdated.")
             needsPassphrase = true
             return false
         } catch {
@@ -252,12 +239,7 @@ public final class AppModel {
             return false
         }
         key = supportsKeys ? (try? await engine.keyGet())?.key : nil
-        if converting {
-            if let key {
-                platform.storeKey(key)
-                platform.forgetLegacyPassphrase()
-            }
-        } else if let remember {
+        if let remember {
             platform.storeKey(remember ? key : nil)
         }
         remembersByDefault = false
