@@ -104,6 +104,7 @@ feeds_filenames.rss_created = "news.xml"
 json_feed_enabled = false
 # Whole posts, or up to a "more" comment
 abstract_chars_count = -1
+image = "https://void1-1.github.io/youpdated/assets/apple-touch-icon.png"
 
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
