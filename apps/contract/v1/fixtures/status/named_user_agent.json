@@ -13,10 +13,10 @@
       "config": true,
       "history": true
     },
-    "config_path": "/Users/me/Library/Application Support/youpdated/config.yaml",
+    "config_path": "/Users/me/Library/Application Support/youpdated/configs/default.yaml",
     "config_exists": true,
     "config_error": null,
-    "history_path": "/Users/me/Library/Application Support/youpdated/state.sqlite3",
+    "history_path": "/Users/me/Library/Application Support/youpdated/history/default-state.sqlite3",
     "last_run": "2026-10-29T08:00:06Z",
     "last_run_by": "app",
     "last_run_client": "Youpdated",

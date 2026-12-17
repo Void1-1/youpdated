@@ -10,8 +10,6 @@ public protocol AppPlatform: AnyObject {
     func storedKey() -> String?
     /// Stores it, or deletes it for nil
     func storeKey(_ key: String?)
-    func legacyPassphrase() -> String?
-    func forgetLegacyPassphrase()
     /// Asks whoever is at the Mac to prove they're its user
     func authenticate(reason: String) async -> Bool
     func open(_ url: URL)

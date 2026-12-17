@@ -9,7 +9,7 @@ public struct AppUpdate: Hashable, Sendable {
     public var downloadURL: URL
 
     /// This app's release tags. Windows releases are `app-windows-v*` and the CLI's `v*`, on the same repo
-    public static let tagPrefixes = ["app-macos-v", "app-v"]
+    public static let tagPrefix = "app-macos-v"
 
     /// `Youpdated-<version>-macOS.dmg`, attached to every `app-macos-v*` release
     public static func assetName(version: String) -> String {
@@ -27,8 +27,8 @@ public struct AppUpdate: Hashable, Sendable {
 
     public static func update(from item: InboxItem) -> AppUpdate? {
         let tag = item.version ?? item.title
-        guard let prefix = tagPrefixes.first(where: { tag.hasPrefix($0) }) else { return nil }
-        let version = String(tag.dropFirst(prefix.count))
+        guard tag.hasPrefix(tagPrefix) else { return nil }
+        let version = String(tag.dropFirst(tagPrefix.count))
         guard !version.isEmpty, version.first?.isNumber == true else { return nil }
         // the target key is host/owner/repo
         let parts = item.target.split(separator: "/")

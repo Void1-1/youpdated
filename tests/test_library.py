@@ -224,7 +224,6 @@ def test_dependency_tracker_flow_with_public_names_only():
 def test_sources_are_listed_and_named():
     sources = youpdated.all_sources()
     assert {"pypi", "npm", "git"} <= set(sources)
-    assert youpdated.get_source("github") is sources["git"]
     assert isinstance(sources["pypi"], youpdated.Source)
 
 
@@ -250,7 +249,7 @@ def test_library_config_may_be_empty(tmp_path):
     with pytest.raises(youpdated.ConfigError, match="sources"):
         youpdated.parse_config({}, allow_empty=False)
     path = tmp_path / "host.yaml"
-    path.write_text("sources: {}\n")
+    path.write_text("about:\n  version: 1\nsources: {}\n")
     assert youpdated.load_config(path).sources == {}
     with pytest.raises(youpdated.ConfigError, match="has no entries") as caught:
         youpdated.load_config(path, allow_empty=False)
@@ -261,9 +260,9 @@ def test_library_config_may_be_empty(tmp_path):
 
 def test_load_config_reads_only_the_given_path(tmp_path, monkeypatch):
     path = tmp_path / "host.yaml"
-    path.write_text("sources:\n  pypi: [httpx]\n")
+    path.write_text("about:\n  version: 1\nsources:\n  pypi: [httpx]\n")
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "youpdated.yaml").write_text("sources:\n  npm: [express]\n")
+    (tmp_path / "youpdated.yaml").write_text("about:\n  version: 1\nsources:\n  npm: [express]\n")
 
     config = youpdated.load_config(path)
     assert config.sources == {"pypi": ["httpx"]}
@@ -290,31 +289,14 @@ def test_load_config_decrypts_with_a_passphrase(tmp_path):
         youpdated.load_config(path)
 
 
-def test_library_warnings_point_at_no_cli_command(tmp_path):
-    from youpdated.config import parse_config
-
-    old_style = {"privacy": {"jitter": [0, 0]}, "sources": {"pypi": ["httpx"]}}
-    (warning,) = youpdated.parse_config(old_style).warnings
-    assert "`privacy` belongs under `settings:`" in warning
-    assert "youpdated migrate" not in warning
+def test_a_hosts_config_needs_no_format_but_the_v1_layout(tmp_path):
+    """The CLI and the apps refuse a config without `about: version:`"""
     path = tmp_path / "host.yaml"
+    path.write_text("sources:\n  pypi: [httpx]\n")
+    assert youpdated.load_config(path).sources == {"pypi": ["httpx"]}
     path.write_text("privacy:\n  jitter: [0, 0]\nsources:\n  pypi: [httpx]\n")
-    assert youpdated.load_config(path).warnings == [warning]
-    assert parse_config(old_style).warnings == [f"{warning}. Run `youpdated migrate` to fix"]
-
-
-def test_encrypted_history_without_a_passphrase_asks_for_one(tmp_path):
-    pytest.importorskip("cryptography")
-    path = tmp_path / "history.sqlite3"
-    with youpdated.State(path, "pw") as state:
-        state.cache_set("host", "key", "value")
-    before = path.read_bytes()
-    for read_only in (False, True):
-        with pytest.raises(youpdated.EncryptionError, match="encrypted; a passphrase is required"):
-            youpdated.State(path, read_only=read_only)
-    assert path.read_bytes() == before
-    with youpdated.State(path, "pw") as state:
-        assert state.cache_get("host", "key") == "value"
+    with pytest.raises(youpdated.ConfigError, match="`privacy` goes under `settings:`"):
+        youpdated.load_config(path)
 
 
 @respx.mock
@@ -493,10 +475,10 @@ def test_newer_honors_ignore(quick, monkeypatch):
     respx.get(LATEST).mock(return_value=httpx.Response(
         302, headers={"Location": "https://github.com/python/cpython/releases/tag/v3.14.7"}
     ))
-    found = youpdated.newer("github", "python/cpython", current="3.14.6", client=quick)
+    found = youpdated.newer("git", "python/cpython", current="3.14.6", client=quick)
     assert _versions(found) == ["v3.14.7"]
     assert youpdated.newer(
-        "github", "python/cpython", current="3.14.6", ignore=["release"], client=quick
+        "git", "python/cpython", current="3.14.6", ignore=["release"], client=quick
     ) == []
 
 
@@ -507,10 +489,10 @@ def test_newer_asks_github_for_the_latest_release(quick, monkeypatch):
     respx.get(LATEST).mock(return_value=httpx.Response(
         302, headers={"Location": "https://github.com/python/cpython/releases/tag/v3.16.0"}
     ))
-    found = youpdated.newer("github", "python/cpython", current="3.14.7", client=quick)
+    found = youpdated.newer("git", "python/cpython", current="3.14.7", client=quick)
     assert _versions(found) == ["v3.16.0"]
     with_pre = youpdated.newer(
-        "github", "python/cpython", current="3.14.7", prereleases=True, client=quick
+        "git", "python/cpython", current="3.14.7", prereleases=True, client=quick
     )
     assert _versions(with_pre) == ["v3.16.0", "v3.15.0rc1", "v3.15.0b4", "v3.15.0b3"]
 

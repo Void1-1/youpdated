@@ -27,7 +27,6 @@ from typing import IO, Any, Callable, Iterator
 import yaml
 
 from . import __version__, crypto, icons, notify, preview
-from . import migrate as migration
 from .config import (
     DEFAULT_EXPIRY,
     NAMED_UA_CONFIRMED,
@@ -47,6 +46,7 @@ from .config import (
     parse_version_rules,
     parse_webhook,
     read_config_text,
+    refuse_old_default,
 )
 from .edit import (
     Watching,
@@ -489,8 +489,6 @@ class Engine:
         self.state_override = state is not None
         self.state_path = Path(state).expanduser() if state else default_state_path()
         self.emit = emit or (lambda event: None)
-        self._migrated = False
-        self._migrating = threading.Lock()
         self.lock_timeout = lock_timeout
         # The setup's key once unlocked, and its passphrase until both files are under that key
         self._unlocked: crypto.Unlocked | None = None
@@ -525,8 +523,8 @@ class Engine:
                 raise ApiError("unknown_op", f"unknown op `{op}`")
             if op not in _OPEN_OPS and self.locked():
                 raise ApiError("locked", "the config and history are encrypted; unlock first")
-            if op not in ("hello", "shutdown"):
-                self.migrate()
+            if op not in ("hello", "shutdown") and self.config_override is None:
+                refuse_old_default()
             reply = handler(self, _Params(params))
             self._settle()
             return {"ok": True, **reply}
@@ -562,34 +560,6 @@ class Engine:
         return self._fetching_icons
 
     # files
-
-    def migrate(self) -> None:
-        """Update the config and history to the v1 format"""
-        with self._migrating:
-            if self._migrated or self.locked():
-                return
-            found = migration.plan(
-                self.config_path(),
-                self.state_path,
-                name=None,
-                passphrase=self._setup_passphrase(),
-                move=self.config_override is None and not self.state_override,
-            )
-            if found.blocked is not None:
-                self._migrated = True
-                print(f"youpdated: not migrated: {found.blocked}", file=sys.stderr)
-                return
-            busy = False
-            if found.needed:
-                try:
-                    migration.apply(found, lock_timeout=min(self.lock_timeout, 1.0))
-                except StateBusy:
-                    busy = True
-                except (ConfigError, StateError, crypto.EncryptionError, OSError) as exc:
-                    print(f"youpdated: not migrated: {exc}", file=sys.stderr)
-                if found.new_state.is_file():
-                    self.state_path = found.new_state
-            self._migrated = not busy
 
     def config_path(self) -> Path:
         """config in use, or where `config.init` would write one"""
@@ -832,7 +802,7 @@ class Engine:
         except crypto.EncryptionError:
             return False
         key = unlocked.key if unlocked is not None else None
-        return header is not None and not header.legacy and key is not None and header.key_id == key.key_id
+        return header is not None and key is not None and header.key_id == key.key_id
 
     def op_key_get(self, p: _Params) -> dict[str, Any]:
         """The setup's key, for the app to store for unlocking"""

@@ -15,7 +15,7 @@ import respx
 from youpdated.config import DEFAULT_EXPIRY, ConfigError, parse_config
 from youpdated.models import Update
 from youpdated.runner import parse_since, run
-from youpdated.state import State, StateError
+from youpdated.state import SCHEMA_VERSION, State, StateError
 
 YEAR = timedelta(days=365)
 
@@ -188,79 +188,12 @@ def test_an_encrypted_history_saved_before_closing_is_as_small(tmp_path):
     assert sizes[True] == sizes[False]
 
 
-def test_an_old_database_gains_last_seen(tmp_path):
-    path = tmp_path / "state.sqlite3"
-    conn = sqlite3.connect(path)
-    conn.execute(
-        "CREATE TABLE seen (source TEXT NOT NULL, target TEXT NOT NULL, uid TEXT NOT NULL, "
-        "first_seen TEXT NOT NULL, PRIMARY KEY (source, target, uid))"
-    )
-    conn.execute("INSERT INTO seen VALUES ('git', 'a/b', '1', '2020-01-01T00:00:00+00:00')")
-    conn.commit()
-    conn.close()
-
-    with State(path, expiry=YEAR) as state:
-        row = state._conn.execute("SELECT last_seen FROM seen").fetchone()
-        assert row["last_seen"] is None  # the same as first_seen
-        assert not state.is_new(make_update())
-        assert state.prune() == 1
-
-
+# A history 0.7.0b2 or earlier wrote: rowid tables, before the format was marked
 OLD_TABLES = (
     "CREATE TABLE seen (source TEXT NOT NULL, target TEXT NOT NULL, uid TEXT NOT NULL, "
     "first_seen TEXT NOT NULL, last_seen TEXT, PRIMARY KEY (source, target, uid))",
-    "CREATE TABLE http_cache (url TEXT PRIMARY KEY, etag TEXT, last_modified TEXT, fetched_at TEXT NOT NULL)",
-    "CREATE TABLE http_cache_targets (url TEXT NOT NULL, source TEXT NOT NULL, target TEXT NOT NULL, "
-    "PRIMARY KEY (url, source, target))",
     "CREATE TABLE kv (namespace TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (namespace, key))",
 )
-
-
-def test_an_old_database_is_compacted_and_stays_readable(tmp_path):
-    path = tmp_path / "state.sqlite3"
-    conn = sqlite3.connect(path)
-    for ddl in OLD_TABLES:
-        conn.execute(ddl)
-    old = "2020-01-02T03:04:05.678901+00:00"
-    rows = [(f"git", "github.com/a/b", f"release:v{i}", old, old) for i in range(500)]
-    conn.executemany("INSERT INTO seen VALUES (?,?,?,?,?)", rows)
-    conn.execute("INSERT INTO http_cache VALUES ('https://e.com/x', '\"e\"', NULL, ?)", (old,))
-    conn.execute("INSERT INTO http_cache_targets VALUES ('https://e.com/x', 'git', 'github.com/a/b')")
-    conn.execute("INSERT INTO kv VALUES ('baseline', 'git:github.com/a/b', ?)", (old,))
-    conn.execute("INSERT INTO kv VALUES ('app', 'label:git:github.com/a/b', 'B')")
-    conn.commit()
-    conn.close()
-    before = path.stat().st_size
-
-    with State(path, expiry=YEAR) as state:
-        assert not state.is_new(make_update("release:v7", "github.com/a/b"))
-        assert state.conditional_headers("https://e.com/x") == {}  # older than half the expiry
-        assert state.cache_get("app", "label:git:github.com/a/b") == "B"
-    assert path.stat().st_size < before
-
-    conn = sqlite3.connect(path)
-    tables = dict(conn.execute("SELECT name, sql FROM sqlite_master WHERE type='table'"))
-    for name in ("seen", "http_cache", "http_cache_targets", "kv"):
-        assert "WITHOUT ROWID" in tables[name]
-    assert not conn.execute("SELECT name FROM sqlite_master WHERE name LIKE 'sqlite_autoindex_seen%'").fetchall()
-    assert conn.execute("SELECT DISTINCT first_seen, last_seen FROM seen").fetchall() == [
-        ("2020-01-02T03:04:05Z", None)
-    ]
-    assert conn.execute("SELECT value FROM kv WHERE namespace='baseline'").fetchone() == ("2020-01-02T03:04:05Z",)
-    assert conn.execute("SELECT * FROM http_cache_targets").fetchall() == [
-        ("https://e.com/x", "git", "github.com/a/b")
-    ]
-    conn.execute(
-        "INSERT INTO seen (source, target, uid, first_seen, last_seen) VALUES (?,?,?,?,?) "
-        "ON CONFLICT(source, target, uid) DO UPDATE SET last_seen=excluded.last_seen",
-        ("git", "github.com/a/b", "release:v1", old, old),
-    )
-    assert conn.execute("SELECT COUNT(*) FROM seen").fetchone() == (500,)
-    conn.close()
-
-    # Compacting happens once
-    with State(path, expiry=YEAR) as state:
-        assert not state._dirty
 
 
 def old_database(path) -> None:
@@ -273,24 +206,37 @@ def old_database(path) -> None:
     conn.close()
 
 
-def test_compacting_leaves_rows_no_key_can_reach(tmp_path):
+@pytest.mark.parametrize("read_only", [False, True])
+def test_a_history_betas_wrote_is_refused_and_left_as_it_is(tmp_path, read_only):
     path = tmp_path / "state.sqlite3"
     old_database(path)
-    conn = sqlite3.connect(path)
-    conn.execute("INSERT INTO http_cache VALUES (NULL, NULL, NULL, '2020-01-02T03:04:05+00:00')")
-    conn.commit()
-    conn.close()
+    before = path.read_bytes()
+    with pytest.raises(StateError, match="youpdated migrate` with v0.7.0"):
+        State(path, read_only=read_only)
+    assert path.read_bytes() == before
 
-    with State(path, expiry=YEAR) as state:
-        assert not state.is_new(make_update("release:v1", "github.com/a/b"))
-    with State(path, expiry=YEAR) as state:
-        assert state._conn.execute("SELECT COUNT(*) FROM http_cache").fetchone()[0] == 0
+
+def test_a_new_history_is_marked_as_the_v1_format(tmp_path):
+    path = tmp_path / "state.sqlite3"
+    with State(path) as state:
+        state.mark_seen([make_update("release:v1")])
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
+    with State(path) as state:
+        assert not state.is_new(make_update("release:v1"))
+
+
+def test_an_empty_file_is_a_new_history(tmp_path):
+    path = tmp_path / "state.sqlite3"
+    path.touch()
+    with State(path) as state:
+        assert state.seen_count() == 0
 
 
 def test_a_vacuum_a_reader_blocks_is_retried_on_close(tmp_path):
     path = tmp_path / "state.sqlite3"
-    old_database(path)
+    State(path).close()
     state = State(path, expiry=YEAR)
+    state.mark_seen([make_update()])
     state._conn.execute("PRAGMA busy_timeout = 0")
     reader = sqlite3.connect(path)
     reader.execute("BEGIN")
@@ -305,85 +251,21 @@ def test_a_vacuum_a_reader_blocks_is_retried_on_close(tmp_path):
 
 def test_a_locked_history_is_not_called_corrupt(tmp_path, monkeypatch):
     path = tmp_path / "state.sqlite3"
-    old_database(path)
-    reader = sqlite3.connect(path)
+    with State(path) as state:
+        state.mark_seen([make_update("release:v1", "github.com/a/b")])
+    holder = sqlite3.connect(path)
     connect = sqlite3.connect
     monkeypatch.setattr(sqlite3, "connect", lambda *a, **kw: connect(*a, **{**kw, "timeout": 0.1}))
-    reader.execute("BEGIN")
-    reader.execute("SELECT COUNT(*) FROM seen").fetchone()
+    holder.execute("BEGIN EXCLUSIVE")
     try:
         with pytest.raises(StateError, match="in use") as caught:
             State(path, expiry=YEAR)
         assert "not a youpdated history" not in str(caught.value)
     finally:
-        reader.rollback()
-        reader.close()
+        holder.rollback()
+        holder.close()
     with State(path, expiry=YEAR) as state:
         assert not state.is_new(make_update("release:v1", "github.com/a/b"))
-
-
-def test_compacting_failing_partway_changes_nothing_and_reruns(tmp_path):
-    path = tmp_path / "state.sqlite3"
-    old_database(path)
-    old = "2020-01-02T03:04:05.678901+00:00"
-    conn = sqlite3.connect(path)
-    conn.execute("INSERT INTO kv VALUES ('baseline', 'git:github.com/a/b', ?)", (old,))
-    conn.commit()
-    before = list(conn.iterdump())
-    conn.close()
-
-    class Dies(sqlite3.Connection):
-        """Fails at the last update, after the tables are rebuilt"""
-
-        def executescript(self, script):
-            return super().executescript(script.replace("UPDATE seen SET last_seen = NULL", "UPDATE gone SET x = NULL"))
-
-    connect = sqlite3.connect
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(sqlite3, "connect", lambda *a, **kw: connect(*a, **{**kw, "factory": Dies}))
-        with pytest.raises(StateError):
-            State(path, expiry=YEAR)
-    conn = sqlite3.connect(path)
-    after = list(conn.iterdump())
-    conn.close()
-    assert [line for line in before if line in after] == before
-
-    with State(path, expiry=YEAR) as state:
-        assert state.cache_get("baseline", "git:github.com/a/b") == "2020-01-02T03:04:05Z"
-        assert state._conn.execute("SELECT last_seen FROM seen").fetchone()[0] is None
-
-
-def test_a_full_disk_is_not_called_corrupt(tmp_path, monkeypatch):
-    path = tmp_path / "state.sqlite3"
-    old_database(path)
-    conn = sqlite3.connect(path)
-    conn.executemany("INSERT INTO seen VALUES ('git', 'github.com/a/b', ?, 'x', 'x')", [(f"u{i}",) for i in range(5000)])
-    conn.commit()
-    pages = conn.execute("PRAGMA page_count").fetchone()[0]
-    conn.close()
-    connect = sqlite3.connect
-
-    def small_disk(*args, **kwargs):
-        conn = connect(*args, **kwargs)
-        conn.execute(f"PRAGMA max_page_count = {pages + 10}")
-        return conn
-
-    with monkeypatch.context() as patch:
-        patch.setattr(sqlite3, "connect", small_disk)
-        with pytest.raises(StateError, match="not enough disk space") as caught:
-            State(path, expiry=YEAR)
-    assert "not a youpdated history" not in str(caught.value)
-    with State(path, expiry=YEAR) as state:
-        assert state.seen_count() == 5001
-
-
-def test_a_read_only_open_does_not_compact(tmp_path):
-    path = tmp_path / "state.sqlite3"
-    old_database(path)
-    with State(path, read_only=True) as state:
-        assert not state.is_new(make_update("release:v1", "github.com/a/b"))
-    sql = sqlite3.connect(path).execute("SELECT sql FROM sqlite_master WHERE name='seen'").fetchone()[0]
-    assert "WITHOUT ROWID" not in sql
 
 
 def test_an_encrypted_history_is_saved_even_when_packing_cannot_run(tmp_path):
@@ -398,26 +280,6 @@ def test_an_encrypted_history_is_saved_even_when_packing_cannot_run(tmp_path):
     state.close()
     with State(path, passphrase="pw", read_only=True) as state:
         assert state.seen_count() == 3000
-
-
-def test_double_prefixed_youtube_shorts_are_migrated(tmp_path):
-    path = tmp_path / "state.sqlite3"
-    State(path).close()
-    conn = sqlite3.connect(path)
-    conn.executemany(
-        "INSERT INTO seen VALUES ('youtube', ?, ?, '2026-01-01T00:00:00+00:00', NULL)",
-        [
-            ("@a", "yt:video:yt:video:AAAAAAAAAAA"),
-            ("@a", "yt:video:yt:video:BBBBBBBBBBB"),
-            ("@a", "yt:video:BBBBBBBBBBB"),
-        ],
-    )
-    conn.commit()
-    conn.close()
-
-    with State(path) as state:
-        uids = {row["uid"] for row in state._conn.execute("SELECT uid FROM seen")}
-    assert uids == {"yt:video:AAAAAAAAAAA", "yt:video:BBBBBBBBBBB"}
 
 
 # runner

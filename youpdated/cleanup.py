@@ -19,8 +19,6 @@ from .config import (
     default_config_path,
     default_state_path,
     history_dir,
-    legacy_config_path,
-    legacy_state_path,
     project_config_paths,
     tool_dir,
 )
@@ -79,14 +77,12 @@ def find_traces(
         for path in project_config_paths():
             add(path, "config", "project config file")
         add(default_config_path(), "config", "config file")
-        add(legacy_config_path(), "config", "config file (before named configs)")
         for path in _sorted_glob(configs_dir(), "*.yaml"):
             add(path, "config", f"config file `{path.stem}`")
 
     states = [
         (state_override, "history database (--state)"),
         (default_state_path(), "history database"),
-        (legacy_state_path(), "history database (before named configs)"),
         *(
             (path, f"history database `{path.name.removesuffix('-state.sqlite3')}`")
             for path in _sorted_glob(history_dir(), "*-state.sqlite3")
@@ -182,7 +178,7 @@ def remove_traces(traces: list[Trace]) -> tuple[list[Trace], list[tuple[Trace, s
             continue
         # it must be a youpdated directory and empty.
         if not _is_app_dir(path):
-            failed.append((trace, "not a youpdated directory, aborted"))
+            failed.append((trace, "not a Youpdated directory, aborted"))
             continue
         try:
             if not path.is_dir():

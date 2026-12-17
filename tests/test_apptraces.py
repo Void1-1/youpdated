@@ -19,12 +19,12 @@ _app_traces, _app_locations = apptraces.app_traces, apptraces.app_locations
 
 
 class FakeKeychain:
-    """``security`` and ``defaults``, with items by service: a bare service is its `passphrase` item"""
+    """``security`` and ``defaults``, with items by service: a bare service is its `key` item"""
 
     def __init__(self, stored: bool | set[str | tuple[str, str]] = True, refuse_delete: bool = False) -> None:
         if isinstance(stored, bool):
             stored = {"Youpdated"} if stored else set()
-        self.stored = {item if isinstance(item, tuple) else (item, "passphrase") for item in stored}
+        self.stored = {item if isinstance(item, tuple) else (item, "key") for item in stored}
         self.refuse_delete = refuse_delete
         self.commands: list[tuple[str, ...]] = []
 
@@ -84,7 +84,7 @@ def test_finds_what_the_mac_app_left(tmp_path, keychain):
         library / "Logs" / "Youpdated",
     ):
         assert str(path) in shown
-    assert "keychain: Youpdated (passphrase)" in shown
+    assert "keychain: Youpdated (key)" in shown
     # the log goes before the folder holding it
     assert shown.index(str(library / "Logs" / "Youpdated" / "app.log")) < shown.index(str(library / "Logs" / "Youpdated"))
 
@@ -120,41 +120,28 @@ def test_the_mac_log_folder_stays_with_other_files_in_it(tmp_path, keychain):
     assert (logs / "notes.txt").exists() and not (logs / "app.log").exists()
 
 
-def test_the_dev_apps_own_passphrase_is_removed_too(tmp_path, monkeypatch):
+def test_the_dev_apps_own_key_is_removed_too(tmp_path, monkeypatch):
     keychain = FakeKeychain(stored={"Youpdated", "Youpdated Dev"})
     monkeypatch.setattr(apptraces, "_run", keychain)
 
     traces = apptraces._mac_traces(tmp_path)
     assert [(t.shown, t.note) for t in traces] == [
-        ("keychain: Youpdated (passphrase)", "Mac app: the passphrase an older version remembered"),
-        ("keychain: Youpdated Dev (passphrase)", "Mac dev app: the passphrase an older version remembered"),
+        ("keychain: Youpdated (key)", "Mac app: the stored key"),
+        ("keychain: Youpdated Dev (key)", "Mac dev app: the stored key"),
     ]
     removed, failed = remove_traces(traces)
     assert len(removed) == 2 and not failed
     assert not keychain.stored
 
 
-def test_the_stored_key_is_removed_before_an_older_versions_passphrase(tmp_path, monkeypatch):
-    keychain = FakeKeychain(stored={("Youpdated", "key"), "Youpdated"})
-    monkeypatch.setattr(apptraces, "_run", keychain)
-
-    traces = apptraces._mac_traces(tmp_path)
-    assert [(t.shown, t.note) for t in traces] == [
-        ("keychain: Youpdated (key)", "Mac app: the remembered key"),
-        ("keychain: Youpdated (passphrase)", "Mac app: the passphrase an older version remembered"),
-    ]
-    remove_traces(traces)
-    assert not keychain.stored
-
-
-def test_only_the_dev_apps_passphrase(tmp_path, monkeypatch):
+def test_only_the_dev_apps_key(tmp_path, monkeypatch):
     keychain = FakeKeychain(stored={"Youpdated Dev"})
     monkeypatch.setattr(apptraces, "_run", keychain)
 
     remove_traces(apptraces._mac_traces(tmp_path))
 
     deletes = [c for c in keychain.commands if c[1] == "delete-generic-password"]
-    assert deletes == [("/usr/bin/security", "delete-generic-password", "-s", "Youpdated Dev", "-a", "passphrase")]
+    assert deletes == [("/usr/bin/security", "delete-generic-password", "-s", "Youpdated Dev", "-a", "key")]
 
 
 def test_a_refused_keychain_delete_is_reported(tmp_path, monkeypatch):
@@ -163,7 +150,7 @@ def test_a_refused_keychain_delete_is_reported(tmp_path, monkeypatch):
     _, failed = remove_traces(apptraces._mac_traces(tmp_path))
 
     assert [(t.shown, why) for t, why in failed] == [
-        ("keychain: Youpdated (passphrase)", "SecKeychainItemDelete: User interaction is not allowed.")
+        ("keychain: Youpdated (key)", "SecKeychainItemDelete: User interaction is not allowed.")
     ]
 
 
@@ -264,7 +251,6 @@ def test_finds_what_the_windows_app_left(windows):
         rf"HKCU\{AUMID_KEY}",
         str(windows.sdk / "Void1-1.Youpdated.png"),
         "Credential Manager: Youpdated/key",
-        "Credential Manager: Youpdated/passphrase",
     ]
 
 

@@ -20,6 +20,8 @@ OTHER = "UCsXVk37bltHxD1rDPwtNM8Q"
 PASSPHRASE = "correct horse battery staple"
 
 CONFIG = f"""\
+about:
+  version: 1
 sources:
   feed:
     - https://blog.rust-lang.org/feed.xml
@@ -150,7 +152,7 @@ def test_source_picks_what_is_exported(setup):
 
 def test_an_empty_config_exports_an_empty_body(tmp_path):
     config = tmp_path / "youpdated.yaml"
-    config.write_text("sources: {}\n", encoding="utf-8")
+    config.write_text("about:\n  version: 1\nsources: {}\n", encoding="utf-8")
     opml, said = _run(["export", "OPML", "-c", str(config), "--state", str(tmp_path / "state.sqlite3")])
     assert list(body(opml)) == []
     assert "Exported 0 feeds." in said
@@ -161,7 +163,7 @@ def test_an_export_imports_back_as_the_same_targets(setup, tmp_path):
     opml, _ = export(setup)
     out.write_text(ET.tostring(opml, encoding="unicode"), encoding="utf-8")
     fresh = tmp_path / "fresh.yaml"
-    fresh.write_text("sources: {}\n", encoding="utf-8")
+    fresh.write_text("about:\n  version: 1\nsources: {}\n", encoding="utf-8")
     assert main(["import", "-c", str(fresh), str(out)]) == 0
 
     def keys(path: Path) -> set[tuple[str, str]]:
@@ -244,7 +246,7 @@ def test_a_dependency_file_imports_back_as_the_same_targets(setup, tmp_path, kin
     out.parent.mkdir()
     out.write_text(text, encoding="utf-8")
     fresh = tmp_path / "fresh.yaml"
-    fresh.write_text("sources: {}\n", encoding="utf-8")
+    fresh.write_text("about:\n  version: 1\nsources: {}\n", encoding="utf-8")
     assert main(["import", "-c", str(fresh), str(out)]) == 0
 
     def keys(path: Path) -> set[str]:
@@ -257,7 +259,7 @@ def test_an_empty_dependency_file_is_still_valid(tmp_path):
     import json
 
     config = tmp_path / "youpdated.yaml"
-    config.write_text("sources: {}\n", encoding="utf-8")
+    config.write_text("about:\n  version: 1\nsources: {}\n", encoding="utf-8")
     text, said = _run_text(["export", "package.json", "-c", str(config),
                             "--state", str(tmp_path / "state.sqlite3")])
     assert json.loads(text) == {"dependencies": {}}

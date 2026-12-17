@@ -9,7 +9,6 @@ import pytest
 import respx
 
 from youpdated.config import parse_config
-from youpdated.models import Update
 from youpdated.runner import run
 from youpdated.sources.base import ConfigEntryError
 
@@ -25,7 +24,6 @@ from .conftest import fixture, get_source
         ("git", ["python/cpython"], ["github.com/python/cpython"]),
         ("git", ["https://github.com/astral-sh/uv"], ["github.com/astral-sh/uv"]),
         ("git", [{"repo": "a/b", "watch": ["releases", "commits"]}], ["github.com/a/b"]),
-        ("github", ["python/cpython"], ["github.com/python/cpython"]),  # the old name
         ("npm", ["express", "@types/node"], ["express", "@types/node"]),
         ("steam", [440, "730"], ["440", "730"]),
         ("steam", ["https://store.steampowered.com/app/620/Portal_2/"], ["620"]),
@@ -150,7 +148,7 @@ def test_github_release_uids_agree_with_and_without_a_token(client, monkeypatch)
 @respx.mock
 def test_switching_github_token_does_not_rereport(state, client, monkeypatch, first_token):
     _mock_both_release_paths()
-    config = parse_config({"sources": {"github": ["python/cpython"]}})
+    config = parse_config({"sources": {"git": ["python/cpython"]}})
 
     for token in (first_token, not first_token):
         if token:
@@ -159,28 +157,6 @@ def test_switching_github_token_does_not_rereport(state, client, monkeypatch, fi
             monkeypatch.delenv("GITHUB_TOKEN", raising=False)
         result = run(config, state, client)
         assert not result.updates
-
-
-@pytest.mark.parametrize("token", [True, False])
-@respx.mock
-def test_github_history_from_older_uids_still_counts(state, client, monkeypatch, token):
-    """State recorded before releases were keyed by tag is not reported again"""
-    _mock_both_release_paths()
-    if token:
-        monkeypatch.setenv("GITHUB_TOKEN", "t")
-    else:
-        monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    old_uids = [f"release:{1000 + n}" for n in range(len(_CPYTHON_TAGS))] if token else [
-        f"tag:github.com,2008:Repository/81598961/{tag}" for tag in _CPYTHON_TAGS
-    ]
-    state.mark_seen(
-        Update(source="git", target="github.com/python/cpython", uid=uid, title="", url="")
-        for uid in old_uids
-    )
-
-    source = get_source("git")
-    (target,) = source.targets(["python/cpython"])
-    assert state.filter_new(source.fetch(target, client)) == []
 
 
 @respx.mock

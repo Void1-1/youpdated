@@ -20,8 +20,8 @@ Container layout (integers big-endian; everything before the ciphertext is the p
 Passphrase slot body (80 bytes)
     kdf 1 (1 = scrypt) | log2_n 1 | r 1 | p 1 | salt 16 | nonce 12 | the master key, AES-256-GCM wrapped 48
 
-youpdated 0.x wrote a legacy layout with the same magic and version byte: a key derived from the passphrase for each
-file. It's identified by shape, read until v1.0.0, and rewritten in this layout the next time the file is written.
+youpdated 0.x wrote a different layout with the same magic and version byte: a key derived from the passphrase for each
+file. It's differentiated by shape and refused.
 
 Importable separately: ``from youpdated import crypto``. The names in ``__all__`` are library API like
 ``youpdated.__all__`` (docs/library.md), as docs/encryption.md describes them: ``encrypt(payload, passphrase)``,
@@ -89,9 +89,6 @@ _MAX_SLOT_LEN = 1024
 _FIXED_LEN = len(MAGIC) + 2 + _KEY_ID_LEN + _SALT_LEN
 _PASSPHRASE_SLOT_LEN = 4 + _SALT_LEN + _NONCE_LEN + _KEY_LEN + _TAG_LEN
 _MAX_HEADER_LEN = _FIXED_LEN + 1 + _MAX_SLOTS * (3 + _MAX_SLOT_LEN) + _NONCE_LEN
-
-# Legacy layout: magic, version, kdf, log2_n, r, p, salt, nonce
-_LEGACY_HEADER_LEN = len(MAGIC) + 5 + _SALT_LEN + _NONCE_LEN
 
 # ~0.2s and ~67 MB to derive a key. Raising log2_n stays readable by older versions b/c the cost is stored in the slot,
 # up to _MAX_WORK.
@@ -196,13 +193,11 @@ Slot = tuple[int, bytes]
 class Header:
     """A container's header, checked"""
 
-    legacy: bool
-    # None for legacy
-    role: int | None
-    key_id: bytes | None
-    # (type, body), the passphrase slot first. Legacy: one entry holding the salt
+    role: int
+    key_id: bytes
+    # (type, body), the passphrase slot first
     slots: tuple[Slot, ...]
-    # scrypt's (log2_n, r, p), from the passphrase slot or the legacy header
+    # scrypt's (log2_n, r, p), from the passphrase slot
     cost: tuple[int, int, int]
     # Everything before the ciphertext: the AAD
     raw: bytes
@@ -210,12 +205,11 @@ class Header:
     @property
     def salt(self) -> bytes:
         """The passphrase's scrypt salt"""
-        body = self.slots[0][1]
-        return body if self.legacy else body[4 : 4 + _SALT_LEN]
+        return self.slots[0][1][4 : 4 + _SALT_LEN]
 
 
 def _is_slotted(blob: bytes) -> bool:
-    """The current layout: a well-formed passphrase slot header where the legacy layout has nonce bytes"""
+    """The current layout: a well-formed passphrase slot header"""
     at = _FIXED_LEN
     if len(blob) < at + 4:
         return False
@@ -237,8 +231,13 @@ def parse_header(blob: bytes) -> Header:
         raise EncryptionError(
             f"encrypted with container version {version}, this build understands {VERSION}. Upgrade Youpdated."
         )
+    if len(blob) < _FIXED_LEN + 4:
+        raise EncryptionError("encrypted file is truncated")
     if not _is_slotted(blob):
-        return _parse_legacy(blob)
+        raise EncryptionError(
+            "encrypted by Youpdated 0.x, which this version doesn't read: run `youpdated migrate` "
+            "with v0.7.0 first"
+        )
 
     role = blob[len(MAGIC) + 1]
     if role not in _ROLES:
@@ -268,20 +267,7 @@ def parse_header(blob: bytes) -> Header:
     _check_cost(*cost)
     if len(blob) < at + _NONCE_LEN + _TAG_LEN:
         raise EncryptionError("encrypted file is truncated")
-    return Header(legacy=False, role=role, key_id=key_id, slots=tuple(slots), cost=cost, raw=blob[: at + _NONCE_LEN])
-
-
-def _parse_legacy(blob: bytes) -> Header:
-    if len(blob) < _LEGACY_HEADER_LEN:
-        raise EncryptionError("encrypted file is truncated")
-    kdf, log2_n, r, p = blob[len(MAGIC) + 1 : len(MAGIC) + 5]
-    if kdf != KDF_SCRYPT:
-        raise EncryptionError(f"unknown key derivation id {kdf}. Upgrade Youpdated.")
-    _check_cost(log2_n, r, p)
-    salt = blob[_LEGACY_HEADER_LEN - _NONCE_LEN - _SALT_LEN : _LEGACY_HEADER_LEN - _NONCE_LEN]
-    return Header(
-        legacy=True, role=None, key_id=None, slots=((0, salt),), cost=(log2_n, r, p), raw=blob[:_LEGACY_HEADER_LEN]
-    )
+    return Header(role=role, key_id=key_id, slots=tuple(slots), cost=cost, raw=blob[: at + _NONCE_LEN])
 
 
 def header_of(path: str | Path) -> Header | None:
@@ -336,7 +322,7 @@ class Unlocked:
     """What opens a setup's files: master key, passphrase, or both
 
     One per setup per run, shared by everything that reads or writes its config and history.
-    The passphrase is only needed for a file not yet under that key (new, legacy, or another key's) and to
+    The passphrase is only needed for a file not yet under that key (new, or another key's) and to
     make a key. The engine drops it once both files are under the key.
     """
 
@@ -409,10 +395,6 @@ class Unlocked:
         """The payload and the file's header"""
         header = parse_header(blob)
         _aesgcm()
-        if header.legacy:
-            return _open(blob, header, self._kek(header.salt, header.cost, what)), header
-
-        assert header.role is not None and header.key_id is not None
         if role is not None and header.role not in (ROLE_DATA, role):
             raise EncryptionError(f"{what} holds a {_ROLES[header.role]}, not a {_ROLES[role]}")
         key = self._key
@@ -439,7 +421,7 @@ class Unlocked:
         """
         key = self._key
         if (
-            current is not None and not current.legacy and key is not None
+            current is not None and key is not None
             and current.key_id != key.key_id and self._passphrase is None
         ):
             raise StaleKey("the file was re-keyed since it was read, the passphrase is needed")
@@ -454,7 +436,7 @@ class Unlocked:
             with self._lock:
                 key, slots, fresh = self._key, self._slots, self._fresh
             assert key is not None
-        if on_disk is not None and not on_disk.legacy and on_disk.key_id == key.key_id:
+        if on_disk is not None and on_disk.key_id == key.key_id:
             if not fresh:
                 slots = list(on_disk.slots)
             elif slots is not None:
@@ -500,7 +482,7 @@ class Unlocked:
         if header is None:
             return
         key = self._key
-        if not header.legacy and key is not None and key.key_id == header.key_id:
+        if key is not None and key.key_id == header.key_id:
             return
 
         def derive() -> None:

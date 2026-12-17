@@ -471,20 +471,6 @@ public class AppViewModelTests
     }
 
     [Fact]
-    public async Task ThePassphraseAnOlderAppStoredBecomesTheKey()
-    {
-        var engine = new FakeEngine().Next("status", "locked");
-        await using var test = new TestApp(engine);
-        test.Credentials.Legacy = "correct horse";
-        await test.StartAsync();
-
-        Assert.Equal(0, test.UnlockNeeded);
-        Assert.Equal("correct horse", engine.RequestsFor("unlock").Single()["passphrase"]!.GetValue<string>());
-        Assert.Equal(Key, test.Credentials.Stored);
-        Assert.Null(test.Credentials.Legacy);
-    }
-
-    [Fact]
     public async Task AStaleKeyFromACheckAsksForThePassphrase()
     {
         await using var test = await EncryptedAsync();
@@ -896,7 +882,6 @@ public class AppViewModelTests
         var engine = new FakeEngine();
         await using var test = new TestApp(engine);
         test.Credentials.Stored = "x";
-        test.Credentials.Legacy = "y";
         await test.StartAsync();
 
         Assert.True(await test.App.RemoveFromThisPcAsync(alsoData: true));
@@ -905,7 +890,6 @@ public class AppViewModelTests
         Assert.True(test.UrlScheme.Unregistered);
         Assert.True(test.Notifications.Unregistered);
         Assert.Null(test.Credentials.Stored);
-        Assert.Null(test.Credentials.Legacy);
         Assert.True(test.DataRemover.Removed);
         Assert.Single(engine.RequestsFor("shutdown"));
     }

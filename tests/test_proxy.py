@@ -11,6 +11,8 @@ from youpdated.http import Client, FetchError, ProxyUnavailable, probe_proxy
 from youpdated.runner import RunResult
 
 CONFIG = """\
+about:
+  version: 1
 settings:
   privacy:
     proxy: socks5://127.0.0.1:{port}
@@ -185,7 +187,7 @@ def test_test_mode_reports_a_dead_proxy_without_aborting(tmp_path, closed_port, 
 def test_no_proxy_configured_skips_the_probe(tmp_path, monkeypatch):
     config = tmp_path / "youpdated.yaml"
     config.write_text(
-        "settings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  feed:\n    - https://example.com/feed.xml\n",
+        "about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  feed:\n    - https://example.com/feed.xml\n",
         encoding="utf-8",
     )
     monkeypatch.setattr("youpdated.cli.run", lambda *a, **k: RunResult())

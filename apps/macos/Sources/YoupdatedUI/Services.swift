@@ -13,7 +13,6 @@ public enum Keychain {
     public enum Account: String {
         /// The key from the engine's `key.get`, base64
         case key
-        case passphrase
     }
 
     private static func query(_ account: Account) -> [String: Any] {
@@ -199,7 +198,6 @@ public final class Removal {
         center.removeAllDeliveredNotifications()
         center.removeAllPendingNotificationRequests()
         Keychain.delete(.key)
-        Keychain.delete(.passphrase)
         var dataRemoved: Bool?
         if alsoData, let command = EngineCommand.uninstall() {
             dataRemoved = await command.run()

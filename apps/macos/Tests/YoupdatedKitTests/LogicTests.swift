@@ -93,8 +93,8 @@ private var utc: Calendar {
         let update = try #require(AppUpdate.available(in: page.items, current: "1.0.0"))
         #expect(update.version == "1.1.0")
         #expect(update.downloadURL.absoluteString
-            == "https://github.com/Void1-1/youpdated/releases/download/app-v1.1.0/Youpdated-1.1.0-macOS.dmg")
-        #expect(update.releaseURL?.absoluteString == "https://github.com/Void1-1/youpdated/releases/tag/app-v1.1.0")
+            == "https://github.com/Void1-1/youpdated/releases/download/app-macos-v1.1.0/Youpdated-1.1.0-macOS.dmg")
+        #expect(update.releaseURL?.absoluteString == "https://github.com/Void1-1/youpdated/releases/tag/app-macos-v1.1.0")
     }
 
     @Test func runningThatVersionOrNewerIsNot() {

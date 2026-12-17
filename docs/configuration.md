@@ -26,7 +26,7 @@ Everything Youpdated watches, and how, is in a YAML file. `youpdated init` write
 | Linux | `~/.config/youpdated/configs/default.yaml` | `~/.local/share/youpdated/history/default-state.sqlite3` |
 | Windows | `%LOCALAPPDATA%\youpdated\configs\default.yaml` | `%LOCALAPPDATA%\youpdated\history\default-state.sqlite3` |
 
-A setup made before named configs keeps its `config.yaml` and `state.sqlite3` directly in the `youpdated` folder, and they keep working there until v1.0.0. `youpdated migrate` moves both into `configs/` and `history/` (see [Upgrading to v1](#upgrading-to-v1)). A `configs/default.yaml` always wins over an old `config.yaml`, and `check` warns that the old one is ignored.
+A setup from before named configs kept its `config.yaml` and `state.sqlite3` directly in the `youpdated` folder. v1 doesn't read them there: see [Upgrading to v1](#upgrading-to-v1).
 
 Four locations are checked when running, in the following order, and the first one found is used:
 
@@ -542,15 +542,16 @@ youpdated check --test -v
 
 That validates the file and prints every URL it would fetch. Config mistakes exit `1` with a message for the issue. An entry a source can't read is listed in the `problems` panel while the rest are checked, and with `--fail-on-error` it exits `2`.
 
-A config's top level holds only `about`, `settings`, `ignore`, `versions`, and `sources`. Any other key is an error.
+A config's top level holds only `about`, `settings`, `ignore`, `versions`, and `sources`. Any other key is an error. A config file must start with `about: version: 1`, which `init` and the apps write. Without it, the config is refused as one from before v1, unless the file holds nothing at all.
 
 ## Upgrading to v1
 
-v1.0.0 reads only configs and history in the v1 format, and v0.7.0 is the last release that converts older beta ones. Run it once before upgrading:
+v1 reads only configs and history in the v1 format. It doesn't convert ones from a beta (0.x) release, and refuses them with a message saying so. v0.7.0 is the last release that converts them, so if you used a beta, install v0.7.0, then run it once before upgrading:
 
 ```sh
-youpdated migrate --test    # list what would change
-youpdated migrate           # change it
+pipx install --force youpdated==0.7.0   # or however you installed Youpdated
+youpdated migrate --test                # list what would change
+youpdated migrate                       # change it
 ```
 
 With no `-c` specified, every config in the app folder is migrated with its own history: the default and each named config. A config kept elsewhere, like a project's `youpdated.yaml`, is migrated with `-c PATH`. An encrypted one asks for its passphrase, or reads it from `$YOUPDATED_PASSPHRASE_<NAME>` or `$YOUPDATED_PASSPHRASE`. Comments and layout are kept. What it changes:
@@ -560,5 +561,6 @@ With no `-c` specified, every config in the app folder is migrated with its own 
 - `github:` entries are listed under `git:`, where they read the same, and so is `github` in `ignore:` and `versions:`
 - `about: version: 1` marks the config as the v1 format
 - the history is upgraded, and marked as the v1 format
+- files encrypted by a release before v0.7.0 are encrypted again under a key of their own
 
-Until it's run, `check` warns that the config is from before the v1 format. The Mac and Windows apps (with engine v0.7.0) migrate their config and history on their own the first time they open them. If history from v0.3.1 or earlier is migrated, run one `check` with v0.7.0 as well, so its GitHub releases are recorded by tag; `migrate` says when.
+The Mac and Windows apps 0.11 migrate their config and history on their own the first time they open them, so opening app 0.11 once before updating the app to 1.0 does the same. If history from v0.3.1 or earlier is migrated, run one `check` with v0.7.0 as well, so its GitHub releases are recorded by tag; `migrate` says when. A remembered passphrase from app 0.10 or earlier is replaced by the key when app 0.11 unlocks with it; app 1.0 asks for the passphrase instead.

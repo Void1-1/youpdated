@@ -33,7 +33,6 @@ from rich.segment import ControlType, Segment
 from rich.table import Column
 
 from . import __version__, apptraces, crypto, extras, keystore, notify, preview
-from . import migrate as migration
 from .cleanup import Trace, find_package, find_traces, forget_keys, remove_package, remove_traces, setup_keys
 from .configs import CONFIG_ENV, Selected, check_name, chosen, named, select
 from .config import (
@@ -49,9 +48,6 @@ from .config import (
     default_config_path,
     default_state_path,
     find_config,
-    ignored_legacy_config,
-    legacy_config_path,
-    legacy_state_path,
     named_config_path,
     named_state_path,
     load_config,
@@ -72,7 +68,6 @@ from .edit import (
     guess_source,
     is_bare,
     keys_of,
-    move_to_settings,
     remove_from_config,
     requested_urls,
     set_installed,
@@ -372,16 +367,6 @@ def build_parser() -> argparse.ArgumentParser:
     remove_config.add_argument(
         "--test", action="store_true", help="list what would be deleted without deleting"
     )
-
-    migrate = sub.add_parser(
-        "migrate",
-        help="update configs and history to the v1 format",
-        description="Updates each config and its history to the format for v1.0.0, which won't read them otherwise.",
-    )
-    migrate.add_argument("-c", "--config", metavar="CONFIG", help="only this config: a name, or a path")
-    migrate.add_argument("--state", help="the state database, with -c")
-    migrate.add_argument("-y", "--yes", action="store_true", help="skip confirmation")
-    migrate.add_argument("--test", action="store_true", help="list changes without making them")
 
     uninstall = sub.add_parser(
         "uninstall",
@@ -1315,7 +1300,7 @@ def _after_problems(can_save: bool) -> str:
 
 def _draft_problems(text: str, path: Path) -> tuple[list[str], list[str]]:
     try:
-        config = parse_config_text(text, path, allow_empty=True)
+        config = parse_config_text(text, path, allow_empty=True, require_format=True)
     except ConfigError as exc:
         return [str(exc)], []
     _, errors = build_targets(config)
@@ -1404,14 +1389,7 @@ def cmd_editor(args: argparse.Namespace, console: Console) -> int:
                 f"[dim]{name if not opens else 'The editor'} keeps a history of saved files, which is turned off in this "
                 "instance. It may ask if you trust the folder: either answer will work.[/]"
             )
-        # saving keeps the move, even if nothing else changed
-        opened, moved = move_to_settings(original)
-        if moved:
-            console.print(
-                f"[dim]Moved {escape(', '.join(f'`{key}`' for key in moved))} under "
-                "`settings:`, where they go now. Saving keeps the move.[/]"
-            )
-        crypto.write_private(draft, opened.encode("utf-8"))
+        crypto.write_private(draft, original.encode("utf-8"))
         while True:
             shown = _read(draft)
             if not opens:
@@ -1704,13 +1682,7 @@ def cmd_passphrase(args: argparse.Namespace, console: Console) -> int:
         old_key.key_id
     ):
         console.print("[dim]Removed the old key from the OS keystore: `youpdated keystore add` to store the new one.[/]")
-    if args.keep_key and old_key is None:
-        console.print(
-            "\n[dim]There was no key to keep: these files were an older version's layout, so they're now "
-            "under a new key. An older copy of these files still opens with the old passphrase, but can't give "
-            "the key for these files.[/]"
-        )
-    elif args.keep_key:
+    if args.keep_key:
         console.print(
             "\n[dim]The key was kept the same, so apps will keep unlocking with it. An older copy of these files still "
             "opens with the old passphrase and can give that key: run `youpdated passphrase` without --keep-key "
@@ -1762,10 +1734,6 @@ def cmd_decrypt(args: argparse.Namespace, console: Console) -> int:
 
 def _setup_key(args: argparse.Namespace, files: list[Path], state_path: Path) -> crypto.Key:
     """The key the setup's ``files`` are under, unlocking them"""
-    if any(header is not None and header.legacy for header in map(crypto.header_of, files)):
-        raise crypto.EncryptionError(
-            "this setup is encrypted by an older Youpdated, without a key of its own: run `youpdated migrate` first"
-        )
     unlocked = _unlock(args.config_name, *files)
     unlocked.open(files[0].read_bytes(), _role(files[0], state_path), what=str(files[0]))
     assert unlocked.key is not None
@@ -1784,8 +1752,9 @@ def cmd_keystore(args: argparse.Namespace, console: Console) -> int:
     if action == "status":
         key_id = keystore.key_id_of(*files)
         if key_id is None:
-            console.print("Encrypted by an older Youpdated, without a key of its own: `youpdated migrate` to give it one.")
-            return 0
+            # key_id_of skips headers that don't parse, and every file here is encrypted
+            crypto.header_of(files[0])
+            return 1
         console.print(f"Key [bold]{key_id.hex()}[/]")
         if not keystore.keyring_installed():
             console.print("[dim]The OS keystore needs the `keyring` package: `youpdated extras install keyring`.[/]")
@@ -1879,15 +1848,8 @@ def cmd_configs(args: argparse.Namespace, console: Console) -> int:
         _config_row(name, named_config_path(name), named_state_path(name), selected)
         for name in named()
     ]
-    ignored = ignored_legacy_config()
-    legacy = legacy_config_path() if default_config_path() == legacy_config_path() else None
     if args.json:
-        payload = {
-            "configs": rows,
-            "ignored_legacy_config": str(ignored) if ignored else None,
-            "legacy_default": legacy is not None,
-        }
-        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        print(json.dumps({"configs": rows}, indent=2, ensure_ascii=False))
         return 0
 
     width = max(len(row["name"]) for row in rows)
@@ -1907,16 +1869,6 @@ def cmd_configs(args: argparse.Namespace, console: Console) -> int:
         if row["error"] is not None:
             console.print(f"    [red]{escape(row['error'])}[/]")
     console.print()
-    if ignored is not None:
-        console.print(
-            f"[yellow]warning:[/] {escape(str(ignored))} is ignored: "
-            f"{escape(str(named_config_path(DEFAULT_NAME)))} is the default config now."
-        )
-    elif legacy is not None:
-        console.print(
-            "[dim]The default config is located from before named configs. "
-            "`youpdated migrate` moves it into configs/.[/]"
-        )
     if unusable is not None:
         console.print(f"[yellow]warning:[/] ${CONFIG_ENV}: {escape(unusable)}")
     console.print(
@@ -2036,95 +1988,6 @@ def cmd_configs_remove(args: argparse.Namespace, console: Console) -> int:
         return 1
     console.print(f"[green]Deleted[/] config `{escape(name)}` and its history.")
     return 0
-
-
-def cmd_migrate(args: argparse.Namespace, console: Console) -> int:
-    if args.state and not args.config:
-        raise ConfigError(
-            "--state goes with -c. Without -c every config is migrated with its own history"
-        )
-    runs = [select(args.config, args.state)] if args.config else [
-        Selected(None, default_state_path(), DEFAULT_NAME), *(select(name) for name in named())
-    ]
-    plans: list[migration.Plan] = []
-    for selected in runs:
-        path = selected.config or default_config_path()
-        if not path.is_file():
-            continue
-        passphrase = None
-        if _setup_is_encrypted(path, selected.state):
-            passphrase = _unlock(selected.name, path, selected.state)
-        plans.append(migration.plan(path, selected.state, name=selected.name, passphrase=passphrase))
-    if not plans:
-        console.print("[dim]No configs to migrate.[/]")
-        return 0
-
-    for found in plans:
-        label = found.name or str(found.config)
-        console.print(f"[bold cyan]{escape(label)}[/]  [dim]{escape(str(found.config))}[/]")
-        if found.blocked is not None:
-            console.print(f"  [red]can't migrate:[/] {escape(found.blocked)}")
-            continue
-        if not found.needed:
-            console.print("  [green]up to date[/]")
-            continue
-        for old, new in found.moves:
-            what = "config" if old == found.config else "history"
-            console.print(f"  {what}: moves to {escape(str(new))}")
-        for change in found.config_changes:
-            console.print(f"  config: {escape(change)}")
-        for change in found.history_changes:
-            console.print(f"  history: {escape(change)}")
-    console.print()
-    leftovers = [
-        path for path in (ignored_legacy_config(), _ignored_legacy_state())
-        if path is not None and not any(path == old for p in plans for old, _ in p.moves)
-    ]
-    for path in leftovers:
-        console.print(
-            f"[yellow]{escape(str(path))} is ignored[/]: the default config and history are in "
-            "configs/ and history/. Move anything you still want from it, then delete it."
-        )
-
-    blocked = [found for found in plans if found.blocked is not None]
-    pending = [found for found in plans if found.blocked is None and found.needed]
-    if not pending:
-        if not blocked:
-            console.print("[green]Everything is in the v1 format already.[/]")
-        return 1 if blocked else 0
-    if any(found.moves for found in pending):
-        console.print(
-            "[yellow]Desktop apps before 0.11.0 look for the config where it was.[/] "
-            "Update the app."
-        )
-    if args.test:
-        console.print("[dim]--test: nothing was changed.[/]")
-        return 1 if blocked else 0
-    if not _confirmed(console, args, "Migrate? [y/N] "):
-        return 1
-
-    code = 1 if blocked else 0
-    for found in pending:
-        label = escape(found.name or str(found.config))
-        try:
-            migration.apply(found)
-        except Exception as exc:
-            line = _error_line(exc)
-            if line is None:
-                raise
-            console.print(f"{label}: {line}")
-            code = 1
-            continue
-        console.print(f"[green]migrated[/] {label}")
-    return code
-
-
-def _ignored_legacy_state() -> Path | None:
-    """The history from before named configs, when the default's is in history/ already"""
-    legacy = legacy_state_path()
-    if legacy.is_file() and default_state_path() != legacy:
-        return legacy
-    return None
 
 
 def _error_line(exc: Exception) -> str | None:
@@ -2660,8 +2523,6 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_configs(args, console)
         if args.command == "extras":
             return cmd_extras(args, console)
-        if args.command == "migrate":
-            return cmd_migrate(args, console)
         if getattr(args, "all_configs", False):
             return cmd_check_all(args, console)
         return cmd_check(args, console)

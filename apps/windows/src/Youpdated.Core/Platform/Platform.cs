@@ -16,10 +16,6 @@ public interface ICredentialStore
     void Write(string key);
 
     void Delete();
-
-    string? ReadLegacyPassphrase();
-
-    void DeleteLegacyPassphrase();
 }
 
 /// <summary>Start at login</summary>

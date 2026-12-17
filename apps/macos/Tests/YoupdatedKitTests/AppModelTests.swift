@@ -107,16 +107,6 @@ import Testing
         #expect(harness.platform.key == Self.key)
     }
 
-    @Test func thePassphraseAnOlderAppRememberedBecomesTheKey() async {
-        let harness = Harness { $0.script("status", "status/locked", "status/ok") }
-        harness.platform.legacy = "correct horse"
-        await harness.model.launch()
-        #expect(!harness.model.needsPassphrase)
-        #expect(harness.engine.requests("unlock").first?["passphrase"] as? String == "correct horse")
-        #expect(harness.platform.key == Self.key)
-        #expect(harness.platform.legacy == nil)
-    }
-
     @Test func lockedMeansThePromptIsUpOrTheEngineIsLocked() async {
         let harness = Harness { $0.script("status", "status/locked") }
         await harness.model.launch()

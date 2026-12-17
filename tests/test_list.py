@@ -32,7 +32,7 @@ def setup(tmp_path: Path, fake: Path):
     """``(config, state)`` paths watching fake `alpha` and `beta`"""
     config = tmp_path / "config.yaml"
     config.write_text(
-        "settings:\n  privacy:\n    jitter: [0, 0]\n"
+        "about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\n"
         "sources:\n  fake:\n    - alpha\n    - beta\n",
         encoding="utf-8",
     )
@@ -195,7 +195,7 @@ def test_sorting(setup, fake):
 def test_a_bump_target_shows_its_highest_release(setup, fake, capsys):
     config, _ = setup
     config.write_text(
-        "settings:\n  privacy:\n    jitter: [0, 0]\n"
+        "about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\n"
         "sources:\n  fake:\n    - name: alpha\n      versions: {bump: patch}\n",
         encoding="utf-8",
     )
@@ -270,7 +270,7 @@ def test_resolved_names_are_kept_by_cli_checks(setup, fake):
 
 def test_watching_nothing(tmp_path, fake, capsys):
     config = tmp_path / "config.yaml"
-    config.write_text("sources: {}\n", encoding="utf-8")
+    config.write_text("about:\n  version: 1\nsources: {}\n", encoding="utf-8")
     assert main(["list", "-c", str(config), "--state", str(tmp_path / "s.db")]) == 0
     assert "Not watching anything yet" in capsys.readouterr().out
 

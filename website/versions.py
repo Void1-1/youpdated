@@ -21,7 +21,7 @@ TAGS = {"{macos-version}": "app-macos-v", "{windows-version}": "app-windows-v"}
 def newest_stable(prefix: str) -> str:
     """The highest version released with a ``prefix`` tag, leaving out betas and other pre-releases"""
     found = youpdated.newer(
-        "github",
+        "git",
         REPO,
         current="0",
         versions={"match": f"{prefix}*"},

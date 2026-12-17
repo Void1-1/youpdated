@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 
 import httpx
 import pytest
 import respx
 
 from youpdated.config import parse_config
-from youpdated.models import Update
 from youpdated.runner import build_targets, run
 from youpdated.sources.base import ConfigEntryError
-from youpdated.state import SCHEMA, State
 
 from .conftest import fixture, get_source
 
@@ -316,89 +313,9 @@ def test_forgejo_token_needs_token_env(client, monkeypatch):
 # GitHub
 
 
-@respx.mock
-def test_github_entries_are_git_entries(client, monkeypatch):
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    respx.get("https://github.com/python/cpython/releases.atom").mock(
-        return_value=httpx.Response(200, content=fixture("github_releases.atom"))
-    )
-    config = parse_config({"sources": {"github": ["python/cpython"]}})
-    (target,) = build_targets(config)[0]
-    assert (target.source, target.key) == ("git", "github.com/python/cpython")
-
-    updates = list(get_source("git").fetch(target, client))
-    assert updates and {(u.source, u.target) for u in updates} == {
-        ("git", "github.com/python/cpython")
-    }
-
-
-def test_github_ignore_rules_still_cover_github_entries():
-    config = parse_config({
-        "sources": {"github": ["a/one"], "git": ["gitlab.com/b/two"]},
-        "ignore": {"github": ["commit"], "git": ["tag"]},
-    })
-    by_key = {t.key: t.ignore for t in build_targets(config)[0]}
-    assert by_key == {
-        "github.com/a/one": frozenset({"commit", "tag"}),
-        "gitlab.com/b/two": frozenset({"tag"}),
-    }
-
-
-@respx.mock
-def test_source_filter_accepts_the_old_name(state, client):
-    respx.get(f"{CB_API}/releases?limit=20").mock(return_value=httpx.Response(200, json=[]))
-    config = parse_config({"sources": {"git": ["codeberg.org/forgejo/forgejo"], "npm": ["x"]}})
-    result = run(config, state, client, only_sources=["github"])
-    assert [t.key for t in result.targets] == ["codeberg.org/forgejo/forgejo"]
-
-
-@respx.mock
-def test_a_repo_listed_under_both_names_reports_once(state, client, monkeypatch):
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    respx.get("https://github.com/python/cpython/releases.atom").mock(
-        return_value=httpx.Response(200, content=fixture("github_releases.atom"))
-    )
-    config = parse_config(
-        {"sources": {"github": ["python/cpython"], "git": ["https://github.com/python/cpython"]}}
-    )
-    result = run(config, state, client, show_all=True)
-    uids = [u.uid for u in result.updates]
-    assert uids and len(uids) == len(set(uids))
-
-
-def test_github_history_moves_to_git(tmp_path):
-    path = tmp_path / "state.sqlite3"
-    conn = sqlite3.connect(path)
-    conn.executescript(SCHEMA)
-    now = "2026-10-01T00:00:00+00:00"
-    conn.executemany("INSERT INTO seen VALUES (?,?,?,?,?)", [
-        ("github", "python/cpython", "release:v3.15.0", now, now),
-        ("github", "python/cpython", "release:v3.14.0", now, now),
-        # Already seen under `git` as well: the old copy just goes
-        ("git", "github.com/python/cpython", "release:v3.14.0", now, now),
-        ("npm", "express", "version:5.0.0", now, now),
-    ])
-    conn.executemany("INSERT INTO kv VALUES (?,?,?)", [
-        ("baseline", "github:python/cpython", now),
-        ("ignore", "github:python/cpython", "prerelease"),
-        ("cache", "github:unrelated", "kept"),
-    ])
-    conn.commit()
-    conn.close()
-
-    with State(path) as state:
-        assert not state.is_new(
-            Update(source="git", target="github.com/python/cpython", uid="release:v3.15.0", title="", url="")
-        )
-        assert state.is_baselined("git", "github.com/python/cpython")
-        assert not state.ignore_rules_changed(
-            "git", "github.com/python/cpython", [frozenset({"prerelease"})]
-        )
-        assert state.cache_get("cache", "github:unrelated") == "kept"
-        assert state.seen_count() == 3
-
-    with sqlite3.connect(path) as conn:
-        assert not conn.execute("SELECT 1 FROM seen WHERE source = 'github'").fetchall()
+def test_github_is_not_a_source_of_its_own():
+    targets, (error,) = build_targets(parse_config({"sources": {"github": ["python/cpython"]}}))
+    assert not targets and "unknown source `github`" in error.message
 
 
 @respx.mock

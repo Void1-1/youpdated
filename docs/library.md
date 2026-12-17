@@ -71,7 +71,7 @@ if found:
 
 `newer(source, entry, *, current, versions=None, ignore=None, prereleases=False, client=None, product=None)` fetches once and returns every release the source lists that's newer than `current`, highest first. An empty list means up to date. It keeps no history, even with a client that has one, so unlike `run()` there's no first-run baseline, and a later `run()` with the same client still reports what `newer()` saw.
 
-- `source` and `entry` are what a config lists under `sources:`: `newer("github", "owner/repo", ...)`, `newer("npm", "@scope/pkg", ...)`, or a dict entry like `{"package": "myapp", "versions": {"match": "2.*"}}`.
+- `source` and `entry` are what a config lists under `sources:`: `newer("git", "owner/repo", ...)`, `newer("npm", "@scope/pkg", ...)`, or a dict entry like `{"package": "myapp", "versions": {"match": "2.*"}}`.
 - `versions` takes the entry's [`versions:` rules](configuration.md). `{"bump": "minor"}` only reports releases that raise the minor number over `current`, and `{"min": "2.0"}` skips anything older. `ignore` takes the entry's tags to ignore. A dict entry's own rules override these one rule at a time, as in a config: an entry's `match` replaces a `match` given here, but a `min` given here still applies.
 - Versions are compared by [PEP 440](https://peps.python.org/pep-0440/) when both fit that style (`1.3.0rc1 < 1.3.0 < 1.3.0.post1`). Anything else is compared by its numbers. Prereleases are left out unless `prereleases=True`. A release is a prerelease when its source tags it, when PEP 440 says so, or, for a version PEP 440 can't read, when a word like `beta`, `rc`, or `nightly` stands on its own in it. A final release is newer than its prerelease, so `1.3.0` is reported as after `1.3.0rc1`.
 - A source lists only its recent releases, so the newest release is always there, but when `current` is far behind, older releases between it and the newest ones may be left out. How many a source lists isn't set permanently (these sites may change how they function). Today, PyPI and npm list their ten newest versions and ten newest final releases, and a feed lists its latest entries.
@@ -88,7 +88,7 @@ import youpdated
 config = youpdated.parse_config({
     "sources": {
         "pypi": ["httpx", "rich"],
-        "github": ["owner/repo"],
+        "git": ["owner/repo"],
     },
     "versions": {"pypi": {"bump": "minor"}},
 })

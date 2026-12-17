@@ -17,6 +17,8 @@ from .test_api import Engine, make_config
 
 CONFIG = """\
 # mine
+about:
+  version: 1
 sources:
   git:
     - python/cpython   # the language

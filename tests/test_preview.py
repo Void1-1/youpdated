@@ -32,7 +32,7 @@ SITE = "https://lumen.example/"
 SITE_FEED = "https://lumen.example/news.xml"
 HTML = {"Content-Type": "text/html; charset=utf-8"}
 RSS = {"Content-Type": "application/rss+xml; charset=utf-8"}
-CONFIG = "settings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  npm:\n    - express\n"
+CONFIG = "about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  npm:\n    - express\n"
 
 
 def _page(body: str, head: str = "") -> bytes:

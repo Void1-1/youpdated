@@ -545,7 +545,7 @@ def test_preview_reports_a_failed_fetch(engine, fake):
 
 def test_import_preview_and_apply(engine, tmp_path):
     engine.config_override.write_text(
-        "settings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  pypi:\n    - httpx\n", encoding="utf-8"
+        "about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  pypi:\n    - httpx\n", encoding="utf-8"
     )
     content = "httpx>=0.27\nrich\n-e ./local\n"
 
@@ -767,7 +767,7 @@ def test_an_empty_config_watches_nothing(tmp_path, fake):
 @pytest.mark.parametrize("text", ["", "sources:\n", "sources: {}\n", "sources:\n  npm:\n"])
 def test_every_form_of_empty_is_fine(tmp_path, text):
     config = tmp_path / "config.yaml"
-    config.write_text(text, encoding="utf-8")
+    config.write_text(f"about:\n  version: 1\n{text}" if text else "", encoding="utf-8")
     engine = Engine(config, tmp_path / "state.db")
     assert engine("status")["counts"] == {"targets": 0, "unread": 0, "problems": 0}
     assert engine("check")["ok"]
@@ -793,7 +793,7 @@ def test_removing_the_last_entry_leaves_an_empty_config(tmp_path, fake):
 
 def test_the_cli_still_says_an_empty_config_checks_nothing(tmp_path, capsys):
     config = tmp_path / "config.yaml"
-    config.write_text("sources: {}\n", encoding="utf-8")
+    config.write_text("about:\n  version: 1\nsources: {}\n", encoding="utf-8")
     assert main(["check", "-c", str(config), "--state", str(tmp_path / "state.db")]) == 1
     # Rich wraps the long tmp path at the console width, splitting the words
     assert "Nothing to check" in " ".join(capsys.readouterr().out.split())
@@ -1085,7 +1085,7 @@ def test_the_app_encrypts_a_plain_setup_and_stays_unlocked(tmp_path, fake):
     check_reply("encryption.enable", reply)
     assert reply["encrypted"] == {"config": True, "history": True}
     headers = [header(config), header(state)]
-    assert headers[0].key_id == headers[1].key_id and not headers[0].legacy
+    assert headers[0].key_id == headers[1].key_id
     assert not engine("status")["locked"] and engine("inbox.list")["total"] == 1
     assert headers[0].key_id is not None and engine("key.get")["key_id"] == headers[0].key_id.hex()
     assert unlocked_of(engine).passphrase is None
@@ -1218,23 +1218,32 @@ def test_encryption_waits_for_a_running_check_and_needs_an_unlocked_engine(tmp_p
 
 
 @encryption
-def test_a_legacy_setup_moves_under_one_key_on_unlock(tmp_path, fake):
+def test_a_setup_0x_encrypted_is_refused_with_the_way_forward(tmp_path, fake):
     config = make_config(tmp_path)
     write_items(fake, {"alpha": [item("1.1")]})
     plain = Engine(config, tmp_path / "state.db")
     assert plain("check")["ok"]
     for path in (config, tmp_path / "state.db"):
         crypto.write_private(path, legacy_blob(path.read_bytes(), "pw"))
+    before = [path.read_bytes() for path in (config, tmp_path / "state.db")]
 
-    engine = Engine(config, tmp_path / "state.db")
-    assert engine("unlock", passphrase="pw")["ok"]
-    headers = [header(p) for p in (config, tmp_path / "state.db")]
-    key = unlocked_of(engine).key
-    assert not any(h.legacy for h in headers) and key is not None
-    assert headers[0].key_id == headers[1].key_id == key.key_id
-    assert headers[0].role == crypto.ROLE_CONFIG and headers[1].role == crypto.ROLE_HISTORY
-    assert unlocked_of(engine).passphrase is None
-    assert engine("inbox.list")["total"] == 1
+    reply = Engine(config, tmp_path / "state.db")("unlock", passphrase="pw")
+    assert not reply["ok"] and "`youpdated migrate` with v0.7.0" in reply["error"]["message"]
+    assert [path.read_bytes() for path in (config, tmp_path / "state.db")] == before
+
+
+def test_the_apps_setup_from_betas_is_refused_with_the_upgrade_path(tmp_path, monkeypatch):
+    from youpdated import config as config_module
+
+    monkeypatch.setattr(config_module, "config_dir", lambda: tmp_path)
+    monkeypatch.setattr(config_module, "data_dir", lambda: tmp_path)
+    old = make_config(tmp_path)
+    engine = Engine(state=tmp_path / "history" / "default-state.sqlite3")
+    reply = engine("status")
+    assert reply["error"]["code"] == "config_error"
+    assert "`youpdated migrate` with v0.7.0" in reply["error"]["message"]
+    assert old.is_file() and not (tmp_path / "configs").exists()
+    assert engine("hello")["ok"]
 
 
 def legacy_blob(payload: bytes, passphrase: str) -> bytes:

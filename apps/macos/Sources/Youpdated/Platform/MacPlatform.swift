@@ -36,14 +36,6 @@ final class MacPlatform: AppPlatform {
         }
     }
 
-    func legacyPassphrase() -> String? {
-        Keychain.read(.passphrase)
-    }
-
-    func forgetLegacyPassphrase() {
-        Keychain.delete(.passphrase)
-    }
-
     func authenticate(reason: String) async -> Bool {
         let context = LAContext()
         var error: NSError?

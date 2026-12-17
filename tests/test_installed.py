@@ -30,7 +30,7 @@ def write_config(tmp_path: Path, *entries: str) -> Path:
     config = tmp_path / "config.yaml"
     listed = "".join(f"    - {e}\n" for e in entries)
     config.write_text(
-        f"settings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  fake:\n{listed}", encoding="utf-8"
+        f"about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  fake:\n{listed}", encoding="utf-8"
     )
     return config
 
@@ -141,7 +141,7 @@ def test_notifications_name_the_installed_version(tmp_path, fake):
     out = tmp_path / "calls.jsonl"
     config = tmp_path / "config.yaml"
     config.write_text(
-        "settings:\n  privacy:\n    jitter: [0, 0]\n"
+        "about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\n"
         f"  notify:\n    command: {json.dumps([sys.executable, str(record), str(out), '{installed} -> {version}'])}\n"
         "sources:\n  fake:\n    - {name: alpha, installed: '1.2'}\n",
         encoding="utf-8",
@@ -200,6 +200,8 @@ def test_the_library_run_applies_it_too(tmp_path, fake):
 
 
 CONFIG = """\
+about:
+  version: 1
 sources:
   fake:
     - alpha   # mine

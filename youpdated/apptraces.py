@@ -26,13 +26,12 @@ from .cleanup import Trace
 MAC_BUNDLE_IDS = ("io.github.void1-1.Youpdated", "io.github.void1-1.Youpdated.dev")
 MAC_APP_NAMES = ("Youpdated.app", "Youpdated Dev.app")
 MAC_KEYCHAIN_SERVICES = ("Youpdated", "Youpdated Dev")
-# The key the app remembers, then the passphrase app 0.11 and earlier remembered instead (until app 1.0)
-MAC_KEYCHAIN_ACCOUNTS = {"key": "the remembered key", "passphrase": "the passphrase an older version remembered"}
+# The key the app stores
+MAC_KEYCHAIN_ACCOUNTS = {"key": "the stored key"}
 
 WINDOWS_AUMID = "Void1-1.Youpdated"
 WINDOWS_CREDENTIALS = {
-    "Youpdated/key": "the remembered key",
-    "Youpdated/passphrase": "the passphrase an older version remembered",
+    "Youpdated/key": "the stored key",
 }
 WINDOWS_EXE = "Youpdated.exe"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"

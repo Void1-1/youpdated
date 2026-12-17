@@ -633,7 +633,6 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         _services.UrlScheme.Unregister();
         _services.Notifications.Unregister();
         _services.Credentials.Delete();
-        _services.Credentials.DeleteLegacyPassphrase();
         _services.LocalState.Delete();
         await _host.StopAsync();
         return !alsoData || await _services.DataRemover.RemoveDataAsync();
@@ -745,7 +744,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>The key in memory or Credential Manager, or the passphrase an older app stored</summary>
+    /// <summary>The key in memory or Credential Manager</summary>
     private async Task<bool> TryKnownKeyAsync()
     {
         // After Lock, the remembered key waits until the passphrase is typed again
@@ -768,33 +767,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
                 ForgetKey();
             }
         }
-        return !_lockedByUser && await ConvertLegacyPassphraseAsync();
-    }
-
-    private async Task<bool> ConvertLegacyPassphraseAsync()
-    {
-        if (_services.Credentials.ReadLegacyPassphrase() is not { } passphrase)
-        {
-            return false;
-        }
-        try
-        {
-            await _engine.UnlockAsync(passphrase);
-        }
-        catch (EngineException exc) when (exc.Is(ErrorCodes.WrongPassphrase))
-        {
-            _services.Credentials.DeleteLegacyPassphrase();
-            Unlock.Remember = true;
-            return false;
-        }
-        _key = await KeyAsync();
-        if (_key is not null)
-        {
-            _services.Credentials.Write(_key);
-            _services.Credentials.DeleteLegacyPassphrase();
-            Settings.Remembered();
-        }
-        return true;
+        return false;
     }
 
     /// <summary>What <c>key.get</c> gives, or null from an engine without it</summary>

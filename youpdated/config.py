@@ -8,7 +8,6 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import subprocess
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -28,9 +27,7 @@ _DIRS = PlatformDirs("youpdated", appauthor=False)
 
 # The config used when none is named
 DEFAULT_NAME = "default"
-# Before named configs the default lived beside the app folders under these names
-LEGACY_CONFIG_NAME = "config.yaml"
-LEGACY_STATE_NAME = "state.sqlite3"
+_OLD_DEFAULT_CONFIG = "config.yaml"
 
 
 class ConfigError(YoupdatedError):
@@ -179,41 +176,24 @@ def named_state_path(name: str) -> Path:
     return history_dir() / f"{name}-state.sqlite3"
 
 
-def legacy_config_path() -> Path:
-    """Where the default config used to be located. `youpdated migrate` moves it"""
-    return config_dir() / LEGACY_CONFIG_NAME
-
-
-def legacy_state_path() -> Path:
-    return data_dir() / LEGACY_STATE_NAME
-
-
 def default_config_path() -> Path:
     """The default config, or where `init` writes one"""
-    path = named_config_path(DEFAULT_NAME)
-    legacy = legacy_config_path()
-    if not path.is_file() and legacy.is_file():
-        return legacy
-    return path
+    return named_config_path(DEFAULT_NAME)
 
 
 def default_state_path() -> Path:
-    """The default config's history, with the same legacy fallback as :func:`default_config_path`"""
-    path = named_state_path(DEFAULT_NAME)
-    if path.is_file():
-        return path
-    legacy = legacy_state_path()
-    if legacy.is_file() or default_config_path() == legacy_config_path():
-        return legacy
-    return path
+    """The default config's history"""
+    return named_state_path(DEFAULT_NAME)
 
 
-def ignored_legacy_config() -> Path | None:
-    """The legacy config, when a new default config shadows it"""
-    legacy = legacy_config_path()
-    if legacy.is_file() and named_config_path(DEFAULT_NAME).is_file():
-        return legacy
-    return None
+def refuse_old_default() -> None:
+    """Raise if 0.x's default config is all there is"""
+    old = config_dir() / _OLD_DEFAULT_CONFIG
+    if old.is_file() and not default_config_path().is_file():
+        raise ConfigError(
+            f"{old} is the default config of Youpdated 0.x, which this version doesn't read. "
+            f"Run `youpdated migrate` with v0.7.0 first, which moves it to {default_config_path()}"
+        )
 
 
 def tool_dir() -> Path:
@@ -248,6 +228,8 @@ def require_config(explicit: str | Path | None = None) -> Path:
     """:func:`find_config`, or an error that says to run `init`"""
     path = find_config(explicit)
     if path is None:
+        refuse_old_default()
+    if path is None:
         raise ConfigError(
             "no config file found. Run `youpdated init` to create one at "
             f"{default_config_path()}"
@@ -262,22 +244,8 @@ def load_config(
     allow_empty: bool = False,
 ) -> Config:
     path = require_config(explicit)
-    config = parse_config_text(read_config_text(path, passphrase), path, allow_empty=allow_empty)
-    if needs_migrating(config) and not any("youpdated migrate" in w for w in config.warnings):
-        config.warnings.append(migrate_warning(path))
-    ignored = ignored_legacy_config() if path == named_config_path(DEFAULT_NAME) else None
-    if ignored is not None:
-        config.warnings.append(
-            f"{ignored} is ignored: {path} is the default config now. Move anything you still "
-            "want from it, then delete it"
-        )
-    return config
-
-
-def needs_migrating(config: Config) -> bool:
-    """A config file `youpdated migrate` still has to update"""
-    return config.version is None or (
-        config.path is not None and config.path == legacy_config_path()
+    return parse_config_text(
+        read_config_text(path, passphrase), path, allow_empty=allow_empty, require_format=True
     )
 
 
@@ -288,6 +256,7 @@ def parse_config_text(
     allow_empty: bool = False,
     default_user_agent: str = "rotate",
     fix_hint: bool = True,
+    require_format: bool = False,
 ) -> Config:
     """:func:`parse_config` for YAML text"""
     try:
@@ -301,6 +270,7 @@ def parse_config_text(
         allow_empty=allow_empty,
         default_user_agent=default_user_agent,
         fix_hint=fix_hint,
+        require_format=require_format,
     )
 
 
@@ -332,20 +302,27 @@ def parse_config(
     allow_empty: bool = False,
     default_user_agent: str = "rotate",
     fix_hint: bool = True,
+    require_format: bool = False,
 ) -> Config:
     """``allow_empty``: a config watching nothing is fine, as it is for the app
 
     ``default_user_agent``: `settings.privacy.user_agent` when unset.
     The library passes ``youpdated``, so a host's traffic names itself unless changed.
     ``fix_hint``: warnings and errors suggest CLI commands to fix them, which the library turns off
+    ``require_format``: refuse a config without `about: version:`
     """
     where = f"{path}: " if path else ""
     if not isinstance(raw, dict):
         raise ConfigError(f"{where}top level must be a mapping")
 
-    _check_sections(raw, where)
     version = _parse_about(raw.get("about"), where)
-    settings, legacy = _settings(raw, where)
+    if require_format and version is None and raw:
+        raise ConfigError(
+            f"{where}missing `about: version: {CONFIG_FORMAT}`, so it's a config from Youpdated 0.x, "
+            "which this version doesn't read. Run `youpdated migrate` with v0.7.0 first"
+        )
+    _check_sections(raw, where)
+    settings = _settings(raw, where)
     privacy = _parse_privacy(settings.get("privacy") or {}, where, default_user_agent)
 
     sources_raw = raw.get("sources")
@@ -384,13 +361,11 @@ def parse_config(
         editor=_parse_editor(settings.get("editor"), where),
         version=version,
         path=path,
-        warnings=[legacy_settings_warning(legacy, fix_hint=fix_hint)] if legacy else [],
     )
 
 
 # Run-wide options, under `settings:`. `ignore:`, `versions:`, `sources:` are top level
 SETTINGS_KEYS = ("privacy", "notify", "expiry", "track_latest", "notify_upcoming", "editor")
-LEGACY_SETTINGS = ("privacy", "notify", "expiry", "track_latest", "editor")
 _TOP_LEVEL_KEYS = ("ignore", "versions", "sources")
 # Every top-level key a config may have
 SECTIONS = ("about", "settings", *_TOP_LEVEL_KEYS)
@@ -398,27 +373,6 @@ SECTIONS = ("about", "settings", *_TOP_LEVEL_KEYS)
 # The config format, `about: version:`.
 CONFIG_FORMAT = 1
 ABOUT_KEYS = ("version",)
-
-
-def migrate_warning(path: Path) -> str:
-    """For a config `youpdated migrate` hasn't updated"""
-    named = path.parent == configs_dir() or path == legacy_config_path()
-    quote = subprocess.list2cmdline if os.name == "nt" else shlex.join
-    command = "youpdated migrate" if named else f"youpdated migrate -c {quote([str(path)])}"
-    return (
-        f"this config is from before Youpdated v1, which v1.0.0 won't read. "
-        f"Run `{command}` to update it"
-    )
-
-
-def legacy_settings_warning(keys: list[str], *, fix_hint: bool = True) -> str:
-    """Settings still at the top level, accepted until v1.0.0
-
-    ``fix_hint`` points at `youpdated migrate`, which a library's host may not have
-    """
-    named = ", ".join(f"`{key}`" for key in keys)
-    warning = f"{named} {'belongs' if len(keys) == 1 else 'belong'} under `settings:`, and will stop working as is in v1.0.0"
-    return f"{warning}. Run `youpdated migrate` to fix" if fix_hint else warning
 
 
 def _parse_about(raw: Any, where: str) -> int | None:
@@ -450,7 +404,13 @@ def _parse_about(raw: Any, where: str) -> int | None:
 
 
 def _check_sections(raw: dict[Any, Any], where: str) -> None:
-    unknown = [str(key) for key in raw if key not in SECTIONS and key not in LEGACY_SETTINGS]
+    misplaced = [str(key) for key in raw if key in SETTINGS_KEYS]
+    if misplaced:
+        raise ConfigError(
+            f"{where}{', '.join(f'`{key}`' for key in misplaced)} "
+            f"{'goes' if len(misplaced) == 1 else 'go'} under `settings:`, not at the top level"
+        )
+    unknown = [str(key) for key in raw if key not in SECTIONS]
     if unknown:
         raise ConfigError(
             f"{where}unknown top-level section(s): {', '.join(f'`{key}`' for key in unknown)}; "
@@ -458,8 +418,8 @@ def _check_sections(raw: dict[Any, Any], where: str) -> None:
         )
 
 
-def _settings(raw: dict[Any, Any], where: str) -> tuple[dict[str, Any], list[str]]:
-    """The `settings:` mapping, with any still at the top level"""
+def _settings(raw: dict[Any, Any], where: str) -> dict[str, Any]:
+    """The `settings:` mapping"""
     section = raw.get("settings")
     if section is None:
         section = {}
@@ -479,14 +439,7 @@ def _settings(raw: dict[Any, Any], where: str) -> tuple[dict[str, Any], list[str
             f"{where}unknown `settings` option(s): {', '.join(sorted(map(str, unknown)))}; "
             f"expected {', '.join(SETTINGS_KEYS)}"
         )
-    legacy = [key for key in LEGACY_SETTINGS if key in raw]
-    both = [key for key in legacy if key in section]
-    if both:
-        raise ConfigError(
-            f"{where}{', '.join(f'`{key}`' for key in both)} set both at the top level and "
-            "under `settings:`; keep only the one under `settings:`"
-        )
-    return {**section, **{key: raw[key] for key in legacy}}, legacy
+    return section
 
 
 def _parse_editor(raw: Any, where: str) -> str | None:

@@ -50,7 +50,7 @@ enum Fixtures {
             let folder = url.deletingLastPathComponent().lastPathComponent
             guard folder != "_snapshot" else { continue }
             let name = "\(folder)/\(url.deletingPathExtension().lastPathComponent)"
-            let body = try! JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+            let body = try! JSONSerialization.jsonObject(with: asThisAppsRelease(Data(contentsOf: url))) as! [String: Any]
             let request = body["request"] as! [String: Any]
             fixtures[name] = Fixture(
                 name: name, op: request["op"] as! String, request: request,
@@ -60,6 +60,11 @@ enum Fixtures {
         precondition(!fixtures.isEmpty, "no fixtures under \(root.path)")
         return fixtures
     }()
+
+    private static func asThisAppsRelease(_ data: Data) -> Data {
+        let text = String(decoding: data, as: UTF8.self)
+        return Data(text.replacingOccurrences(of: "app-v1.1.0", with: AppUpdate.tagPrefix + "1.1.0").utf8)
+    }
 
     static func named(_ name: String) -> Fixture {
         guard let fixture = all[name] else { fatalError("no fixture \(name)") }

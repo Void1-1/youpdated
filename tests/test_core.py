@@ -12,7 +12,7 @@ import httpx
 import pytest
 import respx
 
-from youpdated.config import ConfigError, PrivacyConfig, find_config, parse_config
+from youpdated.config import ConfigError, PrivacyConfig, find_config, load_config, parse_config
 from youpdated.http import Client, FetchError, Stopped, retry_after_seconds
 from youpdated.models import Update
 from youpdated.render import json_out, rss_out
@@ -59,20 +59,20 @@ def config_places(tmp_path, monkeypatch):
 
 
 def test_config_beside_the_tool_is_found_from_elsewhere(config_places):
-    (config_places["tool"] / "youpdated.yml").write_text("sources: {}\n")
-    (config_places["user"] / "config.yaml").write_text("sources: {}\n")
+    (config_places["tool"] / "youpdated.yml").write_text("about:\n  version: 1\nsources: {}\n")
+    (config_places["user"] / "config.yaml").write_text("about:\n  version: 1\nsources: {}\n")
     assert find_config() == config_places["tool"] / "youpdated.yml"
 
 
 def test_config_in_the_working_directory_wins_over_the_tool_folder(config_places):
-    (config_places["cwd"] / "youpdated.yaml").write_text("sources: {}\n")
-    (config_places["tool"] / "youpdated.yaml").write_text("sources: {}\n")
+    (config_places["cwd"] / "youpdated.yaml").write_text("about:\n  version: 1\nsources: {}\n")
+    (config_places["tool"] / "youpdated.yaml").write_text("about:\n  version: 1\nsources: {}\n")
     assert find_config() == config_places["cwd"] / "youpdated.yaml"
 
 
 def test_per_user_config_is_the_fallback(config_places):
     assert find_config() is None
-    (config_places["user"] / "config.yaml").write_text("sources: {}\n")
+    (config_places["user"] / "config.yaml").write_text("about:\n  version: 1\nsources: {}\n")
     assert find_config() == config_places["user"] / "config.yaml"
 
 
@@ -128,19 +128,9 @@ def test_settings_are_read_from_the_settings_section():
     assert config.warnings == []
 
 
-def test_settings_at_the_top_level_still_work_with_a_warning():
-    config = parse_config(
-        {
-            "privacy": {"timeout": 5},
-            "settings": {"editor": "vim"},
-            "expiry": "30d",
-            "sources": {"npm": ["express"]},
-        }
-    )
-    assert (config.privacy.timeout, config.expiry, config.editor) == (5.0, timedelta(days=30), "vim")
-    (warning,) = config.warnings
-    assert warning.startswith("`privacy`, `expiry` belong under `settings:`")
-    assert warning.endswith("Run `youpdated migrate` to fix")
+def test_settings_at_the_top_level_are_refused():
+    with pytest.raises(ConfigError, match="`privacy`, `expiry` go under `settings:`, not at the top level"):
+        parse_config({"privacy": {"timeout": 5}, "expiry": "30d", "sources": {"npm": ["express"]}})
 
 
 @pytest.mark.parametrize(
@@ -157,8 +147,24 @@ def test_a_bad_settings_section_is_rejected(settings, match):
         parse_config({"settings": settings, "sources": {"npm": ["e"]}})
 
 
+def test_a_config_file_without_its_format_is_refused(tmp_path, capsys):
+    from youpdated.cli import main
+
+    config = tmp_path / "youpdated.yaml"
+    config.write_text("sources:\n  npm: [express]\n")
+    assert main(["check", "--test", "-c", str(config), "--state", str(tmp_path / "s.sqlite3")]) == 1
+    out = " ".join(capsys.readouterr().out.split())
+    assert "missing `about: version: 1`" in out and "`youpdated migrate`" in out
+
+
+def test_a_config_file_with_nothing_in_it_needs_no_format(tmp_path):
+    config = tmp_path / "youpdated.yaml"
+    config.write_text("# nothing yet\n")
+    assert load_config(config, allow_empty=True).sources == {}
+
+
 def test_a_setting_in_both_places_is_rejected():
-    with pytest.raises(ConfigError, match="`editor` set both at the top level and under"):
+    with pytest.raises(ConfigError, match="`editor` goes under `settings:`, not at the top level"):
         parse_config({"settings": {"editor": "a"}, "editor": "b", "sources": {"npm": ["e"]}})
 
 
@@ -654,12 +660,12 @@ def test_youpdated_user_agent_names_the_tool_and_version(client):
 
 @pytest.mark.parametrize("value", ["youpdated", "Youpdated", " YOUPDATED "])
 def test_youpdated_user_agent_keyword_ignores_case(value):
-    config = parse_config({"privacy": {"user_agent": value}, "sources": {"npm": ["x"]}})
+    config = parse_config({"settings": {"privacy": {"user_agent": value}}, "sources": {"npm": ["x"]}})
     assert config.privacy.user_agent == "youpdated"
 
 
 def test_a_custom_user_agent_is_kept_as_written():
-    config = parse_config({"privacy": {"user_agent": "My Agent/1.0"}, "sources": {"npm": ["x"]}})
+    config = parse_config({"settings": {"privacy": {"user_agent": "My Agent/1.0"}}, "sources": {"npm": ["x"]}})
     assert config.privacy.user_agent == "My Agent/1.0"
 
 
@@ -1001,7 +1007,7 @@ def test_a_run_that_does_not_save_stores_no_validators(state, client):
 def test_a_failed_target_stores_no_validators_for_its_other_urls(state, client):
     """A target's items are all dropped when any of its fetches fails, so are its validators."""
     config = parse_config(
-        {"sources": {"github": [{"repo": "o/r", "watch": ["releases", "commits"]}]}}
+        {"sources": {"git": [{"repo": "o/r", "watch": ["releases", "commits"]}]}}
     )
     releases = respx.get("https://github.com/o/r/releases.atom")
     commits = respx.get("https://github.com/o/r/commits.atom").mock(
@@ -1322,7 +1328,7 @@ def test_a_second_state_on_the_same_file_waits_for_the_first(tmp_path):
 
     path = tmp_path / "state.sqlite3"
     with State(path):
-        with pytest.raises(StateError, match="in use by another youpdated run"):
+        with pytest.raises(StateError, match="in use by another Youpdated run"):
             State(path, lock_timeout=0.2)
     with State(path, lock_timeout=0.2):
         pass
@@ -1334,14 +1340,14 @@ def test_a_state_file_that_is_not_a_database_is_a_clean_error(tmp_path, capsys):
 
     path = tmp_path / "state.sqlite3"
     path.write_text("not a database, just some text that is long enough " * 20)
-    with pytest.raises(StateError, match="not a youpdated history database"):
+    with pytest.raises(StateError, match="not a Youpdated history database"):
         State(path)
     # The failed open let go of its lock
-    with pytest.raises(StateError, match="not a youpdated history database"):
+    with pytest.raises(StateError, match="not a Youpdated history database"):
         State(path, lock_timeout=0.2)
 
     config = tmp_path / "youpdated.yaml"
-    config.write_text("sources:\n  npm: [express]\n")
+    config.write_text("about:\n  version: 1\nsources:\n  npm: [express]\n")
     assert main(["check", "--test", "-c", str(config), "--state", str(path)]) == 1
     assert "History error" in capsys.readouterr().out
 
@@ -1396,8 +1402,7 @@ def test_a_repo_listed_twice_with_different_rules_is_not_refetched_whole(
 ):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     config = parse_config({"sources": {
-        "git": ["python/cpython"],
-        "github": [{"repo": "python/cpython", "ignore": ["prerelease"]}],
+        "git": ["python/cpython", {"repo": "python/cpython", "ignore": ["prerelease"]}],
     }})
     route = respx.get("https://github.com/python/cpython/releases.atom").mock(
         return_value=httpx.Response(
@@ -1419,10 +1424,9 @@ def test_ignore_keys_that_cover_nothing_are_warned_about():
 
     config = parse_config({
         "sources": {"git": ["python/cpython"], "npm": ["express"]},
-        "ignore": {"*": ["x"], "npm": ["x"], "github": ["prerelease"], "pipy": ["x"]},
+        "ignore": {"*": ["x"], "npm": ["x"], "pipy": ["x"]},
     })
-    moved, typo = rule_warnings(config)
-    assert "`ignore.github`" in moved and "need `ignore.git`" in moved
+    (typo,) = rule_warnings(config)
     assert "`ignore.pipy` covers nothing" in typo
 
 
@@ -1439,7 +1443,7 @@ def test_a_test_run_reports_config_problems_but_not_unanswered_fetches(state):
 
 def _check_setup(tmp_path) -> list[str]:
     config = tmp_path / "youpdated.yaml"
-    config.write_text("settings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  npm: [express]\n")
+    config.write_text("about:\n  version: 1\nsettings:\n  privacy:\n    jitter: [0, 0]\nsources:\n  npm: [express]\n")
     return ["check", "-c", str(config), "--state", str(tmp_path / "state.sqlite3")]
 
 
@@ -1487,7 +1491,7 @@ def test_check_test_shows_config_problems_and_fails_on_them(tmp_path, capsys):
     from youpdated.cli import main
 
     config = tmp_path / "youpdated.yaml"
-    config.write_text("sources:\n  git: [not a repo, python/cpython]\n  nope: [x]\n")
+    config.write_text("about:\n  version: 1\nsources:\n  git: [not a repo, python/cpython]\n  nope: [x]\n")
     args = ["check", "--test", "-c", str(config), "--state", str(tmp_path / "s.sqlite3")]
 
     assert main(args) == 0
@@ -1613,7 +1617,7 @@ def test_fast_mode_warns_every_check(tmp_path, capsys, how):
 
     config = tmp_path / "c.yaml"
     fast = "settings:\n  privacy:\n    fast_mode: true\n" if how == "config" else ""
-    config.write_text(fast + "sources:\n  npm: [express]\n")
+    config.write_text("about:\n  version: 1\n" + fast + "sources:\n  npm: [express]\n")
     argv = ["check", "--test", "-c", str(config), "--state", str(tmp_path / "s.sqlite3")]
     assert main(argv + (["--fast"] if how == "flag" else [])) == 0
     out = capsys.readouterr().out
@@ -1624,7 +1628,7 @@ def test_no_warning_without_fast_mode(tmp_path, capsys):
     from youpdated.cli import main
 
     config = tmp_path / "c.yaml"
-    config.write_text("sources:\n  npm: [express]\n")
+    config.write_text("about:\n  version: 1\nsources:\n  npm: [express]\n")
     main(["check", "--test", "-c", str(config), "--state", str(tmp_path / "s.sqlite3")])
     assert "fast mode" not in capsys.readouterr().out
 
