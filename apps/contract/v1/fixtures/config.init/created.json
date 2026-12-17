@@ -8,7 +8,7 @@
   "reply": {
     "id": 10,
     "ok": true,
-    "config_path": "/Users/me/Library/Application Support/youpdated/config.yaml",
+    "config_path": "/Users/me/Library/Application Support/youpdated/configs/default.yaml",
     "created": true,
     "self_watch_added": true
   }
