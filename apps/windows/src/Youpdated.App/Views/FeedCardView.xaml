@@ -59,6 +59,11 @@
                 <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
                 <RichTextBlock x:Name="NotesText" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
                 <HyperlinkButton x:Name="FullNotesButton" x:Uid="CardFullNotes" HorizontalAlignment="Right" Click="OnFullNotes" />
+                <!-- The notes' Add to Youpdated links, while add_buttons is on -->
+                <StackPanel x:Name="AddLinksSection" Spacing="10">
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                    <StackPanel x:Name="AddLinksPanel" Spacing="10" />
+                </StackPanel>
                 <StackPanel x:Name="AlsoNewPanel" Spacing="4">
                     <Border Height="1" Margin="0,0,0,6" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
                     <TextBlock x:Uid="CardAlsoNew" Style="{StaticResource CaptionTextBlockStyle}"

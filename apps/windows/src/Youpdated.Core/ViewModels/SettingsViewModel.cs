@@ -70,6 +70,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool ShowIcons { get; set; }
 
+    /// <summary>View → Show Add to Youpdated buttons, kept by the engine as add_buttons</summary>
+    [ObservableProperty]
+    public partial bool AddButtons { get; set; }
+
+    [ObservableProperty]
+    public partial bool CanSetAddButtons { get; private set; }
+
     [ObservableProperty]
     public partial bool StartAtLogin { get; set; }
 
@@ -439,6 +446,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             DigestTime = settings.Digest ?? SuggestedDigest;
             OsNotifications = settings.OsNotifications;
             ShowIcons = settings.ShowIcons;
+            AddButtons = settings.AddButtons == true;
+            CanSetAddButtons = settings.AddButtons is not null;
         }
         finally
         {
@@ -480,6 +489,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnShowIconsChanged(bool value) =>
         Save(new SettingsPatch().ShowIcons(value));
+
+    partial void OnAddButtonsChanged(bool value) =>
+        Save(new SettingsPatch().AddButtons(value));
 
     partial void OnHideSelfWatchSuggestionsChanged(bool value)
     {

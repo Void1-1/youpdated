@@ -75,6 +75,12 @@ link = "youpdated://add?url=" + quote("https://github.com/owner/repo", safe="")
 
 The command-line tool doesn't open `youpdated://` links, and the desktop apps are in beta, so many Youpdated users will need the command.
 
+## In release notes and posts
+
+An add link can also go in your release notes, posts, or news: on GitHub, GitLab, or Codeberg releases, in a feed's posts, Steam news, an itch.io devlog, or a YouTube video's description. Either link works, `youpdated://add?url=...` or the [add page](#readmes-on-github-and-pypi)'s.
+
+People using the desktop apps can turn on **Settings → View → Show Add to Youpdated buttons** (off by default). Which then looks for add links in new updates, and the update will show a **Follow** button for each Youpdated link (up to 3) in place of the link, with the name and source of what it follows. It opens Add, like a click on your site does. The command-line tool doesn't show them.
+
 ## The icons
 
 <!-- site-only

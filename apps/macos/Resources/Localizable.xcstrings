@@ -214,6 +214,9 @@
     "Checks everything Youpdated watches." : {
 
     },
+    "Checks look for Add to Youpdated links in new updates' notes, and show a button to follow what each one links to" : {
+
+    },
     "Checks paused for a confirmation" : {
 
     },
@@ -443,6 +446,9 @@
 
     },
     "Follow" : {
+
+    },
+    "Follow %@" : {
 
     },
     "Follow Later" : {
@@ -893,6 +899,9 @@
 
     },
     "Show" : {
+
+    },
+    "Show Add to Youpdated buttons" : {
 
     },
     "Show Config in Finder" : {

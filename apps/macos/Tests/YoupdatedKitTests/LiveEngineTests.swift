@@ -38,7 +38,10 @@ struct LiveEngineTests {
         let status = try await engine.status()
         #expect(status.selfWatch == .watching)
         let settings = try await engine.settings()
-        #expect(settings == Settings.defaults)
+        // The app's defaults leave addButtons nil until an engine says it has the setting
+        var fresh = Settings.defaults
+        fresh.addButtons = false
+        #expect(settings == fresh)
         let changed = try await engine.setSettings(SettingsPatch(digestTime: .some("18:00")))
         #expect(changed.digestTime == "18:00")
         let off = try await engine.setSettings(SettingsPatch(digestTime: .some(nil)))

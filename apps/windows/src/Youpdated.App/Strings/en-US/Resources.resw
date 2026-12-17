@@ -240,6 +240,15 @@
   <data name="CardFullNotes.Content" xml:space="preserve">
     <value>Show full notes</value>
   </data>
+  <data name="CardFollow" xml:space="preserve">
+    <value>Follow</value>
+  </data>
+  <data name="CardFollowName" xml:space="preserve">
+    <value>Follow {0}</value>
+  </data>
+  <data name="CardFollowing" xml:space="preserve">
+    <value>Following</value>
+  </data>
   <data name="CardAlsoNew.Text" xml:space="preserve">
     <value>Also new</value>
   </data>
@@ -392,6 +401,12 @@
   </data>
   <data name="SettingsIcons.Description" xml:space="preserve">
     <value>Fetched through your proxy settings</value>
+  </data>
+  <data name="SettingsAddButtons.Header" xml:space="preserve">
+    <value>Show Add to Youpdated buttons</value>
+  </data>
+  <data name="SettingsAddButtons.Description" xml:space="preserve">
+    <value>Look for and display Add to Youpdated links in updates' notes</value>
   </data>
   <data name="SettingsGroupChecking.Text" xml:space="preserve">
     <value>Checking</value>

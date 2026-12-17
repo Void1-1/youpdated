@@ -1,10 +1,24 @@
 #!/bin/sh
-# Refuses to push an unsigned commit or tag.
-# `main` only takes verified commits and releases need signed tags (CONTRIBUTING.md), so this catches one before GitHub. 
+# Refuses to push an unsigned commit or tag, then runs the CI checks the pushed commits touch.
+# `main` only takes verified commits and releases need signed tags (CONTRIBUTING.md), so this catches one before GitHub.
 # Turn it on with `git config core.hooksPath .githooks`, and skip it once with `git push --no-verify`.
+# YOUPDATED_SKIP_TESTS=1 keeps the signature check and skips only the tests.
 #
 # Only commits the remote doesn't have yet are checked. An uncheckable signature passes:
 # GitHub checks it. No signature (`N`) and a bad one (`B`) don't.
+#
+# The tests run against each pushed branch tip, not the working tree, in a worktree kept at
+# <git dir>/pre-push-worktree so uncommitted edits can't make a run pass or fail. Each suite runs
+# when the new commits change the paths its CI workflow watches, so this misses nothing CI would
+# catch here, apart from the other Pythons and OSes. A suite needing a toolchain this machine lacks
+# (Swift off macOS, .NET, Tk) is skipped with a note; CI still runs it.
+#
+# Besides the suites, it does what the workflows do around them: tests.yml's docs-only rule, its
+# package build, metadata check, and smoke test of the installed command; docs.yml's full site
+# build; and the macOS app's Xcode build, plus the WinUI app's build on Windows. Not CodeQL.
+# The package build and the smoke test's install fetch from PyPI, as in CI. The smoke test runs
+# in a throwaway HOME, because it runs `init` and `uninstall`, and is skipped on Windows, where
+# platformdirs asks the OS for the real folders whatever the environment says.
 
 remote="$1"
 if git remote get-url "$remote" >/dev/null 2>&1; then
@@ -13,8 +27,12 @@ else
   known="--remotes"
 fi
 
+refs=$(cat)
+
 status=0
+tips=
 while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -n "$local_ref" ] || continue
   case "$local_sha" in *[!0]*) ;; *) continue ;; esac
 
   case "$local_ref" in
@@ -28,6 +46,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         status=1
       fi
       ;;
+    # A tag points at a commit main already tested
+    *) tips="$tips $local_sha" ;;
   esac
 
   for commit in $(git rev-list "$local_sha^{commit}" --not $known); do
@@ -39,9 +59,256 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     echo "pre-push: $(git log -1 --format='%h %s' "$commit") $why" >&2
     status=1
   done
-done
+done <<EOF
+$refs
+EOF
 
 if [ "$status" -ne 0 ]; then
   echo "pre-push: sign them first, for example \`git rebase -S <base>\` for commits, then push again" >&2
+  exit "$status"
 fi
-exit "$status"
+
+[ -n "$tips" ] || exit 0
+if [ -n "$YOUPDATED_SKIP_TESTS" ]; then
+  echo "pre-push: YOUPDATED_SKIP_TESTS is set, so no tests ran" >&2
+  exit 0
+fi
+
+top=$(git rev-parse --show-toplevel)
+common=$(cd "$(git rev-parse --git-common-dir)" && pwd)
+main=$(dirname "$common")
+wt="$common/pre-push-worktree"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+windows=
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=1 ;; esac
+native() {
+  if [ -n "$windows" ] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}
+pathsep=:
+[ -n "$windows" ] && pathsep=';'
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/youpdated-pre-push.XXXXXX") || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+# venv_python .venv -> its python, from this checkout or the main one
+venv_python() {
+  for dir in "$top/$1" "$main/$1"; do
+    for py in "$dir/bin/python" "$dir/Scripts/python.exe"; do
+      [ -x "$py" ] && { printf '%s\n' "$py"; return 0; }
+    done
+  done
+  return 1
+}
+
+# changed <pattern>...: did the new commits touch a path matching one of these extended regexes?
+changed() {
+  for pattern in "$@"; do
+    printf '%s\n' "$files" | grep -qE "$pattern" && return 0
+  done
+  return 1
+}
+
+failed=
+run() {
+  label=$1; shift
+  echo "pre-push: $label" >&2
+  if ! ( "$@" ) </dev/null; then
+    echo "pre-push: FAILED: $label" >&2
+    failed="$failed
+  $label"
+  fi
+}
+skip() { echo "pre-push: skipped $1" >&2; }
+
+# tests.yml's build job: the sdist and wheel of both packages, and twine's metadata check
+build_package() {
+  cd "$wt" &&
+    "$py" -m build -q --outdir "$(native "$1/dist")" . &&
+    "$py" -m build -q --outdir "$(native "$1/scanning-dist")" scanning &&
+    "$py" -m twine check "$1"/dist/* "$1"/scanning-dist/*
+}
+
+# isolate <dir> <python>: cd into <dir> and point HOME and the XDG folders there. Fails unless
+# every folder youpdated would write to, or uninstall would delete, is now inside <dir>
+isolate() {
+  mkdir -p "$1/home" "$1/cwd" && cd "$1/cwd" || return 1
+  home=$(cd "$1/home" && pwd -P)
+  export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
+    XDG_STATE_HOME="$home/.local/state" XDG_CACHE_HOME="$home/.cache"
+  unset YOUPDATED_CONFIG
+  "$2" -c 'import sys
+from youpdated import config as c
+for d in (c.config_dir(), c.data_dir(), c.configs_dir(), c.history_dir()):
+    if not str(d.resolve()).startswith(sys.argv[1] + "/"):
+        sys.exit(f"{d} is outside the throwaway home {sys.argv[1]}, so the smoke test stopped")' "$home"
+}
+
+# tests.yml's smoke test, on a fresh install of the wheel build_package made
+smoke() {
+  "$py" -m venv "$1/verify" || return 1
+  bin=$1/verify/bin
+  "$bin/python" -m pip install -q "$1"/dist/*.whl || return 1
+  if [ -n "$scanning" ]; then
+    "$bin/python" -m pip install -q --no-deps "$1"/scanning-dist/*.whl || return 1
+  fi
+  isolate "$1" "$bin/python" || return 1
+  PATH="$bin:$PATH"
+  youpdated --version && youpdated sources && youpdated init &&
+    youpdated add git Void1-1/youpdated && youpdated check --test -v || return 1
+  if [ -n "$scanning" ]; then youpdated scan --test || return 1; fi
+  # --keep-app: the apps' Keychain items and settings are this machine's real ones, whatever HOME says
+  youpdated uninstall --yes --keep-app || return 1
+  if "$bin/python" -m pip show youpdated youpdated-scanning >/dev/null 2>&1; then
+    echo "youpdated or youpdated-scanning is still installed after uninstall" >&2
+    return 1
+  fi
+}
+
+# examples.yml's cold start of the Tk demo, Linux only there too
+cold_start() {
+  export PYTHONPATH="$nwt"
+  isolate "$1" "$py" || return 1
+  "$py" -m youpdated init || return 1
+  desk="$wt/examples/desktop/youpdated_desk.py"
+  xvfb-run -a "$py" "$desk" --every 1h &
+  sleep 10
+  # By its path in the worktree, so a demo started from the checkout keeps running
+  if ! pgrep -f "$desk" >/dev/null; then
+    echo "the demo app exited within 10 seconds" >&2
+    return 1
+  fi
+  pkill -f "$desk"
+  wait
+  return 0
+}
+
+for sha in $(printf '%s\n' $tips | sort -u); do
+  # Every file the new commits touch, as CI diffs every commit a push brings
+  files=$(git log --format= --name-only "$sha" --not $known | sort -u)
+  [ -n "$files" ] || continue
+
+  # What tests.yml calls a code change: anything outside the docs site
+  code=; printf '%s\n' "$files" | grep -qvE '^(docs/|website/|overrides/|zensical\.toml$)' && code=1
+  # tests.yml's list for youpdated-scanning
+  scanning=; changed '^scanning/' '^\.github/workflows/tests\.yml$' \
+    '^youpdated/(importers|errors|registry|cli|cleanup)\.py$' '^youpdated/sources/__init__\.py$' \
+    '^youpdated/sources/(steam|homebrew|winget|flathub|sparkle|appstore)\.py$' && scanning=1
+  examples=; changed '^examples/' '^\.github/workflows/examples\.yml$' && examples=1
+  docs=; changed '^(docs|website|overrides)/' '^zensical\.toml$' \
+    '^(README|CHANGELOG|CONTRIBUTING|ADDING_SOURCES|SECURITY)\.md$' '^\.github/workflows/docs\.yml$' && docs=1
+  # macos-app.yml's and windows-app.yml's lists
+  apps='^(apps/contract|apps/shared|youpdated)/|^pyproject\.toml$'
+  macos=; changed '^apps/macos/' "$apps" '^\.github/workflows/macos-app\.yml$' && macos=1
+  windows_app=; changed '^apps/windows/' "$apps" '^\.github/workflows/windows-app\.yml$' && windows_app=1
+
+  [ -n "$code$scanning$examples$docs$macos$windows_app" ] || continue
+
+  echo "pre-push: testing $(git log -1 --format='%h %s' "$sha")" >&2
+  if [ -f "$wt/.git" ]; then
+    # Ignored files stay, so build caches (obj/, .build) carry over between pushes
+    git -C "$wt" checkout --quiet --detach --force "$sha" && git -C "$wt" clean -fdq
+  else
+    rm -rf "$wt"
+    git worktree prune
+    git worktree add --quiet --detach "$wt" "$sha"
+  fi || { echo "pre-push: couldn't check out $sha in $wt" >&2; exit 1; }
+  nwt=$(native "$wt")
+
+  if [ -n "$code$scanning$examples$macos$windows_app" ]; then
+    py=$(venv_python .venv) || {
+      echo "pre-push: no .venv; make it with \`python3 -m venv .venv && .venv/bin/pip install \".[dev]\"\` (CONTRIBUTING.md)" >&2
+      exit 1
+    }
+  fi
+
+  out="$tmp/$sha"
+  mkdir -p "$out"
+
+  if [ -n "$code" ]; then
+    run "python tests" sh -c 'cd "$1" && PYTHONPATH="$2" "$3" -m pytest -q' _ "$wt" "$nwt" "$py"
+    if "$py" -c 'import build, twine' 2>/dev/null; then
+      run "package build and metadata check" build_package "$out"
+      if [ -n "$windows" ]; then
+        skip "the smoke test of the installed command: on Windows it would use your real config folders"
+      elif [ -n "$(ls "$out"/dist/*.whl 2>/dev/null)" ]; then
+        run "smoke test of the installed command" smoke "$out"
+      fi
+    else
+      echo "pre-push: .venv lacks build and twine; add them with \`.venv/bin/pip install \".[dev,publish]\"\`" >&2
+      exit 1
+    fi
+  else
+    echo "pre-push: only the docs site changed, so the Python tests, package build and smoke test are skipped, as in CI" >&2
+  fi
+  [ -n "$scanning" ] && run "youpdated-scanning tests" \
+    sh -c 'cd "$1" && PYTHONPATH="$2" "$3" -m pytest -q scanning/tests' _ "$wt" "$nwt$pathsep$nwt/scanning" "$py"
+  if [ -n "$examples" ]; then
+    if "$py" -c 'import tkinter' 2>/dev/null; then
+      run "examples tests" sh -c 'cd "$1" && PYTHONPATH="$2" "$3" -m pytest -q examples' _ "$wt" "$nwt" "$py"
+    else
+      skip "the examples tests: this Python has no Tk"
+    fi
+    if [ "$(uname -s)" = Linux ]; then
+      if command -v xvfb-run >/dev/null 2>&1 && "$py" -c 'import tkinter' 2>/dev/null; then
+        run "examples cold start" cold_start "$out/examples"
+      else
+        skip "the examples cold start: it needs xvfb-run and Tk"
+      fi
+    fi
+  fi
+
+  if [ -n "$docs" ]; then
+    docs_py=$(venv_python .venv-docs) || {
+      echo "pre-push: no .venv-docs; make it with \`python3 -m venv .venv-docs && .venv-docs/bin/pip install -r website/requirements.txt\`" >&2
+      exit 1
+    }
+    # From the root, so website/links.py imports. Then docs.yml's post-processing, which check_links reads the result of
+    run "docs build and link check" sh -c 'cd "$1" && "$2" -m zensical build --clean --strict &&
+      "$2" website/feed.py && "$2" website/sitemap.py && "$2" website/slim.py && "$2" website/check_links.py' _ "$wt" "$docs_py"
+  fi
+
+  if [ -n "$macos" ]; then
+    if [ "$(uname -s)" = Darwin ] && command -v swift >/dev/null 2>&1; then
+      # Its own build folder: test.sh's default one is the main checkout's, and SwiftPM keys it on the path
+      build="$HOME/Library/Caches/Youpdated/pre-push-macos-build"
+      run "macOS app tests" env YOUPDATED_BUILD_DIR="$build" "$wt/apps/macos/scripts/test.sh" --quiet
+      # The tests point PYTHONPATH at the worktree themselves
+      run "macOS app against the real engine" env YOUPDATED_BUILD_DIR="$build" \
+        YOUPDATED_LIVE_ENGINE="$py -m youpdated" "$wt/apps/macos/scripts/test.sh" --quiet --filter LiveEngineTests
+    else
+      skip "the macOS app tests: they need Swift on macOS"
+    fi
+    if [ "$(uname -s)" = Darwin ] && xcodebuild -version >/dev/null 2>&1; then
+      run "macOS app build" xcodebuild -quiet -project "$wt/apps/macos/Youpdated.xcodeproj" -scheme Youpdated \
+        -destination 'generic/platform=macOS' -derivedDataPath "$HOME/Library/Caches/Youpdated/pre-push-xcode" \
+        CODE_SIGNING_ALLOWED=NO build
+    else
+      skip "the macOS app build: it needs Xcode"
+    fi
+  fi
+
+  if [ -n "$windows_app" ]; then
+    if command -v dotnet >/dev/null 2>&1; then
+      # Only Core and its tests build off Windows
+      run "Windows app tests" sh -c 'cd "$1/apps/windows" && dotnet test --project tests/Youpdated.Core.Tests' _ "$wt"
+      run "Windows app against the real engine" sh -c 'cd "$1/apps/windows" &&
+        PYTHONPATH="$2" YOUPDATED_LIVE_ENGINE="\"$3\" -m youpdated" dotnet test --project tests/Youpdated.Core.Tests \
+          --filter-class Youpdated.Core.Tests.LiveEngineTests' _ "$wt" "$nwt" "$(native "$py")"
+      if [ -n "$windows" ]; then
+        run "Windows app build" sh -c 'cd "$1/apps/windows" && dotnet build src/Youpdated.App -c Release' _ "$wt"
+      else
+        skip "the Windows app build: WinUI 3 only builds on Windows"
+      fi
+    else
+      skip "the Windows app tests: they need .NET (apps/windows/global.json)"
+    fi
+  fi
+done
+
+if [ -n "$failed" ]; then
+  echo "pre-push: these failed, so nothing was pushed:$failed" >&2
+  echo "pre-push: the run was in $wt; push with \`--no-verify\` to skip all checks" >&2
+  exit 1
+fi
+exit 0

@@ -139,6 +139,12 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         {
             Scheduler.Configure(TimeSpan.FromHours(settings.CheckIntervalHours), settings.Digest);
             Icons.Configure(settings.ShowIcons);
+            var addButtons = settings.AddButtons == true;
+            if (Feed.ShowsAddButtons && !addButtons)
+            {
+                _ = Inbox.RefreshAsync();
+            }
+            Feed.ShowsAddButtons = addButtons;
         };
         Scheduler.Changed += () => _services.Ui.Post(() =>
         {

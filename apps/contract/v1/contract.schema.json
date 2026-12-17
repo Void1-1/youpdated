@@ -163,7 +163,7 @@
       "type": "object",
       "required": [
         "id", "source", "target", "display", "title", "url", "version", "published", "tags",
-        "body", "found_at", "read", "baseline", "priority", "starred", "snoozed_until"
+        "body", "found_at", "read", "baseline", "priority", "starred", "snoozed_until", "adds"
       ],
       "additionalProperties": false,
       "properties": {
@@ -182,7 +182,25 @@
         "baseline": { "type": "boolean", "description": "A new target's newest item, stored as read" },
         "priority": { "$ref": "#/$defs/Priority", "description": "The target's current priority" },
         "starred": { "type": "boolean" },
-        "snoozed_until": { "oneOf": [{ "$ref": "#/$defs/Timestamp" }, { "type": "null" }] }
+        "snoozed_until": { "oneOf": [{ "$ref": "#/$defs/Timestamp" }, { "type": "null" }] },
+        "adds": {
+          "type": "array",
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/AddLink" },
+          "description": "The Add to Youpdated links in its body. Found by checks while `add_buttons` is on. Missing from older engines"
+        }
+      }
+    },
+    "AddLink": {
+      "type": "object",
+      "description": "An Add to Youpdated link in an item's body. `source`, `key`, and `display` are worked out from `value` without fetching.",
+      "required": ["value", "source", "key", "display"],
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "string", "minLength": 1, "maxLength": 2000, "description": "What the link adds: a `targets.preview` value" },
+        "source": { "type": ["string", "null"], "description": "The one source that claims it, or null when none or several do" },
+        "key": { "type": ["string", "null"], "description": "The target's key under `source`, for telling whether it's already followed" },
+        "display": { "type": "string", "minLength": 1, "description": "Its name: the one it was fetched with when it's followed, else from the value, like owner/repo. The value itself when `source` is null" }
       }
     },
     "UpcomingItem": {
@@ -261,7 +279,7 @@
     },
     "Settings": {
       "type": "object",
-      "required": ["check_interval_hours", "digest_time", "os_notifications", "self_watch_declined", "cli_notice_shown", "show_icons"],
+      "required": ["check_interval_hours", "digest_time", "os_notifications", "self_watch_declined", "cli_notice_shown", "show_icons", "add_buttons"],
       "additionalProperties": false,
       "properties": {
         "check_interval_hours": { "enum": [1, 3, 6, 12, 24] },
@@ -276,6 +294,11 @@
           "type": "boolean",
           "default": false,
           "description": "Fetch targets' icons during checks."
+        },
+        "add_buttons": {
+          "type": "boolean",
+          "default": false,
+          "description": "Look for Add to Youpdated links in new items' bodies during checks, for their `adds`. Turning it off forgets every item's `adds`. Missing from older engines"
         }
       }
     },
@@ -289,7 +312,8 @@
         "os_notifications": { "type": "boolean" },
         "self_watch_declined": { "type": "boolean" },
         "cli_notice_shown": { "type": "boolean" },
-        "show_icons": { "type": "boolean" }
+        "show_icons": { "type": "boolean" },
+        "add_buttons": { "type": "boolean" }
       }
     },
     "Icon": {

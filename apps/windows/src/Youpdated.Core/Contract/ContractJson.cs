@@ -127,6 +127,12 @@ public sealed class SettingsPatch
         return this;
     }
 
+    public SettingsPatch AddButtons(bool on)
+    {
+        _fields["add_buttons"] = on;
+        return this;
+    }
+
     public JsonObject ToJson() => (JsonObject)_fields.DeepClone();
 }
 

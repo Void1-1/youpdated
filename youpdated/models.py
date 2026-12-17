@@ -103,6 +103,8 @@ class Target:
     titles: TitleRules = TitleRules()
     # `settings.track_latest`, also ask for the latest release (if it takes another request)
     track_latest: bool = False
+    # The apps' `add_buttons` setting, which looks for Add to Youpdated links in item bodies
+    add_links: bool = False
 
     @property
     def display(self) -> str:
@@ -149,6 +151,7 @@ class Update:
     tags: tuple[str, ...] = ()
     # Older uids this item may already be recorded under; any of them counts as seen
     aliases: tuple[str, ...] = ()
+    adds: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         clean = {
@@ -160,6 +163,7 @@ class Update:
             # only what SQLite can't store: a uid or alias with a control character may be recorded
             "uid": _SURROGATE_RE.sub("\ufffd", str(self.uid)),
             "aliases": tuple(_SURROGATE_RE.sub("\ufffd", str(alias)) for alias in self.aliases),
+            "adds": tuple(clean_text(value) for value in self.adds),
         }
         for name, value in clean.items():
             object.__setattr__(self, name, value)

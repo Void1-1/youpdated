@@ -18,6 +18,7 @@ import threading
 import time
 import traceback
 from contextlib import contextmanager
+from functools import lru_cache
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -64,7 +65,7 @@ from .edit import (
 from .edit import watching as entries_watching
 from .http import Client, ProxyUnavailable, max_in_flight, probe_proxy, request_gap
 from .importers import READERS, Found, read_file
-from .models import RunError, Target, TitleRules, Update
+from .models import RunError, Target, TitleRules, Update, clean_text
 from .registry import all_aliases, all_sources, canonical_name, get_source
 from .runner import RunResult, _split_entry_rules, build_targets, record, run
 from .sources.base import ConfigEntryError, is_versioned, item_noun, parse_iso, skip_tags
@@ -189,6 +190,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "self_watch_declined": False,
     "cli_notice_shown": False,
     "show_icons": False,
+    "add_buttons": False,
 }
 _DIGEST_TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # A package-like name, which `targets.preview` offers to every source that reads it
@@ -343,6 +345,32 @@ def stored_problems(state: State) -> tuple[list[dict[str, str | None]], str | No
         return problems, stored["checked_at"]
     except (ValueError, KeyError, TypeError):
         return [], None
+
+
+@lru_cache(maxsize=256)
+def _add_choice(value: str) -> tuple[str | None, str | None, str]:
+    """``(source, key, display)`` an add link's value would follow"""
+    try:
+        found = claims(value)
+        if len(found) != 1:
+            return None, None, value
+        target = preview.target(*next(iter(found.items())))
+    except Exception:
+        return None, None, value
+    path = target.params.get("path") if target.source == "git" else None
+    name = target.label or path or re.sub(r"^https?://", "", target.key).rstrip("/")
+    return target.source, target.key, clean_text(name) or value
+
+
+def add_choices(values: list[str], labels: dict[str, str]) -> list[dict[str, Any]]:
+    """An item's `adds`: each value, and what it would follow. ``labels`` are fetched names for what's already followed"""
+    choices = []
+    for value in values:
+        source, key, display = _add_choice(value)
+        if source is not None:
+            display = labels.get(f"{source}:{key}") or display
+        choices.append({"value": value, "source": source, "key": key, "display": display})
+    return choices
 
 
 def target_rows(targets: list[Target], state: State) -> list[dict[str, Any]]:
@@ -677,9 +705,12 @@ class Engine:
         priorities: dict[Key, str],
         snoozes: dict[str, str],
         now: str,
+        adds: dict[str, str],
+        labels: dict[str, str],
     ) -> dict[str, Any]:
         key = (row["source"], row["target"])
         snoozed = snoozes.get(row["id"])
+        found = adds.get(row["id"])
         return {
             "id": row["id"],
             "source": row["source"],
@@ -697,6 +728,7 @@ class Engine:
             "priority": priorities.get(key, "normal"),
             "starred": _starred(*key),
             "snoozed_until": snoozed if snoozed and snoozed > now else None,
+            "adds": add_choices(json.loads(found), labels) if found else [],
         }
 
     def _upcoming(self, state: State) -> list[dict[str, Any]]:
@@ -725,8 +757,10 @@ class Engine:
     def _items(self, state: State, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         priorities = state.priorities()
         snoozes = state.cache_items("app", "snooze:")
+        adds = state.cache_items("app", "adds:")
+        labels = state.cache_items("app", "label:") if adds else {}
         now = stamp()
-        return [self._item(row, priorities, snoozes, now) for row in rows]
+        return [self._item(row, priorities, snoozes, now, adds, labels) for row in rows]
 
     # ops
 
@@ -1069,6 +1103,7 @@ class Engine:
                 only_targets=only,
                 save=False,
                 progress=_Progress(self.emit),
+                add_links=self._settings(state)["add_buttons"],
             )
             failed = {(e.source, e.key) for e in result.errors}
             if client.unreachable and all((t.source, t.key) in failed for t in result.targets):
@@ -1703,6 +1738,8 @@ class Engine:
                 state.cache_set("app", name, json.dumps(value, separators=(",", ":")))
             if patch.get("show_icons") is False:
                 state.clear_icons()
+            if patch.get("add_buttons") is False:
+                state.clear_adds()
             return {"settings": self._settings(state)}
 
     def op_privacy_get(self, p: _Params) -> dict[str, Any]:

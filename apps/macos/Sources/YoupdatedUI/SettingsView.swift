@@ -117,6 +117,17 @@ struct ViewSettings: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            Section {
+                Toggle(String(localized: "Show Add to Youpdated buttons"), isOn: Binding(
+                    get: { model.settings.addButtons == true },
+                    set: { on in Task { await model.update(SettingsPatch(addButtons: on)) } }
+                ))
+                .disabled(model.settings.addButtons == nil)
+            } footer: {
+                Text(String(localized: "Look for and display Add to Youpdated links in updates' notes."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }

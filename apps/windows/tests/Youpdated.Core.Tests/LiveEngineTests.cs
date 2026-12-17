@@ -46,7 +46,8 @@ public class LiveEngineTests
 
                 var status = await client.StatusAsync(Token);
                 Assert.Equal(SelfWatch.Watching, status.SelfWatch);
-                Assert.Equal(Settings.Defaults, (await client.SettingsGetAsync(Token)).Settings);
+                // The app's defaults leave AddButtons null until an engine says it has the setting
+                Assert.Equal(Settings.Defaults with { AddButtons = false }, (await client.SettingsGetAsync(Token)).Settings);
                 var changed = await client.SettingsSetAsync(new SettingsPatch().Digest(new TimeOnly(18, 0)), Token);
                 Assert.Equal("18:00", changed.Settings.DigestTime);
                 var off = await client.SettingsSetAsync(new SettingsPatch().Digest(null), Token);
