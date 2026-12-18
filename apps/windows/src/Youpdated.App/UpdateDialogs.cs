@@ -286,7 +286,7 @@ internal static class UpdateDialogs
 
     private static UIElement WelcomePage()
     {
-        var page = Page(Text.Get("WelcomeTitle"), Text.Get("WelcomeSubtitle"), icon: true);
+        var page = Page(Text.Get("WelcomeHeading"), Text.Get("WelcomeSubtitle"), icon: true);
         page.Children.Add(Point("\uE71B", "WelcomeFollow"));
         page.Children.Add(Point("\uEA8F", "WelcomeComes"));
         page.Children.Add(Point("\uE72E", "WelcomePrivate"));

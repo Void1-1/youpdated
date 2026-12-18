@@ -1279,7 +1279,7 @@
   <data name="WelcomeStart" xml:space="preserve">
     <value>Start Following</value>
   </data>
-  <data name="WelcomeTitle" xml:space="preserve">
+  <data name="WelcomeHeading" xml:space="preserve">
     <value>Welcome to Youpdated</value>
   </data>
   <data name="WelcomeSubtitle" xml:space="preserve">
