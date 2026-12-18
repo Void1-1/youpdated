@@ -16,9 +16,16 @@ public sealed class AppInstallTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_folder))
+        for (var attempt = 0; Directory.Exists(_folder); attempt++)
         {
-            Directory.Delete(_folder, recursive: true);
+            try
+            {
+                Directory.Delete(_folder, recursive: true);
+            }
+            catch (Exception exc) when (exc is IOException or UnauthorizedAccessException && attempt < 50)
+            {
+                Thread.Sleep(100);
+            }
         }
     }
 
