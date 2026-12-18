@@ -26,7 +26,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         let open = UNNotificationAction(identifier: Action.open.rawValue, title: String(localized: "Open"), options: [.foreground])
         let read = UNNotificationAction(identifier: Action.markRead.rawValue, title: String(localized: "Mark as Read"))
         let snooze = UNNotificationAction(identifier: Action.snooze.rawValue, title: String(localized: "Snooze 1 Hour"))
-        let download = UNNotificationAction(identifier: Action.download.rawValue, title: String(localized: "Download"), options: [.foreground])
+        let download = UNNotificationAction(identifier: Action.download.rawValue, title: String(localized: "View Update"), options: [.foreground])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.category, actions: [open, read, snooze], intentIdentifiers: []),
             UNNotificationCategory(identifier: Self.appUpdateCategory, actions: [download, snooze], intentIdentifiers: []),

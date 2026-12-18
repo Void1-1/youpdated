@@ -1,0 +1,17 @@
+{
+  "description": "A contributor's GitHub picture, fetched and kept on the first ask, then asked for again after a month",
+  "request": {
+    "id": 78,
+    "op": "avatar.get",
+    "github": "Void1-1"
+  },
+  "events": [],
+  "reply": {
+    "id": 78,
+    "ok": true,
+    "icon": {
+      "mime": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGM4EaABRwzEcQASUhQBFGG4BQAAAABJRU5ErkJggg=="
+    }
+  }
+}

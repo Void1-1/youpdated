@@ -61,7 +61,7 @@ private var utc: Calendar {
         #expect(upToDate.heading.upToDate)
         #expect(upToDate.heading.title == "You're up to date")
         #expect(plain(upToDate.heading.line) == "Checked 8:00 AM")
-        #expect(upToDate.update == nil)
+        #expect(upToDate.update?.version == "1.1.0")
         #expect(upToDate.sections.map(\.title) == ["Earlier"])
     }
 
@@ -407,6 +407,20 @@ private var utc: Calendar {
         #expect(url?.absoluteString == "https://github.com/python/cpython/releases/tag/v3.14.7")
         #expect(harness.platform.opened == [url!])
         #expect(harness.engine.requests("inbox.mark").last?["ids"] as? [String] == ["i_8f3a1c2e9b7d4a10"])
+    }
+
+    @Test func theMenuBarRevealsAnItemsCard() async throws {
+        let harness = await launched()
+        let feed = harness.model.feed
+        let card = try #require(feed.layout.sections.first?.cards.first { $0.target.source == "steam" })
+        feed.filter = "nothing matches this"
+        feed.reveal(itemId: card.newest.id)
+        #expect(feed.filter.isEmpty && feed.revealing == card.newest.id)
+        let shown = try #require(feed.finishRevealing())
+        #expect(shown.id == card.id && feed.expandedID == card.id)
+        #expect(feed.revealing == nil)
+        feed.reveal(itemId: "not-in-the-inbox")
+        #expect(feed.finishRevealing() == nil)
     }
 
     @Test func markAllReadSettles() async {

@@ -3,7 +3,8 @@ using Youpdated.Core.Contract;
 
 namespace Youpdated.Core.ViewModels;
 
-public sealed record AppUpdate(Version Version, string ItemId, string ReleaseUrl)
+/// <param name="Notes">The item's notes; <c>app.release</c> has them in full</param>
+public sealed record AppUpdate(Version Version, string ItemId, string ReleaseUrl, string? Notes = null, DateTimeOffset? Published = null)
 {
     public const string Repository = "Void1-1/youpdated";
 
@@ -16,6 +17,13 @@ public sealed record AppUpdate(Version Version, string ItemId, string ReleaseUrl
 
     public string FileName => $"Youpdated-{Version.ToString(3)}-Windows-x64.zip";
 
+    public string Tag => TagFor(Version);
+
+    public static string TagFor(Version version) => TagPrefix + version.ToString(3);
+
+    /// <summary>A release's page</summary>
+    public static string ReleasePage(Version version) => $"https://github.com/{Repository}/releases/tag/{TagFor(version)}";
+
     public Uri DownloadUrl => new(
         $"https://github.com/{Repository}/releases/download/{TagPrefix}{Version.ToString(3)}/{FileName}");
 
@@ -25,8 +33,12 @@ public sealed record AppUpdate(Version Version, string ItemId, string ReleaseUrl
         {
             return null;
         }
-        return new AppUpdate(version, item.Id, item.Url);
+        return new AppUpdate(version, item.Id, item.Url, item.Body, item.Published);
     }
+
+    /// <summary>The item for the release the app runs now, read or not</summary>
+    public static InboxItem? ItemFor(InstalledVersion current, IEnumerable<InboxItem> items) =>
+        items.FirstOrDefault(item => item.Starred && ParseTag(item.Version ?? item.Title) is { } version && version == current.Number);
 
     /// <summary>The newest update in <paramref name="items"/>, if any is newer than <paramref name="current"/></summary>
     public static AppUpdate? Newest(IEnumerable<InboxItem> items, InstalledVersion current) =>
@@ -58,13 +70,36 @@ public sealed record AppUpdate(Version Version, string ItemId, string ReleaseUrl
 /// <summary>Fetches an update's .zip into a folder</summary>
 public sealed class UpdateDownloader(HttpClient http)
 {
+    public Task<string> DownloadAsync(
+        AppUpdate update, string folder, IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
+        DownloadAsync(update.DownloadUrl, Path.Combine(folder, update.FileName), progress, cancellationToken);
+
+    /// <summary><paramref name="url"/> to <paramref name="path"/>, through <see cref="AppInstall.Client"/>'s proxy when <paramref name="proxy"/> has one</summary>
     public async Task<string> DownloadAsync(
-        AppUpdate update, string folder, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        Uri url, string path, IProgress<double>? progress = null, CancellationToken cancellationToken = default, string? proxy = null)
     {
-        Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, update.FileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var partial = path + ".download";
-        using (var response = await http.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+        var client = AppInstall.Client(proxy, http);
+        try
+        {
+            await FetchAsync(client, url, partial, progress, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (client != http)
+            {
+                client.Dispose();
+            }
+        }
+        File.Move(partial, path, overwrite: true);
+        progress?.Report(1);
+        return path;
+    }
+
+    private static async Task FetchAsync(HttpClient http, Uri url, string partial, IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        using (var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
         {
             response.EnsureSuccessStatusCode();
             var total = response.Content.Headers.ContentLength;
@@ -83,8 +118,5 @@ public sealed class UpdateDownloader(HttpClient http)
                 }
             }
         }
-        File.Move(partial, path, overwrite: true);
-        progress?.Report(1);
-        return path;
     }
 }

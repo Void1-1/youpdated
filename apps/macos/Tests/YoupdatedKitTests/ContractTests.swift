@@ -20,7 +20,7 @@ import Testing
         "pending.remove": PendingReply.self, "pending.resolve": PendingResolveReply.self,
         "problems.list": ProblemsReply.self, "digest.send": DigestReply.self,
         "snapshot.write": SnapshotReply.self, "config.init": ConfigInitReply.self,
-        "shutdown": EmptyReply.self, "icon.get": IconReply.self,
+        "shutdown": EmptyReply.self, "icon.get": IconReply.self, "avatar.get": IconReply.self, "app.release": AppReleaseReply.self,
         "privacy.get": PrivacyReply.self, "privacy.set": PrivacyReply.self,
         "notify.get": NotifyReply.self, "notify.set": NotifyReply.self, "notify.test": EmptyReply.self,
         "filters.get": Filters.self, "filters.set": Filters.self, "filters.preview": FiltersPreview.self,
@@ -131,6 +131,16 @@ import Testing
         #expect(none.icon == nil)
     }
 
+    @Test func appReleaseHasNotesAndChecksums() throws {
+        let reply: AppReleaseReply = try Fixtures.reply("app.release/found")
+        let release = reply.release
+        #expect(release.notes?.contains("### New") == true)
+        #expect(release.published != nil && !release.prerelease)
+        let asset = try #require(release.assets.first)
+        #expect(asset.name == AppUpdate.assetName(version: "0.12.0"))
+        #expect(asset.sha256?.count == 64)
+    }
+
     @Test func snapshotsDecode() throws {
         let files = Fixtures.snapshots
         #expect(files.count == 2)
@@ -184,6 +194,7 @@ import Testing
         ("installed.set/clear", Params.SetInstalled(source: "git", key: "github.com/python/cpython", version: nil)),
         ("config.init/existing", Params.ConfigInit(selfWatch: true)),
         ("icon.get/found", Params.Icon(source: "steam", key: "440")),
+        ("app.release/found", Params.AppRelease(tag: "app-macos-v0.12.0")),
         ("filters.get/ok", Params.Icon(source: "git", key: "github.com/Void1-1/youpdated")),
         ("filters.set/ok", Params.SetFilters(
             source: "pypi", key: "django", match: [], skipPrereleases: true, skipTags: nil, bump: .minor, min: "5.0")),

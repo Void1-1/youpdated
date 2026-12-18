@@ -16,6 +16,13 @@ public sealed record LocalState
 
     public bool StartMenuOffered { get; init; }
 
+    /// <summary>The version that ran last</summary>
+    public string? LastVersion { get; init; }
+
+    public string? PendingUpdate { get; init; }
+
+    public string? DownloadedInstaller { get; init; }
+
     /// <summary>Settings → View</summary>
     public ViewModels.ViewOptions? View { get; init; }
 

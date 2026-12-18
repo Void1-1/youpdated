@@ -64,6 +64,10 @@ public sealed class FakeShell : IShell
     public void OpenUrl(string url) => Opened.Add(url);
 
     public void Reveal(string path) => Revealed.Add(path);
+
+    public List<System.Diagnostics.ProcessStartInfo> Started { get; } = [];
+
+    public void Start(System.Diagnostics.ProcessStartInfo start) => Started.Add(start);
 }
 
 public sealed class FakeDataRemover : IDataRemover
@@ -81,14 +85,15 @@ public sealed class FakeDataRemover : IDataRemover
 public sealed class TestApp : IAsyncDisposable
 {
     /// <param name="launch">Instead of handing out <paramref name="engine"/>, like one that can't start</param>
-    public TestApp(FakeEngine? engine = null, Func<IEngineTransport>? launch = null)
+    /// <param name="http">Answers the app's own downloads</param>
+    public TestApp(FakeEngine? engine = null, Func<IEngineTransport>? launch = null, HttpMessageHandler? http = null)
     {
         Engine = engine ?? new FakeEngine();
         Time.SetLocalTimeZone(TimeZoneInfo.Utc);
         var host = new EngineHost(launch ?? (() => Engine), new ClientInfo("Youpdated", "1.0.0", "windows"), Time);
         Services = new AppServices(
             new ImmediateDispatcher(), Time, Credentials, Startup, UrlScheme, Notifications, Shell, LocalState,
-            DataRemover, new HttpClient(), new Version(1, 0, 0));
+            DataRemover, http is null ? new HttpClient() : new HttpClient(http), new Version(1, 0, 0));
         App = new AppViewModel(host, Services);
         App.UnlockNeeded += () => UnlockNeeded++;
         App.SelfWatchOfferNeeded += () => SelfWatchOffers++;

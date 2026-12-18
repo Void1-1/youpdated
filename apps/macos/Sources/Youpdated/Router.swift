@@ -10,7 +10,7 @@ final class Router {
     let window = WindowState()
     private var openWindow: OpenWindowAction?
     private var openSettings: OpenSettingsAction?
-    private var waiting = false
+    private var waiting: [String] = []
 
     func show(_ mode: WindowState.Mode = .updates) {
         window.mode = mode
@@ -35,12 +35,18 @@ final class Router {
     }
 
     func open() {
+        open(WindowID.main)
+    }
+
+    /// Software Update, What's New, or the welcome window
+    func open(_ id: String) {
         guard let openWindow else {
-            waiting = true
+            waiting.append(id)
             return
         }
-        openWindow(id: WindowID.main)
-        bringToFront { $0.identifier?.rawValue.hasPrefix(WindowID.main) == true }
+        openWindow(id: id)
+        // no window ID starts another's
+        bringToFront { $0.identifier?.rawValue.hasPrefix(id) == true }
     }
 
     private func bringToFront(_ matches: @escaping (NSWindow) -> Bool) {
@@ -56,15 +62,10 @@ final class Router {
     fileprivate func connect(open: OpenWindowAction, settings: OpenSettingsAction) {
         openWindow = open
         openSettings = settings
-        if waiting {
-            waiting = false
-            self.open()
-        }
+        let asked = waiting
+        waiting = []
+        for id in asked { self.open(id) }
     }
-}
-
-enum WindowID {
-    static let main = "main"
 }
 
 /// Zero-size view that captures SwiftUI's window actions for `Router`

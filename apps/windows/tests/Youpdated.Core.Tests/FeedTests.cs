@@ -122,7 +122,7 @@ public class FeedBuilderTests
     }
 
     [Fact]
-    public void AnUnreadAppUpdateIsPinnedAboveTheSections()
+    public void AnAppUpdateIsPinnedAboveTheSections()
     {
         var update = Make.Item("github.com/Void1-1/youpdated", Make.Ago(1), version: "app-windows-v1.1.0", starred: true);
         var layout = Make.Build([update, Make.Item("a", Make.Ago(2))]);
@@ -132,8 +132,9 @@ public class FeedBuilderTests
         Assert.Equal(2, layout.Unread);
 
         var read = Make.Build([update with { Read = true }]);
-        Assert.Null(read.SelfUpdate);
-        Assert.True(Assert.Single(read.Cards).Starred);
+        Assert.Equal(new Version(1, 1, 0), read.SelfUpdate!.Version);
+        Assert.Empty(read.Cards);
+        Assert.Equal(0, read.Unread);
     }
 
     [Fact]

@@ -52,7 +52,7 @@ A daily digest that can't reach any of its webhooks also waits, with its notific
 
 - **Intel Macs** aren't supported.
 - **The widget and Share extension** aren't included (signing restrictions).
-- **Updates aren't automatic.** The app tells you when there's a new version. Download it and replace the app in Applications. Your updates and settings will stay, but you may need to re-verify through System Settings → Privacy & Security.
+- **Updates install when you choose.** When there's a new version (you need to follow Youpdated's GitHub repo), **Update...** shows its release notes. **Install and Relaunch** downloads it, checks it against the SHA-256 in the release, replaces the app, and opens the new version, with your updates and settings kept. The release notes are shown again after it opens, and are under **Settings → About** at any time. If Youpdated can't replace itself, such as when it isn't in a folder you can change, the download opens for you to drag over instead, and goes to the Trash once the new version runs.
 
 Youpdated's own entry follows only the Mac app's releases. To also see the command-line tool, tick `v…` in its **Filters...**. If you followed Youpdated with 0.9.0, the entry has no filter yet, and every release will show up.
 

@@ -69,6 +69,11 @@ def find(source: Source, target: Target, client: Client) -> Icon | None:
     return None
 
 
+def fetch(url: str, client: Client) -> Icon | None:
+    """The image at ``url``, or None if it's gone"""
+    return _fetch(url, client)
+
+
 def _fetch(url: str, client: Client) -> Icon | None:
     fetched = client.get(url)
     if fetched is None:

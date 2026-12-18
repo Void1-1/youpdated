@@ -57,6 +57,25 @@ public final class FeedModel {
         expandedID = nil
     }
 
+    /// An item the menu bar asked to show
+    public private(set) var revealing: String?
+
+    public func reveal(itemId: String) {
+        targetFilter = nil
+        filter = ""
+        revealing = itemId
+    }
+
+    /// The feed's half of ``reveal(itemId:)``
+    @discardableResult
+    public func finishRevealing() -> FeedCard? {
+        guard let id = revealing else { return nil }
+        revealing = nil
+        guard let card = layout.cards.first(where: { card in card.items.contains { $0.id == id } }) else { return nil }
+        expand(card)
+        return card
+    }
+
     /// Opening a link marks the card read, like expanding it
     @discardableResult
     public func open(_ card: FeedCard, item: InboxItem? = nil) async -> URL? {
@@ -257,7 +276,10 @@ public final class AddModel {
 @Observable
 public final class IconStore {
     public private(set) var images: [TargetKey: Data] = [:]
+    /// Contributors' pictures, by GitHub username
+    public private(set) var avatars: [String: Data] = [:]
     @ObservationIgnored private var asked: Set<TargetKey> = []
+    @ObservationIgnored private var askedAvatars: Set<String> = []
 
     weak var app: AppModel?
 
@@ -273,6 +295,24 @@ public final class IconStore {
         if let image = try? await engine.icon(source: key.source, key: key.key) {
             images[key] = image.data
         }
+    }
+
+    public var showsAvatars: Bool {
+        app?.hello?.ops.contains("avatar.get") == true && app?.settings.showIcons == true
+            && app?.settings.contributorIcons == true
+    }
+
+    public func loadAvatar(_ github: String) async {
+        guard showsAvatars, !askedAvatars.contains(github), let engine = app?.engine else { return }
+        askedAvatars.insert(github)
+        if let image = try? await engine.avatar(github: github) {
+            avatars[github] = image.data
+        }
+    }
+
+    func clearAvatars() {
+        avatars.removeAll()
+        askedAvatars.removeAll()
     }
 
     /// After a check the engine may have fetched icons it didn't have
@@ -292,5 +332,6 @@ public final class IconStore {
     func clear() {
         images.removeAll()
         asked.removeAll()
+        clearAvatars()
     }
 }

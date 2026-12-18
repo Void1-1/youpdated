@@ -20,6 +20,15 @@ public sealed partial class SettingsPage : Page
         InitializeComponent();
     }
 
+    private void FillMadeBy()
+    {
+        MadeByPanel.Children.Clear();
+        MadeByPanel.Children.Add(UpdateDialogs.Contributors());
+        MadeByPanel.Children.Add(UpdateDialogs.StarCard());
+    }
+
+    public static string WhatsNewFor(InstalledVersion version) => Text.Format("SettingsWhatsNewVersion", version.Display);
+
     public SettingsViewModel Settings { get; private set; } = null!;
 
     private FeedViewModel? _feed;
@@ -50,6 +59,8 @@ public sealed partial class SettingsPage : Page
             XamlRoot is { } root ? Dialogs.ConfirmUserAgentAsync(root) : Task.FromResult(false);
         _app = app;
         _feed = app.Feed;
+        app.Icons.Changed += FillMadeBy;
+        FillMadeBy();
         Bindings.Update();
         _filling = true;
         IntervalBox.Items.Clear();
@@ -86,6 +97,10 @@ public sealed partial class SettingsPage : Page
     {
         Settings.PropertyChanged -= OnSettingsChanged;
         Settings.AskToConfirmUserAgent = null;
+        if (_app is { } app)
+        {
+            app.Icons.Changed -= FillMadeBy;
+        }
         base.OnNavigatedFrom(e);
     }
 
@@ -106,6 +121,10 @@ public sealed partial class SettingsPage : Page
         if (e.PropertyName is nameof(SettingsViewModel.NeedsEncryptionExtra))
         {
             SyncEncryptionExtra();
+        }
+        if (e.PropertyName is nameof(SettingsViewModel.HideSelfWatchSuggestions))
+        {
+            FillMadeBy();
         }
     }
 
@@ -355,6 +374,24 @@ public sealed partial class SettingsPage : Page
     private void OnWindowsNotifications(object sender, RoutedEventArgs e) => Shell.OpenSettings("ms-settings:notifications");
 
     private void OnStartupApps(object sender, RoutedEventArgs e) => Shell.OpenSettings("ms-settings:startupapps");
+
+    private async void OnWhatsNew(object sender, RoutedEventArgs e)
+    {
+        if (XamlRoot is { } root && AppController.Current is { } controller)
+        {
+            await UpdateDialogs.ShowWhatsNewAsync(root, controller.App);
+        }
+    }
+
+    private async void OnWelcome(object sender, RoutedEventArgs e)
+    {
+        if (XamlRoot is { } root && AppController.Current is { } controller && await UpdateDialogs.ShowWelcomeAsync(root, controller.App))
+        {
+            controller.StartFollowing();
+        }
+    }
+
+    private void OnDocs(object sender, RoutedEventArgs e) => new Shell().OpenUrl(Links.Docs);
 
     private void OnSourceCode(object sender, RoutedEventArgs e) =>
         new Shell().OpenUrl("https://github.com/" + AppUpdate.Repository);

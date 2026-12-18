@@ -61,6 +61,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private readonly AppServices _services;
     private readonly EngineClient _engine;
     private readonly Dictionary<string, ITimer> _snoozes = [];
+    private bool _whatsNewShown;
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private FileSystemWatcher? _configWatcher;
     private ITimer? _configSettle;
@@ -138,7 +139,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Settings.Changed += settings =>
         {
             Scheduler.Configure(TimeSpan.FromHours(settings.CheckIntervalHours), settings.Digest);
-            Icons.Configure(settings.ShowIcons);
+            Icons.Configure(settings.ShowIcons, settings.ContributorIcons);
             var addButtons = settings.AddButtons == true;
             if (Feed.ShowsAddButtons && !addButtons)
             {
@@ -178,6 +179,17 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>Bring the window up on a page</summary>
     public event Action<AppPage>? ShowRequested;
+
+    /// <summary>Software Update for this update: its notes, then Install and Restart</summary>
+    public event Action<AppUpdate>? UpdateRequested;
+
+    /// <summary>The first launch's welcome, once unlocked</summary>
+    public event Action? WelcomeNeeded;
+
+    /// <summary>After an update, once the inbox has loaded: what's new in this version</summary>
+    public event Action? WhatsNewNeeded;
+
+    public event Action<string>? UpdateFailed;
 
     /// <summary>Open Add flyout, filled in with a value when there is one: paste, dropped link, <c>youpdated://add</c>, Jump List</summary>
     public event Action<string?>? AddRequested;
@@ -320,9 +332,34 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    public LaunchHistory.Outcome LaunchOutcome { get; private set; } = new LaunchHistory.Outcome.Nothing();
+
     /// <summary>Launch: register the link handler and start the engine</summary>
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
+        var local = _services.LocalState.Load();
+        LaunchOutcome = LaunchHistory.Of(_services.AppVersion, local.LastVersion, local.SetUp, local.PendingUpdate);
+        var installer = LaunchOutcome is LaunchHistory.Outcome.Updated ? local.DownloadedInstaller : null;
+        _services.LocalState.Save(local with
+        {
+            LastVersion = _services.AppVersion.Display,
+            PendingUpdate = null,
+            DownloadedInstaller = installer is null ? local.DownloadedInstaller : null,
+        });
+        if (installer is not null)
+        {
+            try
+            {
+                File.Delete(installer);
+            }
+            catch (Exception exc) when (exc is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        if (LaunchOutcome is LaunchHistory.Outcome.UpdateFailed failed)
+        {
+            UpdateFailed?.Invoke(failed.Version);
+        }
         _services.UrlScheme.Register();
         await _host.StartAsync(cancellationToken);
     }
@@ -493,7 +530,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
                     .MaxBy(found => found.Version);
                 if (update is not null)
                 {
-                    await DownloadUpdateAsync(update);
+                    UpdateRequested?.Invoke(update);
                 }
                 break;
         }
@@ -622,13 +659,119 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         _services.LocalState.Save(_services.LocalState.Load() with { StartMenuOffered = true });
     }
 
-    /// <summary>Download btn: fetch the .zip into Downloads and show in Explorer</summary>
-    public async Task<string> DownloadUpdateAsync(AppUpdate update, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    /// <summary>Software Update for the newest version, if there is one</summary>
+    public void RequestUpdate(AppUpdate? update = null)
     {
-        var path = await Downloader.DownloadAsync(update, _services.Shell.DownloadsFolder, progress, cancellationToken);
+        if ((update ?? AvailableUpdate) is { } shown)
+        {
+            UpdateRequested?.Invoke(shown);
+        }
+    }
+
+    public bool CanLookUpReleases => _host.Hello?.Ops.Contains("app.release") == true;
+
+    /// <summary>An app's release in full, or null without <c>app.release</c>, while locked, or if it can't be looked up</summary>
+    public async Task<AppRelease?> LookUpReleaseAsync(string tag, CancellationToken cancellationToken = default)
+    {
+        if (!CanLookUpReleases || IsLocked)
+        {
+            return null;
+        }
+        try
+        {
+            return (await _engine.AppReleaseAsync(tag, cancellationToken)).Release;
+        }
+        catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
+        {
+            return null;
+        }
+    }
+
+    public InstalledVersion AppVersion => _services.AppVersion;
+
+    /// <summary>
+    /// Install and Restart: downloads the release's .zip, checks its SHA-256, unpacks it beside <paramref name="appFolder"/>,
+    /// and starts the script to swaps the folders once quit</summary>
+    /// <param name="release">From <see cref="LookUpReleaseAsync"/>: its checksums</param>
+    public async Task<UpdateInstall> InstallUpdateAsync(
+        AppUpdate update, AppRelease? release, string appFolder, InstallBlocker? blocker,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var asset = release is null ? null : AppInstall.Asset(release, update);
+        blocker ??= asset?.Sha256 is null ? InstallBlocker.NoChecksum : null;
+        var proxy = await DownloadProxyAsync(cancellationToken);
+        if (blocker is null)
+        {
+            var work = Directory.CreateTempSubdirectory("youpdated-update-").FullName;
+            try
+            {
+                var zip = await Downloader.DownloadAsync(new Uri(asset!.Url), Path.Combine(work, update.FileName), progress, cancellationToken, proxy);
+                await VerifyAsync(zip, asset.Sha256!, cancellationToken);
+                var staged = AppInstall.Stage(zip, appFolder, update);
+                File.Delete(zip);
+                var script = Path.Combine(work, "update.ps1");
+                await File.WriteAllTextAsync(script, AppInstall.RelaunchScript, cancellationToken);
+                await Inbox.MarkAsync([update.ItemId], read: true);
+                SavePendingUpdate(update.Version.ToString(3));
+                try
+                {
+                    _services.Shell.Start(AppInstall.RelaunchCommand(script, Environment.ProcessId, appFolder, staged, work));
+                }
+                catch
+                {
+                    SavePendingUpdate(null);
+                    Directory.Delete(staged.Root, recursive: true);
+                    throw;
+                }
+                return UpdateInstall.Restarting;
+            }
+            catch
+            {
+                try
+                {
+                    Directory.Delete(work, recursive: true);
+                }
+                catch (Exception exc) when (exc is IOException or UnauthorizedAccessException)
+                {
+                }
+                throw;
+            }
+        }
+        var path = await Downloader.DownloadAsync(
+            asset is null ? update.DownloadUrl : new Uri(asset.Url), Path.Combine(_services.Shell.DownloadsFolder, update.FileName),
+            progress, cancellationToken, proxy);
+        if (asset?.Sha256 is { } sha256)
+        {
+            await VerifyAsync(path, sha256, cancellationToken);
+        }
+        _services.LocalState.Save(_services.LocalState.Load() with { DownloadedInstaller = path });
         _services.Shell.Reveal(path);
         await Inbox.MarkAsync([update.ItemId], read: true);
-        return path;
+        return UpdateInstall.Shown;
+    }
+
+    private void SavePendingUpdate(string? version) =>
+        _services.LocalState.Save(_services.LocalState.Load() with { PendingUpdate = version });
+
+    /// <summary>The config's proxy, which a download never skips: no download if Settings → Privacy can't be read</summary>
+    private async Task<string?> DownloadProxyAsync(CancellationToken cancellationToken)
+    {
+        if (Settings.Privacy is null)
+        {
+            await Settings.LoadPrivacyAsync(cancellationToken);
+        }
+        return Settings.Privacy is { } privacy ? privacy.Proxy : throw new ProxyUnusableException(
+            "Youpdated couldn't read Settings → Privacy, so it won't download the update outside your proxy.");
+    }
+
+    /// <summary>Deletes a download that doesn't match the checksum in its release</summary>
+    private static async Task VerifyAsync(string path, string sha256, CancellationToken cancellationToken)
+    {
+        if (await AppInstall.Sha256Async(path, cancellationToken) != sha256.ToLowerInvariant())
+        {
+            File.Delete(path);
+            throw new InvalidDataException("The download doesn't match the SHA-256 in its release, so it was deleted.");
+        }
     }
 
     /// <summary>Run key, <c>youpdated://</c>, notification registration, stored key, and optionally the config and history</summary>
@@ -962,6 +1105,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             _services.Startup.Enable();
             Settings.StartAtLogin = _services.Startup.IsEnabled;
             _services.LocalState.Save(local with { SetUp = true });
+            WelcomeNeeded?.Invoke();
         }
         if (!local.StartMenuOffered)
         {
@@ -981,6 +1125,11 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         await Sources.RefreshPendingAsync();
         IsReady = true;
         UpdateWindowState();
+        if (LaunchOutcome is LaunchHistory.Outcome.Updated && !_whatsNewShown)
+        {
+            _whatsNewShown = true;
+            WhatsNewNeeded?.Invoke();
+        }
         if (!NeedsUserAgentConfirmation)
         {
             Scheduler.Start();

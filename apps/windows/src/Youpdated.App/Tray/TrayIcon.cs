@@ -151,7 +151,7 @@ internal sealed class TrayIcon : IDisposable
 
         if (_app.AvailableUpdate is { } update)
         {
-            menu.Items.Add(Item(Text.UpdateAvailable(update) + "…", () => _show(AppPage.Updates)));
+            menu.Items.Add(Item(Text.UpdateAvailable(update) + "…", () => _app.RequestUpdate(update)));
         }
         menu.Items.Add(Item(Text.Get("TraySettings"), () => _show(AppPage.Settings)));
         menu.Items.Add(Item(Text.Get("TrayQuit"), _quit));

@@ -7,13 +7,42 @@ public struct AppUpdate: Hashable, Sendable {
     public var itemId: String
     public var releaseURL: URL?
     public var downloadURL: URL
+    public var notes: String?
+    public var published: Date?
+
+    public init(
+        version: String, tag: String, itemId: String, releaseURL: URL?, downloadURL: URL,
+        notes: String? = nil, published: Date? = nil
+    ) {
+        self.version = version
+        self.tag = tag
+        self.itemId = itemId
+        self.releaseURL = releaseURL
+        self.downloadURL = downloadURL
+        self.notes = notes
+        self.published = published
+    }
 
     /// This app's release tags. Windows releases are `app-windows-v*` and the CLI's `v*`, on the same repo
     public static let tagPrefix = "app-macos-v"
 
+    /// The tag of this app's release at ``version``
+    public static func tag(version: String) -> String {
+        tagPrefix + version
+    }
+
+    public static func releasePage(version: String) -> URL {
+        URL(string: "https://github.com/Void1-1/youpdated/releases/tag/\(tag(version: version))")!
+    }
+
     /// `Youpdated-<version>-macOS.dmg`, attached to every `app-macos-v*` release
     public static func assetName(version: String) -> String {
         "Youpdated-\(version)-macOS.dmg"
+    }
+
+    /// The item for the release the app runs now
+    public static func item(for version: String, in items: [InboxItem]) -> InboxItem? {
+        items.first { $0.starred && update(from: $0)?.version == version }
     }
 
     /// The newest starred item that names a version above `current`
@@ -36,7 +65,8 @@ public struct AppUpdate: Hashable, Sendable {
               let download = URL(string: "https://\(parts[0])/\(parts[1])/\(parts[2])/releases/download/\(tag)/\(assetName(version: version))")
         else { return nil }
         return AppUpdate(
-            version: version, tag: tag, itemId: item.id, releaseURL: URL(string: item.url), downloadURL: download)
+            version: version, tag: tag, itemId: item.id, releaseURL: URL(string: item.url), downloadURL: download,
+            notes: item.body, published: item.published)
     }
 
     /// Dotted versions compared number by number; a pre-release suffix sorts below its release

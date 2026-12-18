@@ -1,0 +1,17 @@
+{
+  "description": "The config doesn't watch Void1-1/youpdated",
+  "request": {
+    "id": 49,
+    "op": "app.release",
+    "tag": "app-windows-v0.12.0"
+  },
+  "events": [],
+  "reply": {
+    "id": 49,
+    "ok": false,
+    "error": {
+      "code": "not_found",
+      "message": "not watching Void1-1/youpdated, so its releases aren't looked up"
+    }
+  }
+}

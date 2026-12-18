@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS icons (
 """
 
 INBOX_BODY_LIMIT = 1000
+CONTRIBUTOR_ICONS = "@contributor"
 _INBOX_SORTS = {
     "newest": "",
     "priority": "CASE p.value WHEN 'high' THEN 0 WHEN 'low' THEN 2 ELSE 1 END, ",
@@ -592,8 +593,9 @@ class State:
             ).rowcount
             removed_inbox += self._drop_orphans()
             removed_icons = self._conn.execute(
-                "DELETE FROM icons WHERE source || ':' || target NOT IN "
-                "(SELECT key FROM kv WHERE namespace='baseline')"
+                "DELETE FROM icons WHERE source != ? AND source || ':' || target NOT IN "
+                "(SELECT key FROM kv WHERE namespace='baseline')",
+                (CONTRIBUTOR_ICONS,),
             ).rowcount
             removed_upcoming = self._conn.execute(
                 "DELETE FROM upcoming WHERE source || ':' || target NOT IN "
@@ -1222,9 +1224,13 @@ class State:
             self._conn.commit()
             self._dirty = True
 
-    def clear_icons(self) -> int:
+    def clear_icons(self, source: str | None = None) -> int:
+        """Every icon, or only ``source``'s"""
         with self._lock:
-            removed = self._conn.execute("DELETE FROM icons").rowcount
+            if source is None:
+                removed = self._conn.execute("DELETE FROM icons").rowcount
+            else:
+                removed = self._conn.execute("DELETE FROM icons WHERE source=?", (source,)).rowcount
             self._conn.commit()
             if removed:
                 # images are readable in free pages until the file is rebuilt

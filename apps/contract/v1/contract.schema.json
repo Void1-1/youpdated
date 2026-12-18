@@ -279,7 +279,7 @@
     },
     "Settings": {
       "type": "object",
-      "required": ["check_interval_hours", "digest_time", "os_notifications", "self_watch_declined", "cli_notice_shown", "show_icons", "add_buttons"],
+      "required": ["check_interval_hours", "digest_time", "os_notifications", "self_watch_declined", "cli_notice_shown", "show_icons", "add_buttons", "contributor_icons"],
       "additionalProperties": false,
       "properties": {
         "check_interval_hours": { "enum": [1, 3, 6, 12, 24] },
@@ -299,6 +299,11 @@
           "type": "boolean",
           "default": false,
           "description": "Look for Add to Youpdated links in new items' bodies during checks, for their `adds`. Turning it off forgets every item's `adds`. Missing from older engines"
+        },
+        "contributor_icons": {
+          "type": "boolean",
+          "default": false,
+          "description": "`avatar.get` fetches the apps' contributors' GitHub pictures while this and `show_icons` are on. Turning it off forgets them. Missing from older engines"
         }
       }
     },
@@ -313,7 +318,8 @@
         "self_watch_declined": { "type": "boolean" },
         "cli_notice_shown": { "type": "boolean" },
         "show_icons": { "type": "boolean" },
-        "add_buttons": { "type": "boolean" }
+        "add_buttons": { "type": "boolean" },
+        "contributor_icons": { "type": "boolean" }
       }
     },
     "Icon": {
@@ -1245,6 +1251,75 @@
         "path": { "type": "string" },
         "redacted": { "type": "boolean", "description": "true if history is encrypted" },
         "items": { "type": "integer", "minimum": 0 }
+      }
+    },
+
+    "avatar.get.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["github"],
+      "properties": {
+        "github": { "type": "string", "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$", "description": "A contributor's GitHub username" }
+      }
+    },
+    "avatar.get.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["icon"],
+      "properties": {
+        "icon": {
+          "description": "null if `show_icons` or `contributor_icons` is off, or if it couldn't be fetched",
+          "oneOf": [{ "$ref": "#/$defs/Icon" }, { "type": "null" }]
+        }
+      }
+    },
+
+    "app.release.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tag"],
+      "properties": {
+        "tag": { "type": "string", "description": "An app release tag: `app-macos-v<version>` or `app-windows-v<version>`" }
+      }
+    },
+    "app.release.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["release"],
+      "properties": {
+        "release": { "$ref": "#/$defs/AppRelease" }
+      }
+    },
+    "AppRelease": {
+      "description": "One of the apps' releases, in full",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tag", "name", "notes", "url", "published", "prerelease", "assets"],
+      "properties": {
+        "tag": { "type": "string" },
+        "name": { "type": "string" },
+        "notes": { "type": ["string", "null"], "description": "The release notes as written" },
+        "url": { "type": ["string", "null"], "description": "The release's page" },
+        "published": { "oneOf": [{ "$ref": "#/$defs/Timestamp" }, { "type": "null" }] },
+        "prerelease": { "type": "boolean" },
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "url", "size", "sha256"],
+            "properties": {
+              "name": { "type": "string" },
+              "url": { "type": "string", "description": "Where to download it, https" },
+              "size": { "type": ["integer", "null"], "minimum": 0 },
+              "sha256": {
+                "type": ["string", "null"],
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "Lowercase hex, from GitHub's digest or the notes' checksum line"
+              }
+            }
+          }
+        }
       }
     },
 

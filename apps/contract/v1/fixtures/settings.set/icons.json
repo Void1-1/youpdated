@@ -19,7 +19,8 @@
       "self_watch_declined": false,
       "cli_notice_shown": false,
       "show_icons": true,
-      "add_buttons": false
+      "add_buttons": false,
+      "contributor_icons": true
     }
   }
 }

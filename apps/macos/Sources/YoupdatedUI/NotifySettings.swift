@@ -38,6 +38,7 @@ struct NotifySections: View {
                             Image(systemName: "minus.circle")
                         }
                         .buttonStyle(.borderless)
+                        .clickable()
                         .help(String(localized: "Remove Webhook"))
                     }
                 } label: {
@@ -83,6 +84,7 @@ struct NotifySections: View {
                             Image(systemName: "minus.circle")
                         }
                         .buttonStyle(.borderless)
+                        .clickable()
                         .help(String(localized: "Remove Command"))
                     }
                 } label: {
@@ -179,6 +181,7 @@ private struct EndpointRules: View {
             ForEach([Priority.high, .normal, .low], id: \.self) { Text(NotifyText.priority($0)).tag($0) }
         }
         Toggle(String(localized: "Wait for the daily digest"), isOn: $digest)
+            .toggleStyle(.pointingCheckbox)
             .help(String(localized: "When a digest is set, normal priority updates wait. High priority updates are sent immediately."))
     }
 }
@@ -272,6 +275,7 @@ struct WebhookEditor: View {
                 }
                 EndpointRules(priority: $hook.priority, digest: $hook.digest)
                 Toggle(String(localized: "Show installed versions"), isOn: $hook.showInstalled)
+                    .toggleStyle(.pointingCheckbox)
                     .help(String(localized: "Display alongside updates with an installed version set: “5.2.0 (installed 5.1.4)”."))
                 Section(String(localized: "Headers")) {
                     ForEach($headers) { $row in
@@ -288,6 +292,7 @@ struct WebhookEditor: View {
                                 Image(systemName: "minus.circle")
                             }
                             .buttonStyle(.borderless)
+                            .clickable()
                             .help(String(localized: "Remove Header"))
                         }
                     }

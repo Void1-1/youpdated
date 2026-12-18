@@ -181,6 +181,26 @@ public sealed partial class MainWindow : Window, IMainWindow
         }
     }
 
+    public async Task<XamlRoot?> DialogRootAsync()
+    {
+        if (Content.XamlRoot is { } root)
+        {
+            return root;
+        }
+        var loaded = new TaskCompletionSource();
+        void OnLoaded(object sender, RoutedEventArgs e) => loaded.TrySetResult();
+        Root.Loaded += OnLoaded;
+        try
+        {
+            await Task.WhenAny(loaded.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            Root.Loaded -= OnLoaded;
+        }
+        return Content.XamlRoot;
+    }
+
     public void ShowNotice(Notice notice) =>
         (notice == Notice.SelfWatch ? SelfWatchBar : StartMenuBar).IsOpen = true;
 

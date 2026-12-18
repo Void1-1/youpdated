@@ -54,8 +54,10 @@
       "filters.preview",
       "problems.list",
       "icon.get",
+      "avatar.get",
       "digest.send",
       "snapshot.write",
+      "app.release",
       "config.init",
       "shutdown"
     ],

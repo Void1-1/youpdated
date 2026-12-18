@@ -199,7 +199,7 @@ struct PendingSection: View {
             SectionTitle(text: String(localized: "Pending"))
             Spacer()
             Button(String(localized: "Cancel All")) { Task { await model.sources.cancelPending(nil) } }
-                .buttonStyle(.link)
+                .buttonStyle(.hoverLink)
                 .font(.callout)
                 .padding(.trailing, 10)
         }
@@ -253,6 +253,7 @@ struct PendingRow: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .clickable()
                 .help(String(localized: "Cancel"))
                 .accessibilityLabel(String(localized: "Cancel adding \(item.display)"))
             }
@@ -363,6 +364,7 @@ struct RemoveSheet: View {
                 Text(String(localized: "Stop following \(target.display)?")).font(.headline)
             }
             Toggle(String(localized: "Also forget its history"), isOn: $wipe)
+                .toggleStyle(.pointingCheckbox)
                 .help(String(localized: "Forgets what it has seen, its updates, and its priority"))
             HStack {
                 Spacer()

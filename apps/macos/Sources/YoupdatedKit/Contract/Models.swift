@@ -229,6 +229,8 @@ public struct Settings: Codable, Sendable, Hashable {
     /// Real icons instead of monograms
     public var showIcons: Bool
     public var addButtons: Bool?
+    /// Contributors' GitHub pictures, with `showIcons`
+    public var contributorIcons: Bool
 
     public static let defaults = Settings(
         checkIntervalHours: 6, digestTime: nil, osNotifications: true,
@@ -237,7 +239,8 @@ public struct Settings: Codable, Sendable, Hashable {
 
     public init(
         checkIntervalHours: Int, digestTime: String?, osNotifications: Bool,
-        selfWatchDeclined: Bool, cliNoticeShown: Bool, showIcons: Bool = false, addButtons: Bool? = nil
+        selfWatchDeclined: Bool, cliNoticeShown: Bool, showIcons: Bool = false, addButtons: Bool? = nil,
+        contributorIcons: Bool = false
     ) {
         self.checkIntervalHours = checkIntervalHours
         self.digestTime = digestTime
@@ -246,10 +249,12 @@ public struct Settings: Codable, Sendable, Hashable {
         self.cliNoticeShown = cliNoticeShown
         self.showIcons = showIcons
         self.addButtons = addButtons
+        self.contributorIcons = contributorIcons
     }
 
     enum CodingKeys: String, CodingKey {
         case checkIntervalHours, digestTime, osNotifications, selfWatchDeclined, cliNoticeShown, showIcons, addButtons
+        case contributorIcons
     }
 
     public init(from decoder: Decoder) throws {
@@ -261,6 +266,7 @@ public struct Settings: Codable, Sendable, Hashable {
         cliNoticeShown = try container.decode(Bool.self, forKey: .cliNoticeShown)
         showIcons = try container.decodeIfPresent(Bool.self, forKey: .showIcons) ?? false
         addButtons = try container.decodeIfPresent(Bool.self, forKey: .addButtons)
+        contributorIcons = try container.decodeIfPresent(Bool.self, forKey: .contributorIcons) ?? false
     }
 
     public var checkInterval: TimeInterval { TimeInterval(checkIntervalHours) * 3600 }
@@ -274,11 +280,12 @@ public struct SettingsPatch: Encodable, Sendable, Equatable {
     public var cliNoticeShown: Bool?
     public var showIcons: Bool?
     public var addButtons: Bool?
+    public var contributorIcons: Bool?
 
     public init(
         checkIntervalHours: Int? = nil, digestTime: String?? = nil, osNotifications: Bool? = nil,
         selfWatchDeclined: Bool? = nil, cliNoticeShown: Bool? = nil, showIcons: Bool? = nil,
-        addButtons: Bool? = nil
+        addButtons: Bool? = nil, contributorIcons: Bool? = nil
     ) {
         self.checkIntervalHours = checkIntervalHours
         self.digestTime = digestTime
@@ -287,10 +294,12 @@ public struct SettingsPatch: Encodable, Sendable, Equatable {
         self.cliNoticeShown = cliNoticeShown
         self.showIcons = showIcons
         self.addButtons = addButtons
+        self.contributorIcons = contributorIcons
     }
 
     enum CodingKeys: String, CodingKey {
         case checkIntervalHours, digestTime, osNotifications, selfWatchDeclined, cliNoticeShown, showIcons, addButtons
+        case contributorIcons
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -304,6 +313,7 @@ public struct SettingsPatch: Encodable, Sendable, Equatable {
         try container.encodeIfPresent(cliNoticeShown, forKey: .cliNoticeShown)
         try container.encodeIfPresent(showIcons, forKey: .showIcons)
         try container.encodeIfPresent(addButtons, forKey: .addButtons)
+        try container.encodeIfPresent(contributorIcons, forKey: .contributorIcons)
     }
 }
 
@@ -746,6 +756,47 @@ public struct ConfigInitReply: Codable, Sendable {
 }
 
 public struct EmptyReply: Codable, Sendable {}
+
+/// `app.release`
+public struct AppRelease: Codable, Sendable, Hashable {
+    public struct Asset: Codable, Sendable, Hashable {
+        public var name: String
+        public var url: String
+        public var size: Int?
+        public var sha256: String?
+
+        public init(name: String, url: String, size: Int?, sha256: String?) {
+            self.name = name
+            self.url = url
+            self.size = size
+            self.sha256 = sha256
+        }
+    }
+
+    public var tag: String
+    public var name: String
+    public var notes: String?
+    public var url: String?
+    public var published: Date?
+    public var prerelease: Bool
+    public var assets: [Asset]
+
+    public init(
+        tag: String, name: String, notes: String?, url: String?, published: Date?, prerelease: Bool, assets: [Asset]
+    ) {
+        self.tag = tag
+        self.name = name
+        self.notes = notes
+        self.url = url
+        self.published = published
+        self.prerelease = prerelease
+        self.assets = assets
+    }
+}
+
+public struct AppReleaseReply: Codable, Sendable {
+    public var release: AppRelease
+}
 
 public struct IconReply: Codable, Sendable {
     public struct Image: Codable, Sendable, Hashable {

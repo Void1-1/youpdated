@@ -226,7 +226,7 @@
     <value>Open its page</value>
   </data>
   <data name="UpdateDownload.Content" xml:space="preserve">
-    <value>Download</value>
+    <value>Update…</value>
   </data>
   <data name="CardMore" xml:space="preserve">
     <value>+{0} more</value>
@@ -401,6 +401,12 @@
   </data>
   <data name="SettingsIcons.Description" xml:space="preserve">
     <value>Fetched through your proxy settings</value>
+  </data>
+  <data name="SettingsContributorIcons.Header" xml:space="preserve">
+    <value>Fetch contributors' profile pictures</value>
+  </data>
+  <data name="SettingsContributorIcons.Description" xml:space="preserve">
+    <value>From GitHub once a month</value>
   </data>
   <data name="SettingsAddButtons.Header" xml:space="preserve">
     <value>Show Add to Youpdated buttons</value>
@@ -694,7 +700,7 @@
     <value>Snooze 1 hour</value>
   </data>
   <data name="ToastDownload" xml:space="preserve">
-    <value>Download</value>
+    <value>View Update</value>
   </data>
   <data name="JustNow" xml:space="preserve">
     <value>Just now</value>
@@ -1191,5 +1197,230 @@
   </data>
   <data name="FiltersOffline" xml:space="preserve">
     <value>Versions can't be listed while you're offline.</value>
+  </data>
+  <data name="UpdateYouHave" xml:space="preserve">
+    <value>You have {0}.</value>
+  </data>
+  <data name="UpdateYouHaveReleased" xml:space="preserve">
+    <value>You have {0}. Released {1}.</value>
+  </data>
+  <data name="UpdateInstall" xml:space="preserve">
+    <value>Install and Restart</value>
+  </data>
+  <data name="UpdateDownloadZip" xml:space="preserve">
+    <value>Download</value>
+  </data>
+  <data name="UpdateReleasePage" xml:space="preserve">
+    <value>Release Page</value>
+  </data>
+  <data name="UpdateLater" xml:space="preserve">
+    <value>Later</value>
+  </data>
+  <data name="UpdateInPlace" xml:space="preserve">
+    <value>Youpdated downloads the update, checks it against the release, and restarts as the new version. Your follows and history stay as they are.</value>
+  </data>
+  <data name="UpdateBlockedDevelopment" xml:space="preserve">
+    <value>A development build can't replace itself: the download is shown in File Explorer instead.</value>
+  </data>
+  <data name="UpdateBlockedTemporary" xml:space="preserve">
+    <value>Youpdated is running from inside a .zip. Extract it to a folder of its own so it can install updates. For now, the download will be shown in File Explorer.</value>
+  </data>
+  <data name="UpdateBlockedNotWritable" xml:space="preserve">
+    <value>Youpdated can't replace itself in this folder, so the download is shown in File Explorer for manual installation.</value>
+  </data>
+  <data name="UpdateBlockedNoChecksum" xml:space="preserve">
+    <value>Youpdated couldn't check this download against the release!</value>
+  </data>
+  <data name="UpdateDownloading" xml:space="preserve">
+    <value>Downloading…</value>
+  </data>
+  <data name="UpdateDownloadingPercent" xml:space="preserve">
+    <value>Downloading… {0:P0}</value>
+  </data>
+  <data name="UpdateRestarting" xml:space="preserve">
+    <value>Restarting…</value>
+  </data>
+  <data name="UpdateProblem" xml:space="preserve">
+    <value>The update wasn't installed</value>
+  </data>
+  <data name="UpdateUnreachable" xml:space="preserve">
+    <value>The download didn't finish. Check your connection, or download it from the release page.</value>
+  </data>
+  <data name="UpdateNoNotes" xml:space="preserve">
+    <value>This release has no notes.</value>
+  </data>
+  <data name="WhatsNewTitle" xml:space="preserve">
+    <value>What's New in Youpdated {0}</value>
+  </data>
+  <data name="WhatsNewUpdated" xml:space="preserve">
+    <value>Youpdated was updated to {0}.</value>
+  </data>
+  <data name="WhatsNewClose" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="UpdateFailedTitle" xml:space="preserve">
+    <value>Youpdated couldn't update to {0}</value>
+  </data>
+  <data name="UpdateFailedMessage" xml:space="preserve">
+    <value>Still {0}. You can download the update from its release page and replace this Youpdated folder with the one in the .zip.</value>
+  </data>
+  <data name="UpdateFailedOpen" xml:space="preserve">
+    <value>Open Release Page</value>
+  </data>
+  <data name="WelcomeSkip" xml:space="preserve">
+    <value>Skip</value>
+  </data>
+  <data name="WelcomeBack" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="WelcomeContinue" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="WelcomeStart" xml:space="preserve">
+    <value>Start Following</value>
+  </data>
+  <data name="WelcomeHeading" xml:space="preserve">
+    <value>Welcome to Youpdated</value>
+  </data>
+  <data name="WelcomeSubtitle" xml:space="preserve">
+    <value>A simple update tracker for games, apps, packages and more.</value>
+  </data>
+  <data name="WelcomeFollow" xml:space="preserve">
+    <value>Follow almost anything</value>
+  </data>
+  <data name="WelcomeFollowDetail" xml:space="preserve">
+    <value>GitHub releases, Steam games, YouTube channels, blogs and feeds, apps, and packages from npm, PyPI, winget, and more.</value>
+  </data>
+  <data name="WelcomeComes" xml:space="preserve">
+    <value>Updates notify you</value>
+  </data>
+  <data name="WelcomeComesDetail" xml:space="preserve">
+    <value>Youpdated runs checks from the notification area and puts what's new in one feed, with any release notes.</value>
+  </data>
+  <data name="WelcomePrivate" xml:space="preserve">
+    <value>Private by design</value>
+  </data>
+  <data name="WelcomePrivateDetail" xml:space="preserve">
+    <value>No account or analytics. Nothing leaves your PC except the requests to what you follow.</value>
+  </data>
+  <data name="WelcomeBasicsTitle" xml:space="preserve">
+    <value>How it works</value>
+  </data>
+  <data name="WelcomeAdd" xml:space="preserve">
+    <value>Follow something</value>
+  </data>
+  <data name="WelcomeAddDetail" xml:space="preserve">
+    <value>Click ＋ or press Ctrl+N, then paste a link or type a package name. You can also paste or drop a link anywhere in the window.</value>
+  </data>
+  <data name="WelcomeRead" xml:space="preserve">
+    <value>Read what's new</value>
+  </data>
+  <data name="WelcomeReadDetail" xml:space="preserve">
+    <value>Updates lists what's new, newest first. Click one for its notes, and to mark it read. Following lists all the sources you follow.</value>
+  </data>
+  <data name="WelcomeChoose" xml:space="preserve">
+    <value>Choose what matters</value>
+  </data>
+  <data name="WelcomeChooseDetail" xml:space="preserve">
+    <value>High priority sources get their own notifications, and Low is listed without one. Filters… to skip update types you don't want.</value>
+  </data>
+  <data name="WelcomeTray" xml:space="preserve">
+    <value>From the notification area</value>
+  </data>
+  <data name="WelcomeTrayDetail" xml:space="preserve">
+    <value>Closing the window keeps Youpdated running there. Its menu has some of the latest updates, Check now, and Pause.</value>
+  </data>
+  <data name="WelcomeSetupTitle" xml:space="preserve">
+    <value>Basic preferences</value>
+  </data>
+  <data name="WelcomeSetupSubtitle" xml:space="preserve">
+    <value>You can change these anytime in Settings.</value>
+  </data>
+  <data name="WelcomeLogin" xml:space="preserve">
+    <value>Start at login</value>
+  </data>
+  <data name="WelcomeLoginDetail" xml:space="preserve">
+    <value>Checks only run while Youpdated is open.</value>
+  </data>
+  <data name="WelcomeNotifications" xml:space="preserve">
+    <value>Notifications</value>
+  </data>
+  <data name="WelcomeNotificationsDetail" xml:space="preserve">
+    <value>For high-priority updates, and summaries.</value>
+  </data>
+  <data name="WelcomeNotificationsOpen" xml:space="preserve">
+    <value>Windows Settings</value>
+  </data>
+  <data name="WelcomeSelf" xml:space="preserve">
+    <value>Updates to Youpdated</value>
+  </data>
+  <data name="WelcomeSelfDetail" xml:space="preserve">
+    <value>Follow Youpdated's own releases, so it can let you know about new versions.</value>
+  </data>
+  <data name="WelcomeWatch" xml:space="preserve">
+    <value>Watch</value>
+  </data>
+  <data name="WelcomeWatching" xml:space="preserve">
+    <value>Watching</value>
+  </data>
+  <data name="WelcomeMoreTitle" xml:space="preserve">
+    <value>You're all set</value>
+  </data>
+  <data name="WelcomeMoreSubtitle" xml:space="preserve">
+    <value>Some quick links to get started</value>
+  </data>
+  <data name="WelcomeLearn" xml:space="preserve">
+    <value>Learn more</value>
+  </data>
+  <data name="WelcomeDocs" xml:space="preserve">
+    <value>Documentation</value>
+  </data>
+  <data name="WelcomeWindowsApp" xml:space="preserve">
+    <value>Using the Windows app</value>
+  </data>
+  <data name="WelcomeConfiguration" xml:space="preserve">
+    <value>Configuration</value>
+  </data>
+  <data name="WelcomePrivacy" xml:space="preserve">
+    <value>Privacy</value>
+  </data>
+  <data name="WelcomeMadeBy" xml:space="preserve">
+    <value>Made by</value>
+  </data>
+  <data name="WelcomeIcons" xml:space="preserve">
+    <value>Show icons</value>
+  </data>
+  <data name="WelcomeIconsDetail" xml:space="preserve">
+    <value>Display sources' pictures and icons, fetched through your proxy settings.</value>
+  </data>
+  <data name="WelcomeStarTitle" xml:space="preserve">
+    <value>Enjoying Youpdated?</value>
+  </data>
+  <data name="WelcomeStarDetail" xml:space="preserve">
+    <value>A star on GitHub helps other people find it.</value>
+  </data>
+  <data name="WelcomeStarButton" xml:space="preserve">
+    <value>Star on GitHub</value>
+  </data>
+  <data name="SettingsWhatsNew.Header" xml:space="preserve">
+    <value>Release notes</value>
+  </data>
+  <data name="SettingsWhatsNewVersion" xml:space="preserve">
+    <value>What's new in {0}</value>
+  </data>
+  <data name="SettingsWelcome.Header" xml:space="preserve">
+    <value>Show the welcome</value>
+  </data>
+  <data name="SettingsWelcome.Description" xml:space="preserve">
+    <value>The first-launch tour, with links to the docs</value>
+  </data>
+  <data name="SettingsDocs.Header" xml:space="preserve">
+    <value>Documentation</value>
+  </data>
+  <data name="SettingsDocs.Description" xml:space="preserve">
+    <value>void1-1.github.io/youpdated</value>
+  </data>
+  <data name="SettingsMadeBy.Header" xml:space="preserve">
+    <value>Made by</value>
   </data>
 </root>

@@ -49,7 +49,7 @@ A daily digest that can't reach any of its webhooks also waits, with its notific
 
 ## Not in this version
 
-- **Updates aren't automatic.** The app tells you when there's a new version and can download its zip to your Downloads folder. Quit Youpdated, then replace the files in your `Youpdated` folder with the new ones. Your updates and settings are kept.
+- **Updates install when you choose.** When there's a new version (you need to follow Youpdated's GitHub repo), **Update...** shows its release notes. **Install and Restart** downloads the zip, checks it against the SHA-256 in the release, swaps it in for your `Youpdated` folder, and starts the new version, with your updates and settings kept. The release notes are shown again after it starts, and are under **Settings → About** at any time. If Youpdated can't change the folder it's in (such as under Program Files), the zip goes to your Downloads folder for you to replace the files with, and is deleted once the new version runs.
 - **No notifications while running as administrator.** Windows might not show notifications from an app running as administrator, which is every app if User Account Control is turned off.
 - **No installer.** The app is a folder you keep and run from.
 

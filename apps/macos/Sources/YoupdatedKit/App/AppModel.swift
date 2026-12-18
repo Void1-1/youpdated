@@ -733,7 +733,7 @@ public final class AppModel {
         do {
             settings = try await engine.setSettings(patch)
             if settings.selfWatchDeclined { offersSelfWatchNow = false }
-            if !settings.showIcons { icons.clear() }
+            if !settings.showIcons { icons.clear() } else if !settings.contributorIcons { icons.clearAvatars() }
             if patch.addButtons == false { await inbox.reload() }
         } catch {
             report(error, doing: String(localized: "Couldn't save Settings."))

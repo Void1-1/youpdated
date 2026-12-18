@@ -8,16 +8,16 @@ import YoupdatedUI
 final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
     private let model: AppModel
     private let router: Router
-    private let downloader: Downloader
+    private let updater: Updater
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
 
     static let shownRows = 5
 
-    init(model: AppModel, router: Router, downloader: Downloader) {
+    init(model: AppModel, router: Router, updater: Updater) {
         self.model = model
         self.router = router
-        self.downloader = downloader
+        self.updater = updater
         super.init()
         item.behavior = .removalAllowed
         item.autosaveName = "Youpdated"
@@ -125,6 +125,13 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
             let rows = model.recentUnread(limit: Self.shownRows)
             for row in rows {
                 menu.addItem(rowItem(row))
+                // hold Option to open in a browser
+                let browser = rowItem(row)
+                browser.action = #selector(openRowInBrowser(_:))
+                browser.keyEquivalentModifierMask = [.option]
+                browser.isAlternate = true
+                browser.toolTip = String(localized: "Open in your browser")
+                menu.addItem(browser)
             }
             let more = model.unread - rows.reduce(0) { $0 + $1.items.count }
             if more > 0 {
@@ -172,19 +179,21 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         menu.addItem(.separator())
         if let update = model.appUpdate {
             let title: String
-            if case .downloading = downloader.state {
-                title = String(localized: "Downloading Youpdated \(update.version)…")
+            if updater.busy {
+                title = String(localized: "Installing Youpdated \(update.version)…")
             } else {
                 title = Wording.appUpdate(update.version) + "…"
             }
-            let entry = action(title, #selector(downloadUpdate))
+            let entry = action(title, #selector(showUpdate))
             entry.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
             menu.addItem(entry)
         }
         let settings = action(String(localized: "Settings…"), #selector(openSettings))
         settings.keyEquivalent = ","
+        settings.image = NSImage(systemSymbolName: "gear", accessibilityDescription: nil)
         menu.addItem(settings)
         let quit = action(String(localized: "Quit Youpdated"), #selector(quit))
+        quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         quit.keyEquivalent = "q"
         quit.toolTip = String(localized: "Checks stop while Youpdated is closed.")
         menu.addItem(quit)
@@ -235,17 +244,23 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         return entry
     }
 
+    /// The update, expanded in the window; Youpdated's own opens Software Update
     @objc private func openRow(_ sender: NSMenuItem) {
         guard let row = sender.representedObject as? InboxRow else { return }
         if row.starred, model.appUpdate?.itemId == row.newest.id {
-            downloadUpdate()
+            showUpdate()
             return
         }
-        Task {
-            if let url = await model.inbox.open(row) {
-                NSWorkspace.shared.open(url)
-            }
+        router.show(.updates)
+        model.feed.reveal(itemId: row.newest.id)
+    }
+
+    @objc private func openRowInBrowser(_ sender: NSMenuItem) {
+        guard let row = sender.representedObject as? InboxRow else { return }
+        if let url = URL(string: row.newest.url) {
+            NSWorkspace.shared.open(url)
         }
+        Task { await model.inbox.setRead(true, row) }
     }
 
     @objc private func openInbox() { router.show(.updates) }
@@ -262,8 +277,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         model.pause(option)
     }
 
-    @objc private func downloadUpdate() {
-        (NSApp.delegate as? AppDelegate)?.downloadUpdate()
+    @objc private func showUpdate() {
+        AppDelegate.shared?.showUpdate()
     }
 
     func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -276,7 +291,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
 
     func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard let value = value(from: sender) else { return false }
-        (NSApp.delegate as? AppDelegate)?.add(value)
+        AppDelegate.shared?.add(value)
         return true
     }
 

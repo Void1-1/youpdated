@@ -431,6 +431,14 @@ public sealed class EngineClient(IEngineChannel channel)
         channel.SendAsync("icon.get", new JsonObject { ["source"] = target.Source, ["key"] = target.Key },
             ContractJson.Default.IconReply, cancellationToken);
 
+    /// <summary>A contributor's GitHub picture</summary>
+    public Task<IconReply> AvatarGetAsync(string github, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("avatar.get", new JsonObject { ["github"] = github }, ContractJson.Default.IconReply, cancellationToken);
+
+    /// <summary>Only when <c>hello.ops</c> has <c>app.release</c></summary>
+    public Task<AppReleaseReply> AppReleaseAsync(string tag, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("app.release", new JsonObject { ["tag"] = tag }, ContractJson.Default.AppReleaseReply, cancellationToken);
+
     public Task<EmptyReply> ShutdownAsync(CancellationToken cancellationToken = default) =>
         channel.SendAsync("shutdown", null, ContractJson.Default.EmptyReply, cancellationToken);
 }

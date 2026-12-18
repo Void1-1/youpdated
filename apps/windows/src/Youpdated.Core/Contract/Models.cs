@@ -147,7 +147,9 @@ public sealed record Settings(
     bool SelfWatchDeclined,
     bool CliNoticeShown,
     bool ShowIcons,
-    bool? AddButtons = null)
+    bool? AddButtons = null,
+    // Contributors' GitHub pictures with ShowIcons
+    bool ContributorIcons = false)
 {
     public static IReadOnlyList<int> IntervalChoices { get; } = [1, 3, 6, 12, 24];
 
