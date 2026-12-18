@@ -410,3 +410,88 @@ def test_images_are_known_by_their_bytes():
     assert icons.sniff(b"GIF89a...") == "image/gif"
     assert icons.sniff(b"RIFF\x10\x00\x00\x00WEBPVP8 ") == "image/webp"
     assert icons.sniff(b"<svg") is None
+
+
+AVATAR_URL = "https://github.com/Void1-1.png?size=128"
+
+
+def avatar(engine, login: str = "Void1-1") -> dict | None:
+    return engine("avatar.get", github=login)["icon"]
+
+
+@respx.mock
+def test_contributor_pictures_wait_for_icons(engine):
+    route = respx.get(AVATAR_URL).mock(return_value=httpx.Response(200, content=IMAGE))
+    assert engine("settings.get")["settings"]["contributor_icons"] is False
+    assert avatar(engine) is None
+    assert not route.called
+
+
+def test_contributor_pictures_turn_on_and_off_with_icons(engine):
+    def settings(**patch):
+        return engine("settings.set", settings=patch)["settings"]
+
+    assert settings(show_icons=True)["contributor_icons"] is True
+    alone = settings(contributor_icons=False)
+    assert alone["show_icons"] is True and alone["contributor_icons"] is False
+    assert settings(show_icons=False)["contributor_icons"] is False
+    assert settings(show_icons=True)["contributor_icons"] is True
+    assert settings(show_icons=True, contributor_icons=False)["contributor_icons"] is False
+
+
+@respx.mock
+def test_a_contributor_picture_is_fetched_once_and_kept(engine, tmp_path):
+    route = respx.get(AVATAR_URL).mock(return_value=httpx.Response(200, content=IMAGE))
+    engine("settings.set", settings={"show_icons": True})
+
+    first = avatar(engine)
+    assert first == {"mime": "image/png", "data": base64.b64encode(IMAGE).decode("ascii")}
+    assert avatar(engine) == first
+    assert route.call_count == 1
+
+    with sqlite3.connect(tmp_path / "state.db") as db:
+        db.execute("UPDATE icons SET fetched_at=?", (stamp(datetime.now(timezone.utc) - timedelta(days=31)),))
+    assert avatar(engine) == first
+    assert route.call_count == 2
+
+
+@respx.mock
+def test_turning_contributor_pictures_off_forgets_them(engine, tmp_path):
+    route = respx.get(AVATAR_URL).mock(return_value=httpx.Response(200, content=IMAGE))
+    engine("settings.set", settings={"show_icons": True})
+    assert avatar(engine) is not None
+
+    engine("settings.set", settings={"contributor_icons": False})
+
+    assert avatar(engine) is None
+    assert route.call_count == 1
+    with sqlite3.connect(tmp_path / "state.db") as db:
+        assert db.execute("SELECT count(*) FROM icons").fetchone() == (0,)
+
+
+@respx.mock
+def test_a_contributor_picture_that_fails_keeps_the_old_one(engine, tmp_path):
+    route = respx.get(AVATAR_URL).mock(return_value=httpx.Response(200, content=IMAGE))
+    engine("settings.set", settings={"show_icons": True})
+    kept = avatar(engine)
+    with sqlite3.connect(tmp_path / "state.db") as db:
+        db.execute("UPDATE icons SET fetched_at=?", (stamp(datetime.now(timezone.utc) - timedelta(days=31)),))
+    route.mock(return_value=httpx.Response(200, content=b"<html>not an image</html>"))
+
+    assert avatar(engine) == kept
+
+
+@respx.mock
+def test_offline_a_first_picture_is_asked_for_again(engine):
+    route = respx.get(AVATAR_URL).mock(side_effect=httpx.ConnectError("offline"))
+    engine("settings.set", settings={"show_icons": True})
+
+    assert avatar(engine) is None
+    assert avatar(engine) is None
+    assert route.call_count >= 2
+
+
+def test_only_github_usernames_are_asked_for(engine):
+    engine("settings.set", settings={"show_icons": True})
+    for login in ("../x", "a--b", "-a", "a" * 40, "a/b"):
+        assert engine("avatar.get", github=login)["error"]["code"] == "bad_request"

@@ -1,0 +1,14 @@
+{
+  "description": "`show_icons` or `contributor_icons` is off: nothing is fetched, and the app shows initials",
+  "request": {
+    "id": 79,
+    "op": "avatar.get",
+    "github": "Void1-1"
+  },
+  "events": [],
+  "reply": {
+    "id": 79,
+    "ok": true,
+    "icon": null
+  }
+}

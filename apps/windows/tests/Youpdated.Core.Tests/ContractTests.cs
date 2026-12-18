@@ -50,6 +50,8 @@ public class ContractTests
         ["config.init"] = ContractJson.Default.ConfigInitReply,
         ["shutdown"] = ContractJson.Default.EmptyReply,
         ["icon.get"] = ContractJson.Default.IconReply,
+        ["avatar.get"] = ContractJson.Default.IconReply,
+        ["app.release"] = ContractJson.Default.AppReleaseReply,
         ["filters.get"] = ContractJson.Default.Filters,
         ["filters.set"] = ContractJson.Default.Filters,
         ["filters.preview"] = ContractJson.Default.FiltersPreview,
@@ -279,6 +281,7 @@ public class ContractTests
         ["config.init/created"] = client => client.ConfigInitAsync(),
         ["shutdown/ok"] = client => client.ShutdownAsync(),
         ["icon.get/found"] = client => client.IconGetAsync(new TargetKey("steam", "440")),
+        ["app.release/found"] = client => client.AppReleaseAsync("app-macos-v0.12.0"),
     };
 
     [Theory]

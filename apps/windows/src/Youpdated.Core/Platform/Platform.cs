@@ -59,6 +59,9 @@ public interface IShell
     void Reveal(string path);
 
     string DownloadsFolder { get; }
+
+    /// <summary>The script that swaps in an update once the app quits</summary>
+    void Start(System.Diagnostics.ProcessStartInfo start);
 }
 
 /// <summary>Runs the engine's CLI to delete the config and history</summary>

@@ -331,6 +331,36 @@ public class IconTests
         Assert.True(engine.RequestsFor("settings.set").Single()["settings"]!["show_icons"]!.GetValue<bool>());
         Assert.True(test.App.Icons.Enabled);
     }
+
+    [Fact]
+    public async Task ContributorsPicturesComeWithIconsAndHaveTheirOwnSwitch()
+    {
+        var engine = new FakeEngine();
+        await using var connection = new EngineConnection(engine);
+        var cache = new IconCache(new EngineClient(connection));
+
+        cache.Configure(showIcons: false, contributorIcons: true);
+        Assert.Null(await cache.AvatarAsync("Void1-1"));
+        cache.Configure(showIcons: true, contributorIcons: false);
+        Assert.Null(await cache.AvatarAsync("Void1-1"));
+        Assert.Empty(engine.RequestsFor("avatar.get"));
+
+        cache.Configure(showIcons: true, contributorIcons: true);
+        Assert.NotNull(await cache.AvatarAsync("Void1-1"));
+        await cache.AvatarAsync("Void1-1");
+        Assert.Equal("Void1-1", engine.RequestsFor("avatar.get").Single()["github"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ContributorPicturesAreOffUnlessTheEngineSaysOtherwise()
+    {
+        var settings = Fixtures.Get("settings.get/ok").Reply["settings"]!.AsObject();
+        settings.Remove("contributor_icons");
+        var older = System.Text.Json.JsonSerializer.Deserialize(settings.ToJsonString(), ContractJson.Default.Settings)!;
+        Assert.False(older.ContributorIcons);
+        settings["contributor_icons"] = true;
+        Assert.True(System.Text.Json.JsonSerializer.Deserialize(settings.ToJsonString(), ContractJson.Default.Settings)!.ContributorIcons);
+    }
 }
 
 public class ProblemsRetryTests

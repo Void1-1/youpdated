@@ -72,21 +72,45 @@ public sealed record Monogram(string Initials, int ColorIndex)
 public sealed class IconCache(EngineClient engine)
 {
     private readonly Dictionary<TargetKey, Task<byte[]?>> _cache = [];
+    private readonly Dictionary<string, Task<byte[]?>> _avatars = [];
 
     public bool Enabled { get; private set; }
+
+    /// <summary>Contributors' pictures: Show icons, and its "Fetch contributors' profile pictures"</summary>
+    public bool ShowsAvatars { get; private set; }
 
     public event Action? Changed;
 
     /// <summary>Follow the Show icons setting</summary>
-    public void Configure(bool showIcons)
+    public void Configure(bool showIcons, bool contributorIcons = true)
     {
-        if (showIcons == Enabled)
+        var avatars = showIcons && contributorIcons;
+        if (showIcons == Enabled && avatars == ShowsAvatars)
         {
             return;
         }
+        if (showIcons != Enabled)
+        {
+            _cache.Clear();
+        }
         Enabled = showIcons;
-        _cache.Clear();
+        ShowsAvatars = avatars;
+        _avatars.Clear();
         Changed?.Invoke();
+    }
+
+    /// <summary>A contributor's picture by GitHub username</summary>
+    public Task<byte[]?> AvatarAsync(string github)
+    {
+        if (!ShowsAvatars)
+        {
+            return Task.FromResult<byte[]?>(null);
+        }
+        if (!_avatars.TryGetValue(github, out var pending))
+        {
+            pending = _avatars[github] = Ask(() => engine.AvatarGetAsync(github));
+        }
+        return pending;
     }
 
     public Task<byte[]?> GetAsync(TargetKey target)
@@ -106,6 +130,7 @@ public sealed class IconCache(EngineClient engine)
     public void Forget()
     {
         _cache.Clear();
+        _avatars.Clear();
         Changed?.Invoke();
     }
 
@@ -122,11 +147,13 @@ public sealed class IconCache(EngineClient engine)
         }
     }
 
-    private async Task<byte[]?> FetchAsync(TargetKey target)
+    private Task<byte[]?> FetchAsync(TargetKey target) => Ask(() => engine.IconGetAsync(target));
+
+    private static async Task<byte[]?> Ask(Func<Task<IconReply>> ask)
     {
         try
         {
-            var reply = await engine.IconGetAsync(target).ConfigureAwait(false);
+            var reply = await ask().ConfigureAwait(false);
             return reply.Icon?.Bytes();
         }
         catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException or FormatException)

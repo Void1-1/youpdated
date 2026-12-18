@@ -154,9 +154,9 @@ public static class FeedBuilder
         held ??= new HashSet<string>();
         bool Unread(InboxItem item) => !item.Read || held.Contains(item.Id);
 
-        // The self-update card is pinned while an app update is unread
+        // The self-update card is pinned until the update is installed, read or not
         var updates = all
-            .Where(item => !item.Read && AppUpdate.From(item, appVersion) is not null)
+            .Where(item => AppUpdate.From(item, appVersion) is not null)
             .ToList();
         var selfUpdate = AppUpdate.Newest(updates, appVersion);
         var updateIds = updates.Select(item => item.Id).ToHashSet();
@@ -214,7 +214,7 @@ public static class FeedBuilder
             }
         }
 
-        var unreadFound = shown.Where(item => !item.Read).Concat(updates).Select(item => item.FoundAt).ToList();
+        var unreadFound = shown.Concat(updates).Where(item => !item.Read).Select(item => item.FoundAt).ToList();
         return new FeedLayout(
             selfUpdate,
             sections,

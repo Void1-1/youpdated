@@ -101,7 +101,7 @@ public struct FeedHeading: Hashable, Sendable {
 
 public struct FeedLayout: Hashable, Sendable {
     public var heading: FeedHeading
-    /// Pinned above the sections when an app update is unread
+    /// Pinned above the sections until the app update is installed
     public var update: AppUpdate?
     public var updateItem: InboxItem?
     public var sections: [FeedSection]
@@ -194,7 +194,7 @@ public enum Feed {
 
         var updateItem: InboxItem?
         var pinnedUpdate: AppUpdate?
-        if let update, let item = shown.first(where: { $0.id == update.itemId }), !item.read || pinned.contains(item.id) {
+        if let update, let item = shown.first(where: { $0.id == update.itemId }) {
             updateItem = item
             pinnedUpdate = update
             shown.removeAll { $0.id == item.id }

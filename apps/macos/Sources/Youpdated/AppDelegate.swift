@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let platform = MacPlatform()
     let router = Router()
-    let downloader = Downloader()
+    let updater = Updater()
     let loginItem = LoginItem()
     let notificationPermission = NotificationPermission()
     let removal = Removal()
@@ -21,6 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let network = NetworkMonitor()
     private var statusItem: StatusItemController?
     private var shareInbox: ShareInbox?
+    private var welcoming = false
+    private var owesWhatsNew = false
 
     /// dev build from scripts/make-dev-app.sh
     static var isDevelopment: Bool {
@@ -39,12 +41,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = StatusItemController(model: model, router: router, downloader: downloader)
+        statusItem = StatusItemController(model: model, router: router, updater: updater)
         platform.notifications.start()
         platform.notifications.respond = { [weak self] action, ids, url in
             await self?.model.respond(action, itemIds: ids, url: url)
         }
-        platform.notifications.download = { [weak self] in self?.downloadUpdate() }
+        platform.notifications.download = { [weak self] in self?.showUpdate() }
         platform.notifications.showInbox = { [weak self] in self?.router.show(.updates) }
         NSApp.servicesProvider = ServicesProvider { [weak self] value in self?.add(value) }
         NSUpdateDynamicServices()
@@ -63,7 +65,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Before the launch's check, which waits when there's no network
         network.start { [weak self] available in self?.model.networkChanged(available: available) }
 
+        let launchedBefore = model.defaults.launchedBefore
         firstLaunch()
+        switch updater.launched(model: model, launchedBefore: launchedBefore) {
+        case .updated: owesWhatsNew = true
+        case .updateFailed(let version): Task { self.updateFailed(version) }
+        case .nothing: break
+        }
+        if !launchedBefore {
+            welcoming = true
+            router.open(WindowID.welcome)
+        }
         Task {
             await model.launch()
             configWatcher.watch(model.status?.configPath)
@@ -106,11 +118,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         router.add(value, model: model)
     }
 
-    func downloadUpdate() {
-        if let update = model.appUpdate {
-            downloader.download(update)
-            Task { await model.inbox.mark(true, ids: [update.itemId]) }
+    /// Software Update for the newest version: its notes, then Install and Relaunch
+    func showUpdate() {
+        guard let update = model.appUpdate else {
+            router.show(.updates)
+            return
         }
+        updater.prepare(update, model: model)
+        router.open(WindowID.update)
+    }
+
+    func startFollowing() {
+        welcoming = false
+        if model.isFirstRun || model.isEmptySetup {
+            router.show(.updates)
+        } else {
+            router.add(nil, model: model)
+        }
+    }
+
+    private func updateFailed(_ version: String) {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Youpdated couldn't update to \(version)")
+        alert.informativeText = String(localized: "Still \(model.appVersion). You can download the update from its release page and drag it over this copy.")
+        alert.addButton(withTitle: String(localized: "Open Release Page"))
+        alert.addButton(withTitle: String(localized: "OK"))
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(AppUpdate.releasePage(version: version))
+        }
+        updater.dismissFailedUpdate()
     }
 
     /// Start at login is on by default
@@ -129,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             _ = model.isFirstRun
             _ = model.needsUserAgentConfirmation
             _ = model.status?.configPath
+            _ = model.inbox.loaded
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.react()
@@ -140,8 +178,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func react() {
         // locked: the window asks for the passphrase. Unconfirmed user agent: it asks about that
-        if model.needsPassphrase || model.isFirstRun || model.needsUserAgentConfirmation {
+        if model.needsPassphrase || (model.isFirstRun && !welcoming) || model.needsUserAgentConfirmation {
             router.show(.updates)
+        }
+        if owesWhatsNew && model.inbox.loaded && !model.needsPassphrase {
+            owesWhatsNew = false
+            updater.showWhatsNew(model: model)
+            router.open(WindowID.whatsNew)
         }
         configWatcher.watch(model.status?.configPath)
     }

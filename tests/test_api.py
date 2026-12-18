@@ -2052,3 +2052,64 @@ def test_pending_additions_are_encrypted_with_the_history(tmp_path, online):
     for path in tmp_path.rglob("*"):
         if path.is_file():
             assert b"secret-package" not in path.read_bytes()
+
+
+APP_RELEASE = "https://api.github.com/repos/Void1-1/youpdated/releases/tags/app-macos-v0.12.0"
+DMG_SHA = "5f0c8e2b9a4d7c1e3f6a8b0d2c4e6f8a1b3d5c7e9f0a2b4c6d8e0f1a3b5c7d9e"
+
+
+def _release(**fields: Any) -> dict[str, Any]:
+    return {
+        "tag_name": "app-macos-v0.12.0",
+        "name": "Youpdated for Mac 0.12.0",
+        "body": "### New\r\n\r\n- Things.\r\n\r\n**SHA-256** of `Youpdated-0.12.0-macOS.dmg`: `" + DMG_SHA.upper() + "`",
+        "html_url": "https://github.com/Void1-1/youpdated/releases/tag/app-macos-v0.12.0",
+        "published_at": "2026-12-20T17:00:00Z",
+        "prerelease": False,
+        "assets": [{
+            "name": "Youpdated-0.12.0-macOS.dmg",
+            "size": 48213504,
+            "browser_download_url": "https://github.com/Void1-1/youpdated/releases/download/app-macos-v0.12.0/Youpdated-0.12.0-macOS.dmg",
+        }],
+        **fields,
+    }
+
+
+def test_app_release_gives_the_notes_in_full_with_checksums(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  git:\n    - repo: Void1-1/youpdated\n"), tmp_path / "state.db")
+    route = online.get(APP_RELEASE).mock(return_value=httpx.Response(200, json=_release()))
+
+    release = engine("app.release", tag="app-macos-v0.12.0")["release"]
+
+    assert route.called
+    assert release["notes"].startswith("### New\n\n- Things.") and "\r" not in release["notes"]
+    assert release["published"] == "2026-12-20T17:00:00Z"
+    [asset] = release["assets"]
+    assert asset["sha256"] == DMG_SHA and asset["size"] == 48213504
+
+
+def test_app_release_prefers_githubs_digest(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  git:\n    - repo: Void1-1/youpdated\n"), tmp_path / "state.db")
+    digest = "a" * 64
+    data = _release()
+    data["assets"][0]["digest"] = f"sha256:{digest}"
+    online.get(APP_RELEASE).mock(return_value=httpx.Response(200, json=data))
+
+    assert engine("app.release", tag="app-macos-v0.12.0")["release"]["assets"][0]["sha256"] == digest
+
+
+def test_app_release_asks_only_a_followed_repo_for_app_tags(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  npm: [vue]\n"), tmp_path / "state.db")
+    route = online.get(APP_RELEASE)
+
+    assert engine("app.release", tag="app-macos-v0.12.0")["error"]["code"] == "not_found"
+    assert engine("app.release", tag="v0.7.0")["error"]["code"] == "bad_request"
+    assert engine("app.release", tag="app-macos-v0.12.0/../../x")["error"]["code"] == "bad_request"
+    assert not route.called
+
+
+def test_app_release_without_one(tmp_path, online):
+    engine = Engine(real_config(tmp_path, "  git:\n    - repo: Void1-1/youpdated\n"), tmp_path / "state.db")
+    online.get(APP_RELEASE).mock(return_value=httpx.Response(404, json={"message": "Not Found"}))
+
+    assert engine("app.release", tag="app-macos-v0.12.0")["error"]["code"] == "not_found"

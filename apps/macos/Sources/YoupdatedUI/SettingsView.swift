@@ -20,6 +20,7 @@ public struct SettingsView: View {
             Tab(String(localized: "Advanced"), systemImage: "gearshape.2", value: .advanced) { AdvancedSettings() }
             Tab(String(localized: "About"), systemImage: "info.circle", value: .about) { AboutSettings() }
         }
+        .pointingButtons()
         .frame(width: 480)
     }
 }
@@ -56,6 +57,7 @@ struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+        .toggleStyle(.pointingSwitch)
         .onAppear { loginItem.refresh() }
     }
 }
@@ -68,20 +70,25 @@ public struct SettingsPaneView: View {
     }
 
     public var body: some View {
-        switch pane {
-        case .general: GeneralSettings()
-        case .view: ViewSettings()
-        case .notifications: NotificationSettings()
-        case .privacy: PrivacySettings()
-        case .advanced: AdvancedSettings()
-        case .about: AboutSettings()
+        Group {
+            switch pane {
+            case .general: GeneralSettings()
+            case .view: ViewSettings()
+            case .notifications: NotificationSettings()
+            case .privacy: PrivacySettings()
+            case .advanced: AdvancedSettings()
+            case .about: AboutSettings()
+            }
         }
+        .pointingButtons()
     }
 }
 
 /// Settings → View (display preferences and Show icons)
 struct ViewSettings: View {
     @Environment(AppModel.self) private var model
+    @State private var showsMoreIcons = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var model = model
@@ -107,11 +114,37 @@ struct ViewSettings: View {
                 ForEach(ViewOptions.Times.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             Section {
-                Toggle(String(localized: "Show icons"), isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { model.settings.showIcons },
                     set: { on in Task { await model.update(SettingsPatch(showIcons: on)) } }
-                ))
+                )) {
+                    HStack(spacing: 6) {
+                        Button {
+                            withAnimation(Motion.expand(reduceMotion)) { showsMoreIcons.toggle() }
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(showsMoreIcons ? 90 : 0))
+                                .frame(width: 12, height: 16)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .clickable()
+                        .accessibilityLabel(showsMoreIcons ? String(localized: "Hide More") : String(localized: "Show More"))
+                        Text(String(localized: "Show icons"))
+                    }
+                }
                 .disabled(!model.icons.isAvailable)
+                if showsMoreIcons {
+                    Toggle(String(localized: "Fetch contributors' profile pictures"), isOn: Binding(
+                        get: { model.settings.contributorIcons },
+                        set: { on in Task { await model.update(SettingsPatch(contributorIcons: on)) } }
+                    ))
+                    .disabled(!model.settings.showIcons || model.hello?.ops.contains("avatar.get") != true)
+                    .help(String(localized: "From GitHub once a month"))
+                    .padding(.leading, 18)
+                }
             } footer: {
                 Text(String(localized: "Fetched through your proxy settings"))
                     .font(.caption)
@@ -130,6 +163,7 @@ struct ViewSettings: View {
             }
         }
         .formStyle(.grouped)
+        .toggleStyle(.pointingSwitch)
     }
 }
 
@@ -189,6 +223,7 @@ struct NotificationSettings: View {
             NotifySections()
         }
         .formStyle(.grouped)
+        .toggleStyle(.pointingSwitch)
         .task { await model.loadNotify() }
         .task { await permission.refresh() }
         // catches a change made in System Settings while this pane is open
@@ -251,6 +286,7 @@ struct PrivacySettings: View {
             }
         }
         .formStyle(.grouped)
+        .toggleStyle(.pointingSwitch)
         .task {
             await model.loadPrivacy()
             sync()
@@ -505,6 +541,7 @@ struct EncryptionSheet: View {
                 }
             }
             .formStyle(.columns)
+            .toggleStyle(.pointingCheckbox)
             if mismatchShown {
                 Text(String(localized: "The passphrases don't match.")).font(.caption).foregroundStyle(.red)
             } else if let error {
@@ -631,6 +668,7 @@ struct AdvancedSettings: View {
             }
         }
         .formStyle(.grouped)
+        .toggleStyle(.pointingSwitch)
         .onAppear { logExists = AppLog.shared.exists }
         .sheet(isPresented: $confirmingRemoval) { RemoveFromMacSheet() }
         .alert(
@@ -673,6 +711,7 @@ struct RemoveFromMacSheet: View {
             Text(String(localized: "This turns off Start at login, clears notifications, the saved key, app settings, caches, and logs."))
                 .fixedSize(horizontal: false, vertical: true)
             Toggle(String(localized: "Also delete my config and history"), isOn: $alsoData)
+                .toggleStyle(.pointingCheckbox)
                 .disabled(!removal.canRemoveData)
             if !removal.canRemoveData {
                 Text(String(localized: "This development build uses its own config and history, existing ones are kept."))
@@ -703,6 +742,8 @@ struct RemoveFromMacSheet: View {
 
 struct AboutSettings: View {
     @Environment(AppModel.self) private var model
+    @Environment(Updater.self) private var updater
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Form {
@@ -710,14 +751,14 @@ struct AboutSettings: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                 VStack(alignment: .leading) {
                     Text(String(localized: "Youpdated")).font(.title2).bold()
-                    Text(String(localized: "What changed in the things you follow")).foregroundStyle(.secondary)
+                    Text(String(localized: "A simple update tracker for games, apps, packages and more.")).foregroundStyle(.secondary)
                 }
             }
             LabeledContent(String(localized: "App version"), value: model.appVersion)
             LabeledContent(String(localized: "Engine version"), value: model.engineVersion ?? String(localized: "Not running"))
             Section(String(localized: "Updates")) {
                 if let update = model.appUpdate {
-                    LabeledContent(Wording.appUpdate(update.version)) { DownloadButton(update: update) }
+                    LabeledContent(Wording.appUpdate(update.version)) { UpdateButton(update: update) }
                 } else if model.sources.selfTarget != nil {
                     Label(String(localized: "Youpdated is up to date"), systemImage: "checkmark.circle")
                 } else if model.hidesSelfWatchSuggestions {
@@ -729,7 +770,28 @@ struct AboutSettings: View {
                 }
             }
             Section {
-                Link(String(localized: "Youpdated on GitHub"), destination: URL(string: "https://github.com/Void1-1/youpdated")!)
+                HStack {
+                    Button(String(localized: "Show Welcome…")) {
+                        openWindow(id: WindowID.welcome)
+                        NSApp.activate()
+                    }
+                    Spacer()
+                    Button(String(localized: "Release Notes for \(model.appVersion)…")) {
+                        updater.showWhatsNew(model: model)
+                        openWindow(id: WindowID.whatsNew)
+                        NSApp.activate()
+                    }
+                    .disabled(!model.inbox.loaded)
+                }
+                HStack {
+                    Link(String(localized: "Documentation"), destination: Links.docs)
+                        .buttonStyle(.hoverLink)
+                    Spacer()
+                    Link(destination: Links.repository) {
+                        GitHubLabel(title: String(localized: "Youpdated on GitHub"))
+                    }
+                    .buttonStyle(.hoverLink)
+                }
                 if let path = model.status?.configPath {
                     let shown = (path as NSString).abbreviatingWithTildeInPath
                     LabeledContent(String(localized: "Config")) {
@@ -740,12 +802,17 @@ struct AboutSettings: View {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
-                        .buttonStyle(.link)
+                        .buttonStyle(.hoverLink)
                     }
                     .help(shown)
                 }
             }
+            Section(String(localized: "Made by")) {
+                ContributorList()
+                StarCard()
+            }
         }
         .formStyle(.grouped)
+        .toggleStyle(.pointingSwitch)
     }
 }

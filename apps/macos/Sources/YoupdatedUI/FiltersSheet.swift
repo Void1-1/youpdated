@@ -98,6 +98,7 @@ private struct FiltersForm: View {
                 }
             }
             .formStyle(.columns)
+            .toggleStyle(.pointingCheckbox)
             .disabled(!filters.isEditable || filters.phase == .saving)
             .onChange(of: filters.draft) { filters.draftChanged() }
             if filters.editsVersions {
@@ -126,7 +127,6 @@ private struct FiltersForm: View {
                             + Text(verbatim: "  ")
                             + Text(String(localized: "\(pattern.count) recent")).foregroundStyle(.secondary)
                     }
-                    .toggleStyle(.checkbox)
                 }
                 LabeledContent(String(localized: "Custom pattern")) {
                     TextField(String(localized: "Custom pattern"), text: $filters.draft.custom,
@@ -182,6 +182,7 @@ private struct FiltersPreviewLine: View {
                     Image(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(.borderless)
+                .clickable()
                 .disabled(filters.isPreviewing)
                 .help(String(localized: "List versions again"))
                 .accessibilityLabel(String(localized: "List versions again"))

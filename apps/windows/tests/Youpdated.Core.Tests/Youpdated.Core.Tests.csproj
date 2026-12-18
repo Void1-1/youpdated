@@ -25,6 +25,7 @@
   <ItemGroup>
     <None Include="..\..\..\contract\v1\fixtures\**\*.json" LinkBase="contract\fixtures" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\shared\presentation-cases.json" Link="shared\presentation-cases.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\shared\contributors.json" Link="shared\contributors.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

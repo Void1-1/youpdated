@@ -1,0 +1,29 @@
+{
+  "description": "The Mac app's 0.12.0, from the update window",
+  "request": {
+    "id": 48,
+    "op": "app.release",
+    "tag": "app-macos-v0.12.0"
+  },
+  "events": [],
+  "reply": {
+    "id": 48,
+    "ok": true,
+    "release": {
+      "tag": "app-macos-v0.12.0",
+      "name": "Youpdated for Mac 0.12.0",
+      "notes": "Youpdated for Mac 0.12.0. Python isn't required.\n\n### New\n\n- **A welcome window** the first time it opens.\n- **Updates install themselves.** **Install and Relaunch** shows the release notes first, then replaces the app and opens the new one.\n\n### Fixed\n\n- Clicking an update in the menu bar opens it.\n\nIncludes engine 0.8.0.\n\n**SHA-256** of `Youpdated-0.12.0-macOS.dmg`: `5f0c8e2b9a4d7c1e3f6a8b0d2c4e6f8a1b3d5c7e9f0a2b4c6d8e0f1a3b5c7d9e`",
+      "url": "https://github.com/Void1-1/youpdated/releases/tag/app-macos-v0.12.0",
+      "published": "2026-12-20T17:00:00Z",
+      "prerelease": false,
+      "assets": [
+        {
+          "name": "Youpdated-0.12.0-macOS.dmg",
+          "url": "https://github.com/Void1-1/youpdated/releases/download/app-macos-v0.12.0/Youpdated-0.12.0-macOS.dmg",
+          "size": 48213504,
+          "sha256": "5f0c8e2b9a4d7c1e3f6a8b0d2c4e6f8a1b3d5c7e9f0a2b4c6d8e0f1a3b5c7d9e"
+        }
+      ]
+    }
+  }
+}

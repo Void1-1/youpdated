@@ -177,6 +177,8 @@ internal sealed class Shell : IShell
     public void Reveal(string path) =>
         Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { $"/select,{path}" }, UseShellExecute = false });
 
+    public void Start(ProcessStartInfo start) => Process.Start(start)?.Dispose();
+
     /// <summary>A Windows Settings page</summary>
     public static void OpenSettings(string page) =>
         Process.Start(new ProcessStartInfo(page) { UseShellExecute = true });

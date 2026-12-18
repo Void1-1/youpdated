@@ -50,7 +50,7 @@ public struct AddPanel: View {
                         window.showsAdd = false
                         window.choosesImport = true
                     }
-                    .buttonStyle(.link)
+                    .buttonStyle(.hoverLink)
                     .fixedSize()
                 }
                 Spacer(minLength: 0)
@@ -67,13 +67,16 @@ public struct AddPanel: View {
                 } else {
                     Button(add.waitsForConnection ? String(localized: "Follow Later") : String(localized: "Follow")) { follow() }
                         .buttonStyle(.borderedProminent)
+                        .clickable()
                         .keyboardShortcut(.defaultAction)
                         .disabled(!add.canFollow)
                 }
             }
         }
         .padding(large ? 20 : 16)
-        .frame(width: large ? 460 : 340)
+        .frame(width: large ? nil : 340)
+        .frame(maxWidth: large ? .infinity : nil)
+        .pointingButtons()
         .animation(Motion.expand(reduceMotion), value: add.choices)
         .animation(Motion.expand(reduceMotion), value: add.takesInstalled)
         .onAppear { focused = true }
@@ -160,6 +163,7 @@ private struct SourceChoices: View {
                         set: { isOn in if isOn { pick(source) } else { redraws += 1 } }
                     ))
                     .toggleStyle(.button)
+                    .clickable()
                 }
             }
             .id(redraws)

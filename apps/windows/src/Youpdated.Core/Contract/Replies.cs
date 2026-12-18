@@ -152,6 +152,20 @@ public sealed record EmptyReply;
 /// <summary><c>icon.get</c></summary>
 public sealed record IconReply(Icon? Icon);
 
+/// <summary><c>app.release</c>: one of the apps' releases, with its notes</summary>
+public sealed record AppReleaseReply(AppRelease Release);
+
+public sealed record AppRelease(
+    string Tag,
+    string Name,
+    string? Notes,
+    string? Url,
+    DateTimeOffset? Published,
+    bool Prerelease,
+    IReadOnlyList<AppReleaseAsset> Assets);
+
+public sealed record AppReleaseAsset(string Name, string Url, long? Size, string? Sha256);
+
 public sealed record ProgressEvent(string Event, int Done, int Of, TargetRef? Target = null, bool? Failed = null)
 {
     public const string Name = "progress";

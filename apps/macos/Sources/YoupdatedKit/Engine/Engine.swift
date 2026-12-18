@@ -278,6 +278,18 @@ public struct Engine: Sendable {
         return reply.icon
     }
 
+    /// A contributor's GitHub picture
+    public func avatar(github: String) async throws -> IconReply.Image? {
+        let reply: IconReply = try await client.call("avatar.get", Params.Avatar(github: github))
+        return reply.icon
+    }
+
+    /// An apps' release with its notes. Only when `hello.ops` has `app.release`
+    public func appRelease(tag: String) async throws -> AppRelease {
+        let reply: AppReleaseReply = try await client.call("app.release", Params.AppRelease(tag: tag))
+        return reply.release
+    }
+
     public func shutdown() async throws {
         let _: EmptyReply = try await client.call("shutdown")
     }
@@ -286,6 +298,7 @@ public struct Engine: Sendable {
 /// Request params. nil fields excluded
 enum Params {
     struct Hello: Encodable, Sendable { let client: ClientInfo }
+    struct AppRelease: Encodable, Sendable { let tag: String }
     struct Unlock: Encodable, Sendable {
         let passphrase: String?
         let key: String?
@@ -431,5 +444,6 @@ enum Params {
         let source: String
         let key: String
     }
+    struct Avatar: Encodable, Sendable { let github: String }
     struct ConfigInit: Encodable, Sendable { let selfWatch: Bool? }
 }

@@ -70,6 +70,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool ShowIcons { get; set; }
 
+    /// <summary>View → Show icons → Fetch contributors' profile pictures</summary>
+    [ObservableProperty]
+    public partial bool ContributorIcons { get; set; }
+
     /// <summary>View → Show Add to Youpdated buttons, kept by the engine as add_buttons</summary>
     [ObservableProperty]
     public partial bool AddButtons { get; set; }
@@ -446,6 +450,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             DigestTime = settings.Digest ?? SuggestedDigest;
             OsNotifications = settings.OsNotifications;
             ShowIcons = settings.ShowIcons;
+            ContributorIcons = settings.ContributorIcons;
             AddButtons = settings.AddButtons == true;
             CanSetAddButtons = settings.AddButtons is not null;
         }
@@ -489,6 +494,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnShowIconsChanged(bool value) =>
         Save(new SettingsPatch().ShowIcons(value));
+
+    partial void OnContributorIconsChanged(bool value) =>
+        Save(new SettingsPatch().ContributorIcons(value));
 
     partial void OnAddButtonsChanged(bool value) =>
         Save(new SettingsPatch().AddButtons(value));

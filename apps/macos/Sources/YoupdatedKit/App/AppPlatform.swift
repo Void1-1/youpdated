@@ -48,6 +48,22 @@ public final class AppDefaults {
         set { defaults.set(newValue, forKey: "launchedBefore") }
     }
 
+    /// The version that ran last, for What's New
+    public var lastVersion: String? {
+        get { defaults.string(forKey: "lastVersion") }
+        set { defaults.set(newValue, forKey: "lastVersion") }
+    }
+
+    public var pendingUpdate: String? {
+        get { defaults.string(forKey: "pendingUpdate") }
+        set { defaults.set(newValue, forKey: "pendingUpdate") }
+    }
+
+    public var downloadedInstaller: String? {
+        get { defaults.string(forKey: "downloadedInstaller") }
+        set { defaults.set(newValue, forKey: "downloadedInstaller") }
+    }
+
     /// Settings → Advanced
     public var hidesSelfWatchSuggestions: Bool {
         get { defaults.bool(forKey: "hidesSelfWatchSuggestions") }

@@ -81,6 +81,14 @@ struct FeedView: View {
                 }
             }
             .onAppear { focused = true }
+            .onChange(of: feed.revealing, initial: true) { _, id in
+                guard id != nil else { return }
+                Task { @MainActor in
+                    await Task.yield()
+                    guard let card = withAnimation(Motion.expand(reduceMotion), { feed.finishRevealing() }) else { return }
+                    withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(card.id, anchor: .top) }
+                }
+            }
         }
     }
 
@@ -129,7 +137,7 @@ struct FeedHeadingView: View {
                             Text(text).contentTransition(.numericText())
                         case .paused(let text):
                             Button(text) { Task { await model.resume() } }
-                                .buttonStyle(.link)
+                                .buttonStyle(.hoverLink)
                                 .help(String(localized: "Resume Checks"))
                         case .connection(let text):
                             Label(text, systemImage: "wifi.slash")
@@ -137,7 +145,7 @@ struct FeedHeadingView: View {
                                 .help(connectionHelp)
                         case .pending(let text):
                             Button(text) { window.showPending(model: model) }
-                                .buttonStyle(.link)
+                                .buttonStyle(.hoverLink)
                                 .help(String(localized: "Show in Following"))
                         }
                     }
@@ -166,6 +174,7 @@ struct FilterChip: View {
                 Image(systemName: "xmark.circle.fill")
             }
             .buttonStyle(.plain)
+            .clickable()
             .foregroundStyle(.secondary)
             .help(String(localized: "Show Everything"))
         }
@@ -199,6 +208,7 @@ struct FeedCardView: View {
             }
         }
         .contentShape(Rectangle())
+        .clickable()
         .onTapGesture {
             model.feed.showsSelection = false
             withAnimation(Motion.expand(reduceMotion)) { model.feed.toggle(card) }
@@ -353,6 +363,7 @@ struct UpcomingRow: View {
                 .fill(.primary.opacity(hovering ? 0.06 : 0))
         }
         .contentShape(Rectangle())
+        .clickable()
         .onTapGesture { model.inbox.open(item) }
         .onHover { inside in withAnimation(Motion.hover) { hovering = inside } }
         .help(item.due.map { Feed.dueExactly($0, calendar: model.calendar) } ?? item.title)
@@ -384,6 +395,7 @@ struct ExpandedCard: View {
                 Text(card.newest.title)
                 if let url = URL(string: card.newest.url) {
                     Link(card.newest.url, destination: url)
+                        .buttonStyle(.hoverLink)
                         .font(.callout)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -399,7 +411,7 @@ struct ExpandedCard: View {
                     HStack {
                         Spacer()
                         Button(String(localized: "Show Full Notes")) { showsAll = true }
-                            .buttonStyle(.link)
+                            .buttonStyle(.hoverLink)
                     }
                 }
             }
@@ -421,7 +433,7 @@ struct ExpandedCard: View {
                             } label: {
                                 Text("\(Feed.lead(item).text) · \(Feed.time(item.date, times: model.viewOptions.times, now: model.currentDate, calendar: model.calendar))")
                             }
-                            .buttonStyle(.link)
+                            .buttonStyle(.hoverLink)
                         }
                     }
                 }
@@ -435,6 +447,7 @@ struct ExpandedCard: View {
                     Label(String(localized: "Open"), systemImage: "arrow.up.right")
                 }
                 .buttonStyle(.borderedProminent)
+                .clickable()
                 Button(card.isUnread ? String(localized: "Mark Read") : String(localized: "Mark Unread")) {
                     Task { await model.feed.setRead(!card.isUnread, card) }
                 }
@@ -544,6 +557,7 @@ struct PriorityMenu: View {
         .onHover { inside in withAnimation(Motion.hover) { hovering = inside } }
         .menuStyle(.button)
         .buttonStyle(.plain)
+        .clickable()
         .menuIndicator(.hidden)
         .fixedSize()
         .help(PriorityStyle.label(priority))
@@ -624,34 +638,10 @@ struct SelfUpdateCard: View {
                 .foregroundStyle(Color.accentColor)
             Text(Wording.appUpdate(update.version)).font(.headline)
             Spacer(minLength: 8)
-            DownloadButton(update: update)
+            UpdateButton(update: update)
         }
         .padding(14)
         .cardSurface(tint: .accentColor)
-    }
-}
-
-struct DownloadButton: View {
-    let update: AppUpdate
-    @Environment(AppModel.self) private var model
-    @Environment(Downloader.self) private var downloader
-
-    var body: some View {
-        switch downloader.state {
-        case .downloading:
-            ProgressView().controlSize(.small)
-        case .failed(let message):
-            Button(String(localized: "Try Again")) { download() }
-                .help(message)
-        default:
-            Button(String(localized: "Download")) { download() }
-                .buttonStyle(.borderedProminent)
-        }
-    }
-
-    private func download() {
-        downloader.download(update)
-        Task { await model.inbox.mark(true, ids: [update.itemId]) }
     }
 }
 
@@ -668,6 +658,7 @@ struct SelfWatchOffer: View {
             Button(String(localized: "Not Now")) { Task { await model.declineSelfWatch() } }
             Button(String(localized: "Watch")) { Task { await model.watchSelf() } }
                 .buttonStyle(.borderedProminent)
+                .clickable()
         }
         .padding(14)
         .cardSurface()
@@ -687,35 +678,63 @@ struct FirstLaunchView: View {
     ]
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                Spacer(minLength: 24)
-                Image(systemName: "bell.badge")
-                    .font(.system(size: 40, weight: .regular))
-                    .foregroundStyle(Color.accentColor)
-                    .symbolRenderingMode(.hierarchical)
-                AddPanel(large: true)
-                    .cardSurface()
-                HStack(spacing: 8) {
-                    ForEach(Self.examples, id: \.2) { title, symbol, value in
-                        Button {
-                            model.add.fill(value)
-                        } label: {
-                            Label(title, systemImage: symbol)
-                                .font(.callout)
-                                .fixedSize()
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    if let update = model.appUpdate {
+                        SelfUpdateCard(update: update)
                     }
+                    VStack(spacing: 20) {
+                        Image(systemName: "bell.badge")
+                            .font(.system(size: 40, weight: .regular))
+                            .foregroundStyle(Color.accentColor)
+                            .symbolRenderingMode(.hierarchical)
+                        AddPanel(large: true)
+                            .cardSurface()
+                        examples
+                        Button(String(localized: "Import a File…")) { window.choosesImport = true }
+                            .buttonStyle(.hoverLink)
+                    }
+                    .padding(.vertical, 24)
+                    .frame(maxHeight: .infinity)
                 }
-                Button(String(localized: "Import a File…")) { window.choosesImport = true }
-                    .buttonStyle(.link)
-                Spacer(minLength: 24)
+                .padding(20)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            .padding(24)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
         }
+    }
+
+    private var examples: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Self.examples.indices, id: \.self) { example($0, fills: false) }
+            }
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                GridRow {
+                    example(0, fills: true)
+                    example(1, fills: true)
+                }
+                GridRow {
+                    example(2, fills: true)
+                    example(3, fills: true)
+                }
+            }
+        }
+    }
+
+    private func example(_ index: Int, fills: Bool) -> some View {
+        let (title, symbol, value) = Self.examples[index]
+        return Button {
+            model.add.fill(value)
+        } label: {
+            Label(title, systemImage: symbol)
+                .font(.callout)
+                .fixedSize()
+                .frame(maxWidth: fills ? .infinity : nil)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .clickable()
     }
 }

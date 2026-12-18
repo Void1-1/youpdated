@@ -17,6 +17,7 @@ public struct AppWindowView: View {
         @Bindable var window = window
         @Bindable var feed = model.feed
         content
+            .pointingButtons()
             .modifier(FilterField(shown: !locked, text: $feed.filter, focused: $filterFocused))
             .frame(minWidth: 460, minHeight: 480)
             .safeAreaInset(edge: .top, spacing: 0) { bars }
@@ -89,6 +90,7 @@ public struct AppWindowView: View {
             if model.needsUserAgentConfirmation {
                 SlimBar(symbol: "hand.raised", text: String(localized: "Checks paused: confirm Youpdated may name itself in requests.")) {
                     Link(String(localized: "Learn More"), destination: URL(string: "https://void1-1.github.io/youpdated/privacy/#user-agent")!)
+                        .buttonStyle(.hoverLink)
                     Button(String(localized: "Confirm…")) { confirmsUserAgent = true }
                 }
                 .userAgentConfirmation(isPresented: $confirmsUserAgent) {
@@ -98,6 +100,7 @@ public struct AppWindowView: View {
             if model.showsCLINotice {
                 SlimBar(symbol: "terminal", text: String(localized: "Checks are also running from the command line. Updates they find won't appear here.")) {
                     Link(String(localized: "Learn More"), destination: URL(string: "https://void1-1.github.io/youpdated/usage/")!)
+                        .buttonStyle(.hoverLink)
                     Button(String(localized: "OK")) { Task { await model.dismissCLINotice() } }
                 }
             }

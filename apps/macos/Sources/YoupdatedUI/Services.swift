@@ -120,55 +120,6 @@ public final class NotificationPermission {
     }
 }
 
-/// Fetches this platform's file from an app release and opens it
-@MainActor
-@Observable
-public final class Downloader {
-    public enum State: Equatable {
-        case idle
-        case downloading(String)
-        case done(URL)
-        case failed(String)
-    }
-
-    public private(set) var state: State = .idle
-
-    public init() {}
-
-    public func download(_ update: AppUpdate) {
-        if case .downloading = state { return }
-        state = .downloading(update.version)
-        Task {
-            do {
-                let (temporary, response) = try await URLSession.shared.download(from: update.downloadURL)
-                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                    throw URLError(.badServerResponse)
-                }
-                let downloads = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-                let destination = Self.unique(downloads.appending(path: AppUpdate.assetName(version: update.version)))
-                try FileManager.default.moveItem(at: temporary, to: destination)
-                state = .done(destination)
-                NSWorkspace.shared.open(destination)
-            } catch {
-                state = .failed(error.localizedDescription)
-                // the release page always has the file
-                if let page = update.releaseURL { NSWorkspace.shared.open(page) }
-            }
-        }
-    }
-
-    private static func unique(_ url: URL) -> URL {
-        var candidate = url
-        var index = 2
-        let base = url.deletingPathExtension().lastPathComponent
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = url.deletingLastPathComponent().appending(path: "\(base) \(index).\(url.pathExtension)")
-            index += 1
-        }
-        return candidate
-    }
-}
-
 /// Settings → Advanced → Remove Youpdated from this Mac
 @MainActor
 @Observable

@@ -26,6 +26,8 @@ public interface IMainWindow
     /// <summary>Open + flyout</summary>
     void OpenAdd();
 
+    Task<XamlRoot?> DialogRootAsync();
+
     void Close();
 }
 
@@ -97,6 +99,16 @@ internal sealed class AppController
             Show(AppPage.Updates);
             _window?.OpenAdd();
         };
+        app.UpdateRequested += update => _ = ShowDialogAsync(root => UpdateDialogs.ShowUpdateAsync(root, app, update, QuitAsync));
+        app.WhatsNewNeeded += () => _ = ShowDialogAsync(root => UpdateDialogs.ShowWhatsNewAsync(root, app));
+        app.UpdateFailed += version => _ = ShowDialogAsync(root => UpdateDialogs.ShowUpdateFailedAsync(root, app, version));
+        app.WelcomeNeeded += () => _ = ShowDialogAsync(async root =>
+        {
+            if (await UpdateDialogs.ShowWelcomeAsync(root, app))
+            {
+                StartFollowing();
+            }
+        });
         app.StartMenuOfferNeeded += () =>
         {
             if (!StartMenuShortcut.Exists)
@@ -127,7 +139,34 @@ internal sealed class AppController
         }
 
         await app.StartAsync();
+        if (app.LaunchOutcome is not LaunchHistory.Outcome.Nothing)
+        {
+            TryPlatform(() =>
+            {
+                foreach (var folder in AppInstall.Leftovers(AppContext.BaseDirectory))
+                {
+                    Directory.Delete(folder, recursive: true);
+                }
+            });
+        }
         await OnActivatedAsync(activation, launch: true);
+    }
+
+    /// <summary>The window up, then <paramref name="show"/> in it</summary>
+    private async Task ShowDialogAsync(Func<XamlRoot, Task> show)
+    {
+        Show(AppPage.Updates);
+        if (_window is { } window && await window.DialogRootAsync() is { } root)
+        {
+            await show(root);
+        }
+    }
+
+    /// <summary>The welcome's Start Following: the Add field</summary>
+    public void StartFollowing()
+    {
+        Show(AppPage.Updates);
+        _window?.OpenAdd();
     }
 
     public void Show(AppPage page)

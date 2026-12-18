@@ -245,25 +245,12 @@ public sealed partial class FeedView : UserControl
         }
     }
 
-    private async void OnDownload(object sender, RoutedEventArgs e)
+    /// <summary>Software Update: the notes, then Install and Restart</summary>
+    private void OnDownload(object sender, RoutedEventArgs e)
     {
-        if (_app is not { } app || app.Feed.SelfUpdate is not { } update)
+        if (_app is { } app && app.Feed.SelfUpdate is { } update)
         {
-            return;
-        }
-        DownloadButton.IsEnabled = false;
-        try
-        {
-            await app.DownloadUpdateAsync(update);
-        }
-        catch (HttpRequestException)
-        {
-            // The release page has the file
-            new Platform.Shell().OpenUrl(update.ReleaseUrl);
-        }
-        finally
-        {
-            DownloadButton.IsEnabled = true;
+            app.RequestUpdate(update);
         }
     }
 }

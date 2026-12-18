@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import EllipsisType
+from urllib.parse import quote
 from typing import IO, Any, Callable, Iterator
 
 import yaml
@@ -69,7 +70,7 @@ from .models import RunError, Target, TitleRules, Update, clean_text
 from .registry import all_aliases, all_sources, canonical_name, get_source
 from .runner import RunResult, _split_entry_rules, build_targets, record, run
 from .sources.base import ConfigEntryError, is_versioned, item_noun, parse_iso, skip_tags
-from .state import LAST_RUN_CLIENT, State, StateBusy, StateError, inbox_id, stamp, state_lock, upcoming_id
+from .state import CONTRIBUTOR_ICONS, LAST_RUN_CLIENT, State, StateBusy, StateError, inbox_id, stamp, state_lock, upcoming_id
 from .versions import (
     ANY_BUMP,
     BUMPS,
@@ -120,8 +121,10 @@ OPS = (
     "filters.preview",
     "problems.list",
     "icon.get",
+    "avatar.get",
     "digest.send",
     "snapshot.write",
+    "app.release",
     "config.init",
     "shutdown",
 )
@@ -156,6 +159,9 @@ SELF_WATCH: dict[str, Any] = {
     "versions": {"match": _APP_TAGS},
 }
 _SELF_TARGET = ("git", "github.com/void1-1/youpdated")
+_APP_RELEASE_TAG = re.compile(r"app-(?:macos|windows)-v[0-9][0-9A-Za-z.\-]*")
+# "**SHA-256** of `Youpdated-0.11.0-macOS.dmg`: `<hex>`"
+_NOTES_SHA256 = re.compile(r"`([^`\s]+)`\s*:\s*`([0-9a-fA-F]{64})`")
 
 STARTER_CONFIG = f"""\
 # Written by the Youpdated app. Edit with the app or `youpdated add`;
@@ -191,7 +197,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "cli_notice_shown": False,
     "show_icons": False,
     "add_buttons": False,
+    # the apps' contributors' GitHub pictures, for About and the welcome: turned on and off with show_icons,
+    # and can be turned off alone. Off by default, as github.com may be no source the user follows
+    "contributor_icons": False,
 }
+# GitHub's rule for logins: letters, digits, and single hyphens, not at either end
+_GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 _DIGEST_TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # A package-like name, which `targets.preview` offers to every source that reads it
 _NAME_RE = re.compile(r"^[\w@][\w.@/+-]*$")
@@ -1733,11 +1744,15 @@ class Engine:
                     raise _bad("digest_time must be HH:MM, or null for no digest")
             elif not isinstance(value, bool):
                 raise _bad(f"{name} must be true or false")
+        if "show_icons" in patch:
+            patch = {"contributor_icons": patch["show_icons"], **patch}
         with self._history() as state:
             for name, value in patch.items():
                 state.cache_set("app", name, json.dumps(value, separators=(",", ":")))
             if patch.get("show_icons") is False:
                 state.clear_icons()
+            elif patch.get("contributor_icons") is False:
+                state.clear_icons(CONTRIBUTOR_ICONS)
             if patch.get("add_buttons") is False:
                 state.clear_adds()
             return {"settings": self._settings(state)}
@@ -2073,6 +2088,75 @@ class Engine:
         mime, data = found
         return {"icon": {"mime": mime, "data": base64.b64encode(data).decode("ascii")}}
 
+    def op_avatar_get(self, p: _Params) -> dict[str, Any]:
+        login = p.get("github", "str", required=True).strip()
+        p.done()
+        if not _GITHUB_LOGIN.fullmatch(login):
+            raise _bad(f"`{login}` isn't a GitHub username")
+        key = login.lower()
+        with self._history() as state:
+            settings = self._settings(state)
+            if not (settings["show_icons"] and settings["contributor_icons"]):
+                return {"icon": None}
+            kept = state.icon(CONTRIBUTOR_ICONS, key)
+            due = bool(state.icons_due([(CONTRIBUTOR_ICONS, key)], icons.REFRESH, icons.RETRY))
+        if due:
+            kept = self._fetch_avatar(login, key, kept)
+        if kept is None:
+            return {"icon": None}
+        mime, data = kept
+        return {"icon": {"mime": mime, "data": base64.b64encode(data).decode("ascii")}}
+
+    def _fetch_avatar(self, login: str, key: str, kept: tuple[str, bytes] | None) -> tuple[str, bytes] | None:
+        """The picture from GitHub, through the configured client, saved; ``kept`` if it can't be fetched"""
+        config = self._config()
+        if self._names_itself(config) and not self._named_ua_confirmed(config):
+            return kept
+        with Client(config.privacy) as client:
+            try:
+                found = icons.fetch(f"https://github.com/{quote(login, safe='')}.png?size=128", client)
+            except Exception:
+                found = None
+            offline = client.unreachable
+        if found is None:
+            if offline or kept is not None:
+                return kept
+        picture = None if found is None else (found.mime, found.data)
+        try:
+            with self._history(config) as state:
+                state.set_icon(CONTRIBUTOR_ICONS, key, picture)
+        except StateError:
+            pass
+        return picture
+
+    def op_app_release(self, p: _Params) -> dict[str, Any]:
+        tag = p.get("tag", "str", required=True).strip()
+        p.done()
+        if not _APP_RELEASE_TAG.fullmatch(tag):
+            raise _bad(f"`{tag}` isn't an app release tag: expected app-macos-v<version> or app-windows-v<version>")
+        config = self._config()
+        targets, _ = build_targets(config)
+        target = next((t for t in targets if (t.source, t.key.lower()) == _SELF_TARGET), None)
+        if target is None:
+            raise ApiError("not_found", f"not watching {SELF_WATCH['repo']}, so its releases aren't looked up")
+        self._require_named_ua_confirmed(config)
+        token_env = target.params.get("token_env")
+        token = os.environ.get(token_env) if token_env else None
+        headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        url = f"https://api.github.com/repos/{SELF_WATCH['repo']}/releases/tags/{tag}"
+        with Client(config.privacy) as client:
+            try:
+                fetched = client.get(url, headers=headers, soft_statuses=(404,))
+            except Exception as exc:
+                if client.unreachable:
+                    raise ApiError("unreachable", f"couldn't connect to look up {tag}: {exc}") from exc
+                raise ApiError("not_found", f"couldn't look up {tag}: {exc}") from exc
+        if fetched is None or fetched.status == 404:
+            raise ApiError("not_found", f"{SELF_WATCH['repo']} has no release {tag}")
+        return {"release": _app_release(fetched.json(), tag)}
+
     def _icons_due(self, state: State, targets: list[Target]) -> list[Target]:
         """Up to ``icons.PER_CHECK`` targets with no icon, or an old one"""
         sources = all_sources()
@@ -2334,6 +2418,47 @@ def _alerts(
     if normal:
         alerts.append({"priority": "normal", "target": None, "item_ids": _ids(normal)})
     return alerts
+
+
+def _app_release(data: Any, tag: str) -> dict[str, Any]:
+    """`app.release`'s reply from GitHub's release JSON"""
+    if not isinstance(data, dict):
+        raise ApiError("not_found", f"GitHub's answer for {tag} wasn't a release")
+    notes = data.get("body") if isinstance(data.get("body"), str) else None
+    listed = {name: digest.lower() for name, digest in _NOTES_SHA256.findall(notes or "")}
+    assets = []
+    for asset in data.get("assets") or []:
+        if not isinstance(asset, dict) or not isinstance(asset.get("name"), str):
+            continue
+        name = asset["name"]
+        url = asset.get("browser_download_url")
+        if not isinstance(url, str) or not url.startswith("https://"):
+            continue
+        digest = asset.get("digest")
+        sha256 = (
+            digest[len("sha256:"):].lower()
+            if isinstance(digest, str) and re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)
+            else listed.get(name)
+        )
+        size = asset.get("size")
+        assets.append({
+            "name": name,
+            "url": url,
+            "size": size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None,
+            "sha256": sha256,
+        })
+    published = parse_iso(data.get("published_at")) if isinstance(data.get("published_at"), str) else None
+    name = data.get("name")
+    page = data.get("html_url")
+    return {
+        "tag": tag,
+        "name": name.strip() if isinstance(name, str) and name.strip() else tag,
+        "notes": notes.replace("\r\n", "\n").strip() or None if notes else None,
+        "url": page if isinstance(page, str) and page.startswith("https://") else None,
+        "published": stamp(published) if published else None,
+        "prerelease": data.get("prerelease") is True,
+        "assets": assets,
+    }
 
 
 _HANDLERS: dict[str, Callable[[Engine, _Params], dict[str, Any]]] = {

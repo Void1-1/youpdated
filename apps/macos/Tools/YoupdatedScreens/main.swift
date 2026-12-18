@@ -110,7 +110,7 @@ func render(
 @MainActor
 func run() async throws {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-    let downloader = Downloader()
+    let updater = Updater()
 
     // the feed, with cpython expanded
     let (feedModel, _) = await makeModel(replies: ["inbox.list": inboxWithNotes()])
@@ -124,14 +124,14 @@ func run() async throws {
         if let card = cpython() { feedModel.feed.expand(card) }
     }
     try await render("feed-expanded", size: CGSize(width: 600, height: 860), after: expand) {
-        AppWindowView().environment(feedModel).environment(feedWindow).environment(downloader)
+        AppWindowView().environment(feedModel).environment(feedWindow).environment(updater)
     }
 
     // the feed in Compact density
     let (compactModel, _) = await makeModel(replies: ["inbox.list": inboxWithNotes()])
     compactModel.viewOptions.density = .compact
     try await render("feed-compact", size: CGSize(width: 600, height: 560)) {
-        AppWindowView().environment(compactModel).environment(WindowState()).environment(downloader)
+        AppWindowView().environment(compactModel).environment(WindowState()).environment(updater)
     }
 
     // Settings → View
@@ -161,7 +161,7 @@ func run() async throws {
         quietModel.feed.showOnly(quiet.ref)
     }
     try await render("feed-quiet-target", size: CGSize(width: 600, height: 360)) {
-        AppWindowView().environment(quietModel).environment(WindowState()).environment(downloader)
+        AppWindowView().environment(quietModel).environment(WindowState()).environment(updater)
     }
 
     // Following
@@ -169,14 +169,14 @@ func run() async throws {
     followingWindow.mode = .following
     let (followingModel, _) = await makeModel()
     try await render("following", size: CGSize(width: 600, height: 640)) {
-        AppWindowView().environment(followingModel).environment(followingWindow).environment(downloader)
+        AppWindowView().environment(followingModel).environment(followingWindow).environment(updater)
     }
 
     // the Filters sheet
     let (filtersModel, _) = await makeModel()
     if let own = filtersModel.sources.selfTarget {
         try await render("filters-sheet", size: CGSize(width: 440, height: 520), toolbar: false) {
-            FiltersSheet(target: own).environment(filtersModel).environment(downloader)
+            FiltersSheet(target: own).environment(filtersModel).environment(updater)
                 .background(Color(nsColor: .windowBackgroundColor))
         }
     }
@@ -186,7 +186,7 @@ func run() async throws {
     addModel.add.fill("https://github.com/python/cpython")
     try await Task.sleep(for: .milliseconds(300))
     try await render("add-popover", size: CGSize(width: 360, height: 330), toolbar: false) {
-        AddPanel().environment(addModel).environment(WindowState()).environment(downloader)
+        AddPanel().environment(addModel).environment(WindowState()).environment(updater)
             .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -200,7 +200,7 @@ func run() async throws {
     choiceEngine.answer("targets.preview", with: fixtureReply("targets.preview/picked"))
     await choiceModel.add.pick("npm")
     try await render("add-ambiguous", size: CGSize(width: 360, height: 360), toolbar: false) {
-        AddPanel().environment(choiceModel).environment(WindowState()).environment(downloader)
+        AddPanel().environment(choiceModel).environment(WindowState()).environment(updater)
             .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -213,13 +213,13 @@ func run() async throws {
     manyModel.add.fill("com.foo.bar")
     try await Task.sleep(for: .milliseconds(300))
     try await render("add-many-choices", size: CGSize(width: 360, height: 260), toolbar: false) {
-        AddPanel().environment(manyModel).environment(WindowState()).environment(downloader)
+        AddPanel().environment(manyModel).environment(WindowState()).environment(updater)
             .background(Color(nsColor: .windowBackgroundColor))
     }
     manyEngine.answer("targets.preview", with: fixtureReply("targets.preview/picked"))
     await manyModel.add.pick("npm")
     try await render("add-many-picked", size: CGSize(width: 360, height: 400), toolbar: false) {
-        AddPanel().environment(manyModel).environment(WindowState()).environment(downloader)
+        AddPanel().environment(manyModel).environment(WindowState()).environment(updater)
             .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -230,17 +230,17 @@ func run() async throws {
         "targets.preview": fixtureReply("targets.preview/unreachable"),
     ], network: false)
     try await render("offline", size: CGSize(width: 600, height: 420)) {
-        AppWindowView().environment(offlineModel).environment(WindowState()).environment(downloader)
+        AppWindowView().environment(offlineModel).environment(WindowState()).environment(updater)
     }
     let pendingWindow = WindowState()
     pendingWindow.mode = .following
     try await render("offline-pending", size: CGSize(width: 600, height: 420)) {
-        AppWindowView().environment(offlineModel).environment(pendingWindow).environment(downloader)
+        AppWindowView().environment(offlineModel).environment(pendingWindow).environment(updater)
     }
     offlineModel.add.fill("wget")
     try await Task.sleep(for: .milliseconds(300))
     try await render("offline-add", size: CGSize(width: 360, height: 330), toolbar: false) {
-        AddPanel().environment(offlineModel).environment(WindowState()).environment(downloader)
+        AddPanel().environment(offlineModel).environment(WindowState()).environment(updater)
             .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -252,15 +252,80 @@ func run() async throws {
         "inbox.list": ["ok": true, "items": [], "cursor": NSNull(), "total": 0, "unread": 0],
         "problems.list": ["ok": true, "problems": [], "checked_at": NSNull()],
     ])
-    try await render("first-launch", size: CGSize(width: 600, height: 640)) {
-        AppWindowView().environment(firstModel).environment(WindowState()).environment(downloader)
+    let (welcomeModel, _) = await makeModel()
+    for page in Bundle.main.bundleIdentifier == nil ? [0, 1, 3] : [0, 1, 2, 3] {
+        try await render("welcome-\(page + 1)", size: CGSize(width: 560, height: 548), title: "") {
+            WelcomeView(page: page) {}
+                .environment(welcomeModel).environment(LoginItem()).environment(NotificationPermission())
+        }
+    }
+
+    // Software Update, with notes from app.release
+    let (updateModel, _) = await makeModel()
+    let update = AppUpdate(
+        version: "0.12.0", tag: "app-macos-v0.12.0", itemId: "i_update", releaseURL: nil,
+        downloadURL: URL(string: "https://github.com/Void1-1/youpdated/releases/download/app-macos-v0.12.0/Youpdated-0.12.0-macOS.dmg")!,
+        notes: nil, published: nil)
+    let bundle = scratch.appending(path: "Applications/Youpdated.app")
+    try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+    let installer = Updater(bundle: bundle, development: false)
+    installer.prepare(update, model: updateModel)
+    try await render("software-update", size: UpdateWindow.size, title: "Software Update") {
+        UpdateWindowView().environment(updateModel).environment(installer)
+    }
+    let developer = Updater(bundle: bundle, development: true)
+    developer.prepare(update, model: updateModel)
+    try await render("software-update-development", size: UpdateWindow.size, title: "Software Update") {
+        UpdateWindowView().environment(updateModel).environment(developer)
+    }
+    var privacy = fixtureReply("privacy.get/ok")
+    var options = privacy["privacy"] as! [String: Any]
+    options["proxy"] = "socks5://me:secret@127.0.0.1:9050"
+    privacy["privacy"] = options
+    let (proxiedModel, _) = await makeModel(replies: ["privacy.get": privacy])
+    await proxiedModel.loadPrivacy()
+    let failing = Updater(bundle: bundle, development: false)
+    failing.prepare(update, model: proxiedModel)
+    try await Task.sleep(for: .milliseconds(300))
+    failing.install(model: proxiedModel)
+    try await render("software-update-failed", size: UpdateWindow.size, title: "Software Update") {
+        UpdateWindowView().environment(proxiedModel).environment(failing)
+    }
+    updater.prepare(update, model: updateModel)
+    updater.showWhatsNew(model: updateModel)
+    try await render("whats-new", size: UpdateWindow.size, title: "What's New") {
+        WhatsNewView().environment(updater)
+    }
+
+    try await render("first-launch", size: CGSize(width: 560, height: 720)) {
+        AppWindowView().environment(firstModel).environment(WindowState()).environment(updater)
+    }
+    try await render("first-launch-smallest", size: CGSize(width: 460, height: 480)) {
+        AppWindowView().environment(firstModel).environment(WindowState()).environment(updater)
+    }
+
+    var inbox = inboxWithNotes()
+    var items = inbox["items"] as! [[String: Any]]
+    if let index = items.firstIndex(where: { $0["starred"] as? Bool == true }) {
+        items[index]["title"] = "app-macos-v1.1.0"
+        items[index]["version"] = "app-macos-v1.1.0"
+        items[index]["url"] = "https://github.com/Void1-1/youpdated/releases/tag/app-macos-v1.1.0"
+        items[index]["read"] = false
+    }
+    inbox["items"] = items
+    let (selfModel, _) = await makeModel(replies: ["inbox.list": inbox])
+    try await render("feed-app-update", size: CGSize(width: 600, height: 560)) {
+        AppWindowView().environment(selfModel).environment(WindowState()).environment(updater)
+    }
+    try await render("settings-about", size: CGSize(width: 520, height: 960), title: "About") {
+        SettingsPaneView(.about).environment(selfModel).environment(updater).frame(width: 480).padding(20)
     }
 
     // locked
     let locked = fixtureReply("status/locked")
     let (lockedModel, _) = await makeModel(replies: ["status": locked])
     try await render("locked", size: CGSize(width: 600, height: 560)) {
-        AppWindowView().environment(lockedModel).environment(WindowState()).environment(downloader)
+        AppWindowView().environment(lockedModel).environment(WindowState()).environment(updater)
     }
 }
 

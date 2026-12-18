@@ -45,6 +45,7 @@ namespace Youpdated.Core.Contract;
 [JsonSerializable(typeof(ConfigInitReply))]
 [JsonSerializable(typeof(EmptyReply))]
 [JsonSerializable(typeof(IconReply))]
+[JsonSerializable(typeof(AppReleaseReply))]
 [JsonSerializable(typeof(ProgressEvent))]
 [JsonSerializable(typeof(IconEvent))]
 [JsonSerializable(typeof(EngineError))]
@@ -124,6 +125,12 @@ public sealed class SettingsPatch
     public SettingsPatch ShowIcons(bool on)
     {
         _fields["show_icons"] = on;
+        return this;
+    }
+
+    public SettingsPatch ContributorIcons(bool on)
+    {
+        _fields["contributor_icons"] = on;
         return this;
     }
 

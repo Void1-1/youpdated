@@ -101,6 +101,10 @@ public static partial class Notes
         return blocks;
     }
 
+    /// <summary>An app release's notes without the checksum line</summary>
+    public static IReadOnlyList<NoteBlock> ReleaseNotes(string? markdown) =>
+        [.. Parse(markdown).Where(block => !string.Concat(block.Spans.Select(span => span.Text)).TrimStart().StartsWith("SHA-256 of ", StringComparison.Ordinal))];
+
     /// <summary>The first blocks of the notes</summary>
     public static NotesPreview Preview(string? markdown, int blocks = PreviewBlocks)
     {

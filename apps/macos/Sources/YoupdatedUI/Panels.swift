@@ -118,6 +118,7 @@ struct ImportSheet: View {
                             Task { await model.sources.confirmImport() }
                         }
                         .buttonStyle(.borderedProminent)
+                        .clickable()
                         .keyboardShortcut(.defaultAction)
                         .disabled(preview.count == 0)
                     }
@@ -195,6 +196,7 @@ struct LockedView: View {
                 .onSubmit(unlock)
             if model.supportsKeys {
                 Toggle(String(localized: "Remember on this computer"), isOn: $remember)
+                    .toggleStyle(.pointingCheckbox)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .help(String(localized: "Stores a key to unlock Youpdated in your keychain. Not the passphrase"))
             }
@@ -220,6 +222,7 @@ struct LockedView: View {
                 if working { ProgressView().controlSize(.small) }
                 Button(String(localized: "Unlock"), action: unlock)
                     .buttonStyle(.borderedProminent)
+                    .clickable()
                     .keyboardShortcut(.defaultAction)
                     .disabled(passphrase.isEmpty || working)
             }

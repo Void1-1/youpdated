@@ -25,21 +25,17 @@ func draw() {
 
   let y = height - iconY
   let start = leftX + 92, end = rightX - 92
-  let shaft = NSBezierPath()
-  shaft.lineWidth = 5
-  shaft.lineCapStyle = .round
-  shaft.move(to: NSPoint(x: start, y: y))
-  shaft.line(to: NSPoint(x: end - 8, y: y))
+  let path = NSBezierPath()
+  path.lineWidth = 5
+  path.lineCapStyle = .round
+  path.lineJoinStyle = .round
+  path.move(to: NSPoint(x: start, y: y))
+  path.line(to: NSPoint(x: end, y: y))
+  path.move(to: NSPoint(x: end - 18, y: y + 16))
+  path.line(to: NSPoint(x: end, y: y))
+  path.line(to: NSPoint(x: end - 18, y: y - 16))
   arrow.setStroke()
-  shaft.stroke()
-  let head = NSBezierPath()
-  head.lineWidth = 5
-  head.lineCapStyle = .round
-  head.lineJoinStyle = .round
-  head.move(to: NSPoint(x: end - 18, y: y + 16))
-  head.line(to: NSPoint(x: end, y: y))
-  head.line(to: NSPoint(x: end - 18, y: y - 16))
-  head.stroke()
+  path.stroke()
 
   // The app isn't notarized (docs/macos-app.md), so first launch needs the following
   text("The first time you open Youpdated, macOS can’t verify it.\nClick Done, then Open Anyway in System Settings → Privacy & Security.",

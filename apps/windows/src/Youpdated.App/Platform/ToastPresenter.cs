@@ -159,7 +159,7 @@ internal sealed class ToastPresenter : INotificationPresenter
         var actions = new XElement("actions");
         if (update is not null)
         {
-            actions.Add(Button(Text.Get("ToastDownload"), Arguments("download"), foreground: false));
+            actions.Add(Button(Text.Get("ToastDownload"), Arguments("download"), foreground: true));
         }
         else
         {
