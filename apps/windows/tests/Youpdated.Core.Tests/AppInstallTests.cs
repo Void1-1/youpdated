@@ -156,10 +156,13 @@ public sealed class AppInstallTests : IDisposable
 
         using var gone = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(standIn) { UseShellExecute = false, RedirectStandardOutput = true })!;
         await gone.WaitForExitAsync(TestContext.Current.CancellationToken);
-        using var swap = System.Diagnostics.Process.Start(AppInstall.RelaunchCommand(script, gone.Id, app, staged, work))!;
+        var start = AppInstall.RelaunchCommand(script, gone.Id, app, staged, work);
+        start.RedirectStandardError = true;
+        using var swap = System.Diagnostics.Process.Start(start)!;
+        var errors = await swap.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
         await swap.WaitForExitAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(0, swap.ExitCode);
+        Assert.True(swap.ExitCode == 0, $"The script exited with {swap.ExitCode}: {errors}");
         Assert.Equal("new", File.ReadAllText(Path.Combine(app, "marker")));
         Assert.False(Directory.Exists(staged.Root));
         Assert.False(Directory.Exists(work));

@@ -143,7 +143,8 @@ public static class AppInstall
         $ErrorActionPreference = 'Stop'
         Wait-Process -Id $AppPid -Timeout 60 -ErrorAction SilentlyContinue
         if (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) { exit 1 }
-        $parent = Split-Path -LiteralPath $App -Parent
+        # Windows PowerShell's Split-Path can't take -LiteralPath with -Parent or -Leaf
+        $parent = [System.IO.Path]::GetDirectoryName($App)
         $previous = Join-Path $parent '.Youpdated-previous'
         Remove-Item -LiteralPath $previous -Recurse -Force -ErrorAction SilentlyContinue
         $moved = $false
@@ -152,7 +153,7 @@ public static class AppInstall
         }
         if ($moved) {
             try { Move-Item -LiteralPath $Staged -Destination $App }
-            catch { Rename-Item -LiteralPath $previous -NewName (Split-Path -Leaf $App) }
+            catch { Rename-Item -LiteralPath $previous -NewName ([System.IO.Path]::GetFileName($App)) }
         }
         $exe = Join-Path $App 'Youpdated.exe'
         # the old copy goes only once an app is back in place
@@ -161,6 +162,9 @@ public static class AppInstall
             Remove-Item -LiteralPath $previous -Recurse -Force -ErrorAction SilentlyContinue
         }
         Remove-Item -LiteralPath $Staging -Recurse -Force -ErrorAction SilentlyContinue
+        # this started in $Work, and neither PowerShell nor Windows deletes the folder it's in
+        Set-Location -LiteralPath ([System.IO.Path]::GetTempPath())
+        [System.IO.Directory]::SetCurrentDirectory([System.IO.Path]::GetTempPath())
         Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
         """;
 
