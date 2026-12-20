@@ -518,14 +518,14 @@ struct NoteBlockView: View {
     var body: some View {
         switch block.kind {
         case .heading:
-            Text(markdown).font(.subheadline.weight(.semibold))
+            LinkedText(text: markdown).font(.subheadline.weight(.semibold))
         case .bullet:
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("•").foregroundStyle(.secondary).accessibilityHidden(true)
-                Text(markdown)
+                LinkedText(text: markdown)
             }
         case .paragraph:
-            Text(markdown)
+            LinkedText(text: markdown)
         }
     }
 
