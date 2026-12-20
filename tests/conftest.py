@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -5,7 +6,10 @@ import pytest
 
 from youpdated import registry
 from youpdated.config import PrivacyConfig
+from youpdated.configs import CONFIG_ENV
 from youpdated.http import Client
+from youpdated.keystore import is_unlocking_env
+from youpdated.notify import SECRET_ENV
 from youpdated.sources.base import Source
 from youpdated.state import State
 
@@ -49,6 +53,14 @@ def client(state):
     with Client(privacy, state) as c:
         c.retry_backoff = 0  # don't spend real seconds testing retry paths
         yield c
+
+
+@pytest.fixture(autouse=True)
+def _no_real_environment(monkeypatch):
+    """Developer tokens and setup: with GITHUB_TOKEN exported, `git` asks the API, which tests don't mock"""
+    for name in list(os.environ):
+        if name.upper() in (*SECRET_ENV, CONFIG_ENV) or is_unlocking_env(name):
+            monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)

@@ -12,7 +12,7 @@ from youpdated.cli import main
 
 PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
 # For working on Youpdated and not for using it
-NOT_LISTED = {"dev", "publish"}
+NOT_LISTED = {"dev", "publish", "lint"}
 
 
 @pytest.fixture

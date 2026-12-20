@@ -380,7 +380,9 @@ internal static class UpdateDialogs
         icon.VerticalAlignment = VerticalAlignment.Center;
         content.Children.Add(icon);
         content.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
-        return new HyperlinkButton { Content = content, NavigateUri = new Uri(url), Padding = new Thickness(0) };
+        var link = new HyperlinkButton { Content = content, NavigateUri = new Uri(url), Padding = new Thickness(0) };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(link, text);
+        return link;
     }
 
     /// <summary>"Made by": the people in apps/shared/contributors.json</summary>

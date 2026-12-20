@@ -1,6 +1,7 @@
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -145,12 +146,22 @@ public sealed class FollowingRowView : UserControl
         AutomationProperties.SetName(this, target.Display);
     }
 
+    protected override AutomationPeer OnCreateAutomationPeer() => new FollowingRowPeer(this);
+
     /// <summary>Selecting a row filters Updates to that target</summary>
-    private void OnTapped(object sender, TappedRoutedEventArgs e)
+    internal void ShowUpdates()
     {
-        if (Row is { } row && App is { } app && !InButton(e.OriginalSource as DependencyObject))
+        if (Row is { } row && App is { } app)
         {
             app.Following.Select(row.Target);
+        }
+    }
+
+    private void OnTapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (!InButton(e.OriginalSource as DependencyObject))
+        {
+            ShowUpdates();
         }
     }
 

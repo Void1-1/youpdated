@@ -4,7 +4,7 @@ By default the config and the history database are plain files. Anyone with your
 
 ```sh
 youpdated extras install encryption   # adds `cryptography`, not needed otherwise
-youpdated encrypt                     # `set-encrypted` also works
+youpdated encrypt
 ```
 
 In the Mac and Windows apps it's **Settings → Privacy → Encryption**, which can also change the passphrase or turn encryption off. The apps' engine includes `cryptography`.
