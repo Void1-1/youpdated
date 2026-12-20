@@ -111,7 +111,7 @@ def test_names_are_not_case_sensitive(app):
 
 
 def test_a_path_is_used_as_before_with_the_default_history(app, tmp_path):
-    path = write_config(tmp_path / "other.yaml")
+    write_config(tmp_path / "other.yaml")
     selected = select("./other.yaml")
 
     assert selected.config == Path("other.yaml")

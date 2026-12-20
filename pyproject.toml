@@ -63,6 +63,7 @@ keyring = ["cryptography>=42.0", "keyring>=25"]
 scanning = ["youpdated-scanning>=0.1"]
 dev = ["pytest>=8.0", "respx>=0.21", "cryptography>=42.0", "jsonschema>=4.18"]
 publish = ["build>=1.2", "twine>=5.0"]
+lint = ["pyright==1.1.414", "ruff==0.17.8"]
 
 [project.urls]
 Homepage = "https://github.com/Void1-1/youpdated"
@@ -82,6 +83,13 @@ youpdated = ["py.typed"]
 
 [tool.pyright]
 exclude = ["**/build", "**/node_modules", "**/__pycache__", "**/.*"]
+
+# Only mistakes, not style
+[tool.ruff.lint]
+select = ["E9", "F", "RUF034"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/test_unversioned.py" = ["F811"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

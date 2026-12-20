@@ -450,7 +450,7 @@ def _agrees(other: Found, winner: Found) -> bool:
     """If ``other`` is ``winner``"""
     if other.key == winner.key:
         return True
-    (numbers, marker), (series, other_marker) = winner.key, other.key
+    (numbers, _), (series, other_marker) = winner.key, other.key
     return not other_marker and numbers[: len(series)] == series
 
 

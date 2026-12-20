@@ -8,7 +8,7 @@ pip install youpdated                 # add youpdated[encryption] for encrypted 
 
 ## What you can rely on
 
-Only names in `youpdated.__all__`, imported from `youpdated` itself, are the library API, along with the names in `youpdated.crypto.__all__` described in [Encryption](encryption.md#using-it-as-a-module). They follow [semantic versioning](https://semver.org/): a breaking change to anything this section promises is only allowed with a new major version. Every other module (`youpdated.cli`, `youpdated.edit`, `youpdated.render`, ...), and any member not listed below, is internal and can change in any release, see the [CHANGELOG.md](https://github.com/Void1-1/youpdated/blob/main/CHANGELOG.md).
+Only names in `youpdated.__all__`, imported from `youpdated` itself, are the library API, along with the names in `youpdated.crypto.__all__` described in [Encryption](encryption.md#using-it-as-a-module). They follow [semantic versioning](https://semver.org/): a breaking change to anything this section promises is only allowed with a new major version. The exception is the part for [writing sources](#provisional-writing-sources), which is provisional. Every other module (`youpdated.cli`, `youpdated.edit`, `youpdated.render`, ...), and any member not listed below, is internal and can change in any release, see the [CHANGELOG.md](https://github.com/Void1-1/youpdated/blob/main/CHANGELOG.md).
 
 | Name | What's covered |
 | --- | --- |
@@ -16,18 +16,15 @@ Only names in `youpdated.__all__`, imported from `youpdated` itself, are the lib
 | `parse_config()`, `load_config()` | Their arguments. The YAML they read is documented in [configuration](configuration.md) |
 | `Config` | `sources`, `privacy`, `warnings`, and passing it to `run()` and `State(expiry=config.expiry)` |
 | `PrivacyConfig` | Every field, the same as [`settings.privacy`](privacy.md#the-settingsprivacy-block). Its `user_agent` defaults to `youpdated`, where a config file's defaults to `rotate` |
-| `State` | `State(path=None, passphrase=None, *, expiry=None, read_only=False)`, `close()`, and use as a context manager. For sources: `cache_get()` and `cache_set()` |
-| `Client` | `Client(privacy=None, state=None, *, product=None)`, `close()`, and use as a context manager. For sources: `state`, and `get()` with the arguments in [ADDING_SOURCES.md](../ADDING_SOURCES.md#step-2-fetch-updates) |
-| `Fetched` | What `Client.get()` returns: `url`, `status`, `content`, `headers`, `text`, and `json()` |
+| `State` | `State(path=None, passphrase=None, *, expiry=None, read_only=False)`, `close()`, and use as a context manager |
+| `Client` | `Client(privacy=None, state=None, *, product=None)`, `close()`, and use as a context manager |
 | `run()` | `run(config, state, client, *, only_sources=None, save=True, progress=None, by="library")` |
 | `record()` | `record(state, result, by="library")` |
 | `RunResult` | `updates`, `errors`, `warnings`, `baseline`, `baselined`, `ok` |
 | `ProgressReporter` | Its three methods |
 | `Update` | Every field, `dedupe_key`, and `to_dict()` |
-| `Target` | `source`, `key`, `label`, `params`, and `display`. For sources: `track_latest` |
+| `Target` | `source`, `key`, `label`, `params`, and `display` |
 | `RunError` | `source`, `target`, `message`, and `key` |
-| `Source`, `register()`, `all_sources()`, `get_source()` | The source contract in [ADDING_SOURCES.md](../ADDING_SOURCES.md): `name`, `summary`, `targets()`, `fetch()`, `caches`, and `shared_caches` |
-| `entry_fields()`, `require()`, `parse_iso()`, `url_parts()`, `parse_feed()` | Helpers for writing a source, with the arguments [ADDING_SOURCES.md](../ADDING_SOURCES.md) shows |
 | `YoupdatedError`, `ConfigError`, `ConfigEntryError`, `StateError`, `StateBusy`, `FetchError`, `ProxyUnavailable`, `EncryptionError`, `WrongPassphrase` | That they're raised where documented, and how they're related: every one is a `YoupdatedError`, `StateBusy` is a `StateError`, `WrongPassphrase` is an `EncryptionError`, and `ProxyUnavailable` is a `FetchError`. The message text may change |
 
 `PrivacyConfig`, `Update`, `Target`, and `RunError` take keyword arguments only. A minor release may add a field or an optional argument (always with a default), a member, a source, a tag, or a subclass of an error, none of which should break code using the above.
@@ -40,6 +37,19 @@ The rest of this page is promised too, as far as it describes behavior: what's u
 - The text of errors, warnings, and the User-Agent, apart from your product token coming first.
 - The words that mark a prerelease in a version PEP 440 can't read. More may be added.
 - The hooks a source can add for `youpdated add` and the apps: `claim()`, `fallback`, `resolves()`, `resolve()`, and `instead()`, and the `accepted()` helper for `claim()`. They're described in ADDING_SOURCES.md, and can change in a minor release.
+
+### Provisional: writing sources
+
+These are exported and documented, but not promised in 1.0: until at least 1.1, a minor release may change them, and the [CHANGELOG.md](https://github.com/Void1-1/youpdated/blob/main/CHANGELOG.md) will say how. A package with its own source should allow only the minor release it was tested with, such as `youpdated>=1.0,<1.1`.
+
+| Name | What's covered |
+| --- | --- |
+| `Source`, `register()`, `all_sources()`, `get_source()` | The source contract in [ADDING_SOURCES.md](../ADDING_SOURCES.md): `name`, `summary`, `targets()`, `fetch()`, `caches`, and `shared_caches` |
+| `entry_fields()`, `require()`, `parse_iso()`, `url_parts()`, `parse_feed()` | Helpers for writing a source, with the arguments [ADDING_SOURCES.md](../ADDING_SOURCES.md) shows |
+| `Client` | `state`, and `get()` with the arguments in [ADDING_SOURCES.md](../ADDING_SOURCES.md#step-2-fetch-updates) |
+| `Fetched` | What `Client.get()` returns: `url`, `status`, `content`, `headers`, `text`, and `json()` |
+| `State` | `cache_get()` and `cache_set()` |
+| `Target` | `track_latest` |
 
 ## History files
 

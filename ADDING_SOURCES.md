@@ -34,7 +34,7 @@ class Source(Protocol):
 
 The split matters: `targets()` is pure config parsing and never touches the network, so `youpdated check --test` can validate a config without sending a request. `fetch()` does the network work and is called once per target, possibly on several threads at once.
 
-Import everything a source needs from `youpdated` itself. That contract (`name`, `summary`, `targets()`, `fetch()`, `caches`, `shared_caches`, the `Client.get()` arguments, and the helpers shown) follows semver from v1.0.0, so a plugin keeps working through every 1.x release. The hooks for `youpdated add` under [Recognizing your entries](#recognizing-your-entries) and [Values only a fetch can place](#values-only-a-fetch-can-place) are newer and may still change in a minor release. See [what the library promises](docs/library.md#what-you-can-rely-on).
+Import everything a source needs from `youpdated` itself. That contract (`name`, `summary`, `targets()`, `fetch()`, `caches`, `shared_caches`, the `Client.get()` arguments, and the helpers shown) is provisional in 1.0: until at least 1.1, a minor release may change it, and the [changelog](CHANGELOG.md) will say how. A plugin should allow only the minor release it was tested with, like `youpdated>=1.0,<1.1`. The same goes for the hooks for `youpdated add` under [Recognizing your entries](#recognizing-your-entries) and [Values only a fetch can place](#values-only-a-fetch-can-place), which may stay provisional for longer. See [what the library promises](docs/library.md#provisional-writing-sources).
 
 ## Two ways to add one
 
@@ -423,7 +423,7 @@ no changes to this repo:
 [project]
 name = "youpdated-pypi"
 version = "0.1.0"
-dependencies = ["youpdated"]
+dependencies = ["youpdated>=1.0,<1.1"]
 
 [project.entry-points."youpdated.sources"]
 pypi = "youpdated_pypi:PyPISource"

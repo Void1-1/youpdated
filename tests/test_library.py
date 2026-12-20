@@ -18,7 +18,7 @@ import youpdated
 
 from .conftest import FIXTURES, fixture
 
-# Changing this list changes the library's semver promise
+# Changing this list changes the library's semver promise, or the provisional names for writing sources
 PUBLIC = {
     "__version__",
     "newer", "NoVersionsError", "parse_config", "load_config",
@@ -83,7 +83,7 @@ def test_all_is_the_pinned_public_api():
     assert set(youpdated.__all__) - {"__version__"} == set(youpdated._EXPORTS)
 
 
-# What docs/library.md promises on each public class and function; the rest is internal
+# What docs/library.md promises on each public class and function, and lists as provisional for sources; the rest is internal
 PROMISED_PARAMS = {
     "newer": {"source", "entry", "current", "versions", "ignore", "prereleases", "client", "product"},
     "parse_config": {"raw", "allow_empty"},

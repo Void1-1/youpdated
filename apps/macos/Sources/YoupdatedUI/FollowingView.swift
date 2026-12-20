@@ -58,10 +58,8 @@ struct FollowingView: View {
         FollowingRowView(row: row, selected: selection == row.id)
             .id(row.id)
             .contentShape(Rectangle())
-            .onTapGesture {
-                selection = row.id
-                _ = showUpdates(row.id)
-            }
+            .onTapGesture { open(row.id) }
+            .accessibilityAction { open(row.id) }
             .contextMenu {
                 Button(String(localized: "Show Updates")) { _ = showUpdates(row.id) }
                 Menu(String(localized: "Priority")) {
@@ -89,6 +87,11 @@ struct FollowingView: View {
         selection = keys[next]
         proxy.scrollTo(keys[next], anchor: .center)
         return .handled
+    }
+
+    private func open(_ key: TargetKey) {
+        selection = key
+        _ = showUpdates(key)
     }
 
     /// Selecting a row filters Updates to that target

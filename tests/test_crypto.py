@@ -618,15 +618,6 @@ def test_encrypt_then_check_then_decrypt(tmp_path, monkeypatch, capsys):
     assert "sources" in config.read_text(encoding="utf-8")
 
 
-def test_set_encrypted_alias(tmp_path, monkeypatch):
-    config = tmp_path / "youpdated.yaml"
-    config.write_text(EXAMPLE_CONFIG, encoding="utf-8")
-    monkeypatch.setenv(crypto.PASSPHRASE_ENV, PASSPHRASE)
-
-    assert main(["set-encrypted", "-c", str(config), "--state", str(tmp_path / "s")]) == 0
-    assert crypto.is_encrypted_file(config)
-
-
 def test_encrypt_is_idempotent(tmp_path, monkeypatch, capsys):
     config = tmp_path / "youpdated.yaml"
     config.write_text(EXAMPLE_CONFIG, encoding="utf-8")

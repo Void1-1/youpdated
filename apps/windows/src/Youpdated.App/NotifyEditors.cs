@@ -78,6 +78,7 @@ internal static class NotifyEditors
             var valueBox = new TextBox { Text = value, PlaceholderText = Text.Get("WebhookHeaderValue"), IsSpellCheckEnabled = false };
             var remove = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 } };
             ToolTipService.SetToolTip(remove, Text.Get("WebhookRemoveHeader"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, Text.Get("WebhookRemoveHeader"));
             remove.Click += (_, _) =>
             {
                 headers.Children.Remove(row);

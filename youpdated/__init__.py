@@ -1,7 +1,8 @@
 """Youpdated, a simple update tracker.
 
 The names in ``__all__`` are the library API, see docs/library.md.
-They follow semantic versioning from v1.0.0. (other modules and names are internal and may change in any release)
+They follow semantic versioning from v1.0.0, except the ones for writing sources, which are provisional.
+(other modules and names are internal and may change in any release)
 """
 
 from __future__ import annotations

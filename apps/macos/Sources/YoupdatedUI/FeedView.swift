@@ -209,14 +209,15 @@ struct FeedCardView: View {
         }
         .contentShape(Rectangle())
         .clickable()
-        .onTapGesture {
-            model.feed.showsSelection = false
-            withAnimation(Motion.expand(reduceMotion)) { model.feed.toggle(card) }
-        }
+        .onTapGesture(perform: toggle)
         .onHover { inside in withAnimation(Motion.hover) { hovering = inside } }
         .contextMenu { CardMenu(card: card) }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityElement(children: expanded ? .contain : .combine)
+    }
+
+    private func toggle() {
+        model.feed.showsSelection = false
+        withAnimation(Motion.expand(reduceMotion)) { model.feed.toggle(card) }
     }
 
     private var full: some View {
@@ -250,6 +251,7 @@ struct FeedCardView: View {
                         .padding(.top, 1)
                 }
             }
+            .cardButton(expanded: expanded, toggle: toggle)
             if expanded {
                 ExpandedCard(card: card)
                     .transition(reduceMotion ? .opacity : .opacity.animation(.easeOut(duration: 0.15).delay(0.04)))
@@ -288,6 +290,7 @@ struct FeedCardView: View {
                 .fixedSize()
             marks
         }
+        .cardButton(expanded: false, toggle: toggle)
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background {
@@ -329,6 +332,16 @@ struct FeedCardView: View {
 
     private func time(_ date: Date) -> String {
         Feed.time(date, times: model.viewOptions.times, now: model.currentDate, calendar: model.calendar)
+    }
+}
+
+private extension View {
+    func cardButton(expanded: Bool, toggle: @escaping () -> Void) -> some View {
+        accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+            .accessibilityAction(.default, toggle)
+            .accessibilitySortPriority(expanded ? 1 : 0)
     }
 }
 
@@ -377,6 +390,7 @@ struct UpcomingRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.inbox.open(item) }
     }
 }
 
@@ -507,7 +521,7 @@ struct NoteBlockView: View {
             LinkedText(text: markdown).font(.subheadline.weight(.semibold))
         case .bullet:
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("•").foregroundStyle(.secondary)
+                Text("•").foregroundStyle(.secondary).accessibilityHidden(true)
                 LinkedText(text: markdown)
             }
         case .paragraph:
@@ -546,6 +560,7 @@ struct PriorityMenu: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .accessibilityElement(children: .ignore)
             .padding(.horizontal, 5)
             .padding(.vertical, 3)
             .background {
