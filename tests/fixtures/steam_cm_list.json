@@ -1,0 +1,44 @@
+{
+ "response": {
+  "serverlist": [
+   {
+    "endpoint": "cmp1-iad1.steamserver.net:443",
+    "legacy_endpoint": "cmp1-iad1.steamserver.net:443",
+    "type": "websockets",
+    "dc": "iad1",
+    "realm": "steamglobal",
+    "load": 15,
+    "wtd_load": 45.961562156677246
+   },
+   {
+    "endpoint": "cmp1-ord1.steamserver.net:443",
+    "legacy_endpoint": "cmp1-ord1.steamserver.net:443",
+    "type": "websockets",
+    "dc": "ord1",
+    "realm": "steamglobal",
+    "load": 15,
+    "wtd_load": 49.15381669998169
+   },
+   {
+    "endpoint": "cmp2-iad1.steamserver.net:443",
+    "legacy_endpoint": "cmp2-iad1.steamserver.net:443",
+    "type": "websockets",
+    "dc": "iad1",
+    "realm": "steamglobal",
+    "load": 15,
+    "wtd_load": 49.50975465774536
+   },
+   {
+    "endpoint": "cmp2-ord1.steamserver.net:443",
+    "legacy_endpoint": "cmp2-ord1.steamserver.net:443",
+    "type": "websockets",
+    "dc": "ord1",
+    "realm": "steamglobal",
+    "load": 15,
+    "wtd_load": 51.27009201049805
+   }
+  ],
+  "success": true,
+  "message": ""
+ }
+}

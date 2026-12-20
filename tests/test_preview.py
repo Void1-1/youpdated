@@ -527,7 +527,7 @@ def test_add_confirms_the_source_detected_for_a_number(config, monkeypatch, caps
     assert asked == [ADD_IT]
     assert _sources(config)["steam"] == [440]
     out = capsys.readouterr().out
-    assert "440 source detected: steam (Patch notes and news for Steam games)" in out
+    assert "440 source detected: steam (Patch notes, news, and builds for Steam games)" in out
 
 
 def test_add_declining_the_detected_source_writes_nothing(config, monkeypatch, capsys):

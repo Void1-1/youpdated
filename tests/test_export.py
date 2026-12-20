@@ -29,6 +29,7 @@ sources:
     - https://www.iterm2.com/appcasts/final_modern.xml
   steam:
     - 440
+    - {{appid: 620, watch: builds}}
   itch:
     - https://hempuli.itch.io/baba-is-you
     - {{url: "https://user.itch.io/builds-only", watch: releases}}
@@ -173,6 +174,7 @@ def test_an_export_imports_back_as_the_same_targets(setup, tmp_path):
 
     exported = {k for k in keys(setup[0]) if k[0] not in ("npm", "pypi", "homebrew")} - {
         ("git", "gitlab.com/gitlab-org/cli"),
+        ("steam", "620"),  # watches only builds, which have no feed
         ("itch", "user/builds-only"), ("youtube", "@Unchecked"),
         ("youtube", "@NASA"),
         ("youtube", OTHER),
@@ -211,7 +213,7 @@ def test_a_brewfile_lists_formulae_then_casks(setup):
     text, said = export_text(setup, "Brewfile")
     assert text == 'brew "wget"\nbrew "python@3.12"\ncask "firefox"\n'
     assert "Exported 3 formulae and casks." in said
-    assert "A Brewfile holds only homebrew: left out 18 targets of other sources." in said
+    assert "A Brewfile holds only homebrew: left out 19 targets of other sources." in said
 
 
 def test_requirements_list_each_pypi_package_by_its_normalized_name(setup):

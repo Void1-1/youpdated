@@ -108,6 +108,9 @@ sources:
     - 440                            # appid; the store name is looked up for you
     - appid: 730
       name: Counter-Strike 2
+    - appid: 620
+      watch: [news, builds]          # news only by default
+      branches: [public, beta]       # whose builds; public by default
 
   itch:
     - https://hempuli.itch.io/baba-is-you # devlogs and builds (the default)

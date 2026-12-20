@@ -87,6 +87,8 @@ def feeds_of(target: Target, channel_ids: Mapping[str, str]) -> list[tuple[str, 
     if target.source in ("feed", "sparkle"):
         return [("", target.key)]
     if target.source == "steam":
+        if "news" not in params["watch"]:
+            return []
         return [("", f"https://store.steampowered.com/feeds/news/app/{target.key}/")]
     if target.source == "itch":
         return [("", f"{params['page']}/devlog.rss")] if "devlog" in params["watch"] else []

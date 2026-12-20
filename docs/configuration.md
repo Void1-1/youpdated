@@ -78,7 +78,7 @@ More details and options beyond the [basics](../README.md#where-to-find-identifi
 - **flathub:** the app's releases come from its own metadata, so they're as complete as its developer keeps them.
 - **fdroid:** F-Droid gives no dates. Versions newer than the one F-Droid suggests are tagged `prerelease`.
 - **winget:** versions are read from the `microsoft/winget-pkgs` repo through GitHub's API, with no dates. Anonymous requests are limited to 60 an hour, shared with the `git` source; `GITHUB_TOKEN` raises it.
-- **steam:** the game's name is looked up for you; set `name:` to override it.
+- **steam:** the game's name is looked up for you; set `name:` to override it. `watch: [news, builds]` also reports new builds, including ones without a post, see [Steam builds](#steam-builds).
 - **gog:** the product id, from `windows` builds unless `os: mac`. Builds on a branch other than the default are tagged `prerelease` and the branch's name.
 - **modrinth:** a project's slug or id. `loaders:` and `game_versions:` narrow it to builds for them. A version's uid is its Modrinth id, since one version number is often published once per loader. The Minecraft versions a version is for are left out of its number, so `mc26.3-0.9.3-neoforge` is reported as `0.9.3-neoforge`.
 - **youtube:** a `UC…` channel id or a full channel URL also works. `include:` watches only some of a channel's uploads: `videos`, `shorts`, `live`, or a list of them. It keeps the channel's history. Through Invidious, Shorts have no dates.
@@ -178,6 +178,9 @@ sources:
     - 440                            # appid; the store name is resolved for you
     - appid: 730
       name: Counter-Strike 2
+    - appid: 620
+      watch: [news, builds]          # news only by default
+      branches: [public, beta]       # public by default
 
   itch:
     - https://hempuli.itch.io/baba-is-you # devlogs and builds (default)
@@ -373,7 +376,7 @@ These are the tags each default source sets:
 | `itch` | `devlog`, `build`, `page` |
 | `browser` | `release`, and channel (`stable`, `beta`, `dev`, `canary`, `esr`, `nightly`) |
 | `youtube` | `video`; `short` (from the official feed, or `include: shorts`), `upcoming` (see [Upcoming items](#upcoming-items)), `live` (from Invidious) |
-| `steam` | `news` |
+| `steam` | `news`; `build`, plus the branch's name when it isn't `public` (with `watch: [news, builds]`) |
 | `feed` | `item` |
 | `json` | `release`, `prerelease` |
 | `webpage` | `release`, `prerelease` |
@@ -383,6 +386,32 @@ An update is dropped if it carries **any** tag listed. A GitHub release candidat
 An itch build is tagged `build`, not `release`. It is a fingerprint of the game page, not a published release. A page with a date move and no new files is tagged `page`. So `ignore: [build]` drops new builds while keeping devlog posts, and ignoring `release` everywhere leaves itch alone. (`watch: [devlog]` on an itch entry still turns builds off outright)
 
 Without a `GITHUB_TOKEN`, `prerelease` is inferred from the tag name (`v3.15.0rc2`, `1.2.0-beta.1`, `v22.3.0-next.2`, `v4.2.0-M2`, `3.40.0.CR1`, `llvmorg-24-init`), because the anonymous `.atom` feeds don't have prerelease flags. With a token, GitHub's flag is used. GitLab has no prerelease flag, so it is always inferred; Forgejo's flag is always used. A project whose prereleases have plain version numbers, such as PCSX2's nightlies, only marks them with GitHub's flag, so they need a token to be told apart.
+
+## Steam builds
+
+A `steam` entry reports a game's posts. Many updates have none, so `watch:` can add the game's builds:
+
+```yaml
+sources:
+  steam:
+    - appid: 620
+      watch: [news, builds]             # [builds] leaves the posts out
+      branches: [public, beta]          # public by default
+```
+
+- **A build is a new upload to one of the game's branches.** `public` is the default, and the others are under **Betas** in the game's properties in Steam. Each build is its number, the time its branch got it, and a link to its SteamDB page.
+- **Sourced from Steam**. Steam gives a game's builds only to a logged-on Steam client, so Youpdated logs on anonymously, like `steamcmd +login anonymous` does. Requiring no account and sending nothing about you, only the games it asks about. It's one connection to Steam's servers for every game in a check, through your proxy, and it logs off when the check ends. See [Privacy](privacy.md#what-each-source-contacts).
+- **A build number isn't a version.** `bump`, `min`, and `installed:` don't compare it.
+- **A branch put back on a build you've already seen** isn't reported again.
+
+**What changed in the files** is on GitHub for some of Valve's games, in the repos [SteamDB's trackers](https://github.com/SteamTracking) commit to after each update. The `git` source reads them:
+
+```yaml
+sources:
+  git:
+    - repo: SteamTracking/GameTracking-CS2
+      watch: [commits]
+```
 
 ## Filtering by version
 
