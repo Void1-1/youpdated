@@ -14,8 +14,18 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Dependency import from `Gemfile`** (#139). `youpdated import` reads a Ruby project's `Gemfile`: every `gem` line (including wrapped lines and those in `group` blocks) is added under `rubygems`; gems from `git`, `path`, `github`, `gist`, `bitbucket`, custom `git_source`s, or a source other than rubygems.org are skipped, and `gemspec` and `eval_gemfile` lines are shown as warnings.
 - **Dependency import from `composer.json`** (#137). `youpdated import` reads a PHP project's `composer.json`: `require` and `require-dev` packages are added under `packagist`, platform packages (`php`, `ext-*`, `lib-*`, `composer`, `composer-plugin-api`, `composer-runtime-api`, `hhvm`) and packages when Packagist is disabled are skipped, and non-Packagist `repositories` entries are shown as warnings.
 
+### Fixed
+
+- **Updates and Following work with VoiceOver and Narrator.** In the Mac app, an expanded update was read as one item and accessibility presses were broken. Now pressing an update expands or collapses it and says which it is, and its notes, links, **Open**, **Mark Read**, and the priority menu are each reached on their own. Pressing an upcoming item opens its page, and pressing a target in Following shows its updates. In the Windows app, Narrator can expand and collapse updates and open a target's updates from Following, and reads the names of **Open**, the links to GitHub, and the button that removes a webhook header.
+- `youpdated add` says which option Enter picks when it asks `Add which?`.
+
+### Changed
+
+- **The library API for writing sources is provisional in v1.0.0.** `Source`, `register()`, `Client.get()`, `Fetched`, the parsing helpers, and the rest [docs/library.md](https://void1-1.github.io/youpdated/library/#provisional-writing-sources) lists may change in a minor release until at least 1.1. `newer()`, `run()`, `load_config()`, the models, and the errors follow semantic versioning from v1.0.0, as planned.
+
 ### Removed
 
+- **`set-encrypted` and `set-decrypted`**, the alternative names for `youpdated encrypt` and `youpdated decrypt`. Use the latter in scripts.
 - **Old conversions and support for beta (0.x) formats.** v1 reads only configs and history in the v1 format, and refuses older ones with a message to run `youpdated migrate` with v0.7.0 first, the last release that converts them. See [Upgrading to v1](https://void1-1.github.io/youpdated/configuration/#upgrading-to-v1).
   - `youpdated migrate`, and the engine's migration the first time it opens a config and history.
   - A config file needs `about: version: 1`. One without it is refused, unless it holds nothing at all. The library's `parse_config` and `load_config` don't require it.

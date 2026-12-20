@@ -371,7 +371,7 @@ def test_add_asks_which_when_a_page_offers_several(config, monkeypatch):
     asked = answers(monkeypatch, "", "3", "2")
     _serve_site(LINKS_FEED, NAMES_VERSION)
     assert main(["add", "-c", str(config), SITE]) == 0
-    assert asked == [FETCH_IT] + ["Add which? [1/2/n] "] * 2
+    assert asked == [FETCH_IT] + ["Add which? [1/2/n, Enter for 1] "] * 2
     assert _sources(config)["feed"] == [SITE_FEED]
     assert "webpage" not in _sources(config)
 

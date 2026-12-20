@@ -15,7 +15,7 @@ import pytest
 from youpdated.importers import Found
 from youpdated_scanning import ScanError
 from youpdated_scanning.winget import (
-    APP_REPOSITORY, UNINSTALL, Index, Program, WingetScanner, _pick, _Registry, find_index, parse_package_full_name,
+    APP_REPOSITORY, Index, Program, WingetScanner, _pick, _Registry, find_index, parse_package_full_name,
 )
 from youpdated_scanning.wingetnames import for_index, normalize
 

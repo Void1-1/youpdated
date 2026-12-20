@@ -289,11 +289,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="write it encrypted",
     )
 
-    for name, aliases, help_text in (
-        ("encrypt", ["set-encrypted"], "encrypt the config and history with a passphrase"),
-        ("decrypt", ["set-decrypted"], "convert an encrypted setup back to plain files"),
+    for name, help_text in (
+        ("encrypt", "encrypt the config and history with a passphrase"),
+        ("decrypt", "convert an encrypted setup back to plain files"),
     ):
-        crypt = sub.add_parser(name, aliases=aliases, help=help_text)
+        crypt = sub.add_parser(name, help=help_text)
         crypt.add_argument("-c", "--config", metavar="CONFIG", help=CONFIG_HELP)
         crypt.add_argument("--state", help="path to the state database")
 
@@ -774,7 +774,7 @@ def _choose(console: Console, value: str, found: list[Option], choosing: bool) -
         return found[0]
     default = found[0] if found[0].error is None else None
     numbers = "/".join(str(n) for n in range(1, len(found) + 1))
-    enter = "" if default is not None else ""
+    enter = ", Enter for 1" if default is not None else ""
     while True:
         answer = _ask(f"Add which? [{numbers}/n{enter}] ")
         if answer is None:
@@ -2461,7 +2461,7 @@ def cmd_check(args: argparse.Namespace, console: Console) -> int:
 # Commands that take -c NAME / $YOUPDATED_CONFIG, with that config's own history
 _SELECTING = frozenset({
     "check", "list", "add", "remove", "rm", "installed", "import", "export", "scan", "edit",
-    "encrypt", "set-encrypted", "decrypt", "set-decrypted", "passphrase", "keystore",
+    "encrypt", "decrypt", "passphrase", "keystore",
 })
 
 
@@ -2511,9 +2511,9 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_init(args, console)
         if args.command == "uninstall":
             return cmd_uninstall(args, console)
-        if args.command in ("encrypt", "set-encrypted"):
+        if args.command == "encrypt":
             return cmd_encrypt(args, console)
-        if args.command in ("decrypt", "set-decrypted"):
+        if args.command == "decrypt":
             return cmd_decrypt(args, console)
         if args.command == "passphrase":
             return cmd_passphrase(args, console)

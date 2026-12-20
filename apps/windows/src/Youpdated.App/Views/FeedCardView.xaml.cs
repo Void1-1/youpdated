@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -62,6 +63,16 @@ public sealed partial class FeedCardView : UserControl
 
     private static FeedViewModel? Feed => AppController.Current?.App.Feed;
 
+    protected override AutomationPeer OnCreateAutomationPeer() => new FeedCardPeer(this);
+
+    internal async Task SetExpandedAsync(bool expanded)
+    {
+        if (Card is { } card && Feed is { } feed && card.IsExpanded != expanded)
+        {
+            await feed.ToggleAsync(card);
+        }
+    }
+
     private static void OnCardChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
         var view = (FeedCardView)sender;
@@ -86,6 +97,12 @@ public sealed partial class FeedCardView : UserControl
                     UpdateDot();
                     break;
                 case nameof(FeedCard.IsExpanded):
+                    Apply(animateLead: false);
+                    if (Card is { } card && FrameworkElementAutomationPeer.FromElement(this) is FeedCardPeer peer)
+                    {
+                        peer.RaiseExpandedChanged(card.IsExpanded);
+                    }
+                    break;
                 case nameof(FeedCard.ShowFullNotes):
                 case nameof(FeedCard.Notes):
                     Apply(animateLead: false);

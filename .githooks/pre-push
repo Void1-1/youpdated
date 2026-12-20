@@ -14,8 +14,9 @@
 # (Swift off macOS, .NET, Tk) is skipped with a note; CI still runs it.
 #
 # Besides the suites, it does what the workflows do around them: tests.yml's docs-only rule, its
-# package build, metadata check, and smoke test of the installed command; docs.yml's full site
-# build; and the macOS app's Xcode build, plus the WinUI app's build on Windows. Not CodeQL.
+# lint and type check, package build, metadata check, and smoke test of the installed command;
+# docs.yml's full site build; and the macOS app's Xcode build, plus the WinUI app's build on
+# Windows. Not CodeQL.
 # The package build and the smoke test's install fetch from PyPI, as in CI. The smoke test runs
 # in a throwaway HOME, because it runs `init` and `uninstall`, and is skipped on Windows, where
 # platformdirs asks the OS for the real folders whatever the environment says.
@@ -227,6 +228,11 @@ for sha in $(printf '%s\n' $tips | sort -u); do
 
   if [ -n "$code" ]; then
     run "python tests" sh -c 'cd "$1" && PYTHONPATH="$2" "$3" -m pytest -q' _ "$wt" "$nwt" "$py"
+    if "$py" -c 'import keyring, pyright, ruff' 2>/dev/null; then
+      run "lint and type check" sh -c 'cd "$1" && "$2" -m ruff check && "$2" -m pyright --pythonpath "$2"' _ "$wt" "$py"
+    else
+      skip "the lint and type check: add them with \`.venv/bin/pip install \".[dev,keyring,publish,lint]\"\`"
+    fi
     if "$py" -c 'import build, twine' 2>/dev/null; then
       run "package build and metadata check" build_package "$out"
       if [ -n "$windows" ]; then
