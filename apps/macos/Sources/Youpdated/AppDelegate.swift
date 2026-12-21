@@ -3,8 +3,8 @@ import SwiftUI
 import YoupdatedKit
 import YoupdatedUI
 
-/// Wires the model to macOS: the menu bar item, notifications, the URL scheme, Services,
-/// wake, and quitting
+/// Wires the model to macOS: the menu bar item or Dock icon, the app icon, notifications, the URL
+/// scheme, Services, wake, and quitting
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// For App Intents
@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let configWatcher = ConfigWatcher()
     private let network = NetworkMonitor()
     private var statusItem: StatusItemController?
+    private var appIcon: AppIconController?
     private var shareInbox: ShareInbox?
     private var welcoming = false
     private var owesWhatsNew = false
@@ -40,8 +41,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.shared = self
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if model.presence.showsDockIcon {
+            NSApp.setActivationPolicy(.regular)
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let atLogin = Self.launchedAtLogin
         statusItem = StatusItemController(model: model, router: router, updater: updater)
+        appIcon = AppIconController(model: model)
+        followPresence()
         platform.notifications.start()
         platform.notifications.respond = { [weak self] action, ids, url in
             await self?.model.respond(action, itemIds: ids, url: url)
@@ -75,6 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !launchedBefore {
             welcoming = true
             router.open(WindowID.welcome)
+        } else if model.presence.showsDockIcon && !atLogin {
+            router.open()
         }
         Task {
             await model.launch()
@@ -96,7 +108,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    /// Opening the app again from Finder or Spotlight shows the window
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        statusItem?.dockMenu()
+    }
+
+    private static var launchedAtLogin: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == kAEOpenApplication else { return false }
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
+    private func followPresence() {
+        withObservationTracking {
+            _ = model.presence
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.presenceChanged()
+                self?.followPresence()
+            }
+        }
+    }
+
+    private func presenceChanged() {
+        let policy: NSApplication.ActivationPolicy = model.presence.showsDockIcon ? .regular : .accessory
+        guard NSApp.activationPolicy() != policy else { return }
+        let key = NSApp.keyWindow
+        NSApp.setActivationPolicy(policy)
+        appIcon?.reapply()
+        DispatchQueue.main.async {
+            (NSApp as TakesFocus).activate(ignoringOtherApps: true)
+            key?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    /// Opening the app again from Finder, Spotlight, or the Dock shows the window
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { router.open() }
         return true
@@ -208,3 +252,10 @@ final class ServicesProvider: NSObject {
         handle(value)
     }
 }
+
+@MainActor
+private protocol TakesFocus {
+    func activate(ignoringOtherApps flag: Bool)
+}
+
+extension NSApplication: TakesFocus {}
