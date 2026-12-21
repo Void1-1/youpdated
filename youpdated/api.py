@@ -64,7 +64,7 @@ from .edit import (
     write_config,
 )
 from .edit import watching as entries_watching
-from .http import Client, ProxyUnavailable, max_in_flight, probe_proxy, request_gap
+from .http import Client, ProxyUnavailable, max_in_flight, probe_proxy, request_gap, request_timeout
 from .importers import READERS, Found, read_file
 from .models import RunError, Target, TitleRules, Update, clean_text
 from .registry import all_aliases, all_sources, canonical_name, get_source
@@ -1085,7 +1085,7 @@ class Engine:
         config = self._config(unlocked)
         self._require_named_ua_confirmed(config)
         if config.privacy.proxy:
-            probe_proxy(config.privacy.proxy, timeout=config.privacy.timeout)
+            probe_proxy(config.privacy.proxy, timeout=request_timeout(config.privacy))
         with self._cond:
             while self._opening:
                 self._cond.wait()
@@ -1779,6 +1779,8 @@ class Engine:
             raise _bad("give `proxy`, `fast_mode`, or `confirm_user_agent`")
         path, text = self._config_text()
         current = self._config().privacy
+        if changes.get("fast_mode") and current.slow_mode:
+            changes["slow_mode"] = None
         edited = set_privacy(text, changes) if changes else text
         config = parse_config(yaml.safe_load(edited), path, allow_empty=True)
         unconfirmed = self._names_itself(config) and not self._named_ua_confirmed(config)
@@ -2302,14 +2304,14 @@ class Engine:
 
 
 def _privacy(privacy: PrivacyConfig) -> dict[str, Any]:
-    """contract Privacy: `jitter` and `concurrency` are what checks use, which fast mode changes"""
+    """contract Privacy: `jitter`, `concurrency`, and `timeout` are what checks use, which fast and slow mode change"""
     return {
         "proxy": privacy.proxy,
         "fast_mode": privacy.fast_mode,
         "user_agent": privacy.user_agent,
         "jitter": list(request_gap(privacy)),
         "concurrency": max_in_flight(privacy),
-        "timeout": privacy.timeout,
+        "timeout": request_timeout(privacy),
     }
 
 

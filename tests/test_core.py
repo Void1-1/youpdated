@@ -639,6 +639,27 @@ def test_a_429_without_retry_after_falls_back_to_backoff(client, monkeypatch):
 
 
 @respx.mock
+def test_slow_mode_tries_more_and_waits_out_a_longer_retry_after(state, monkeypatch):
+    sleeps = _record_sleeps(monkeypatch)
+    respx.get("https://e.com/x").mock(
+        side_effect=[httpx.Response(503)] * 4 + [httpx.Response(429, headers={"Retry-After": "240"}), httpx.Response(200)]
+    )
+    with Client(PrivacyConfig(slow_mode=True), state) as client:
+        fetched = client.get("https://e.com/x", retries=3)
+    assert fetched is not None and fetched.status == 200
+    assert any(seconds > 240 for seconds in sleeps)
+
+
+@respx.mock
+def test_slow_mode_leaves_a_get_asked_not_to_retry_alone(state, monkeypatch):
+    _record_sleeps(monkeypatch)
+    route = respx.get("https://e.com/x").mock(return_value=httpx.Response(503))
+    with Client(PrivacyConfig(slow_mode=True), state) as client, pytest.raises(FetchError):
+        client.get("https://e.com/x", retries=0)
+    assert route.call_count == 1
+
+
+@respx.mock
 def test_rotating_user_agent_is_a_real_browser_string(client):
     route = respx.get("https://e.com/x").mock(return_value=httpx.Response(200, content=b""))
     client.get("https://e.com/x")
@@ -1609,6 +1630,55 @@ def test_fast_mode_is_read_from_privacy():
     assert config.privacy.fast_mode is True
     with pytest.raises(ConfigError, match="`settings.privacy.fast_mode` must be true or false"):
         parse_config({"sources": {"npm": ["x"]}, "settings": {"privacy": {"fast_mode": "yes"}}})
+
+
+def test_slow_mode_is_read_from_privacy():
+    assert parse_config({"sources": {"npm": ["x"]}}).privacy.slow_mode is False
+    config = parse_config({"sources": {"npm": ["x"]}, "settings": {"privacy": {"slow_mode": True}}})
+    assert config.privacy.slow_mode is True
+    with pytest.raises(ConfigError, match="`settings.privacy.slow_mode` must be true or false"):
+        parse_config({"sources": {"npm": ["x"]}, "settings": {"privacy": {"slow_mode": 1}}})
+    with pytest.raises(ConfigError, match="can't both be on"):
+        parse_config({"sources": {"npm": ["x"]}, "settings": {"privacy": {"fast_mode": True, "slow_mode": True}}})
+
+
+@pytest.mark.parametrize(
+    "config_mode, flag, shown",
+    [
+        ("slow_mode", None, "slow_mode=on"),
+        (None, "--slow", "slow_mode=on"),
+        ("fast_mode", "--slow", "slow_mode=on"),
+        ("slow_mode", "--fast", "fast_mode=on"),
+    ],
+)
+def test_a_pace_flag_overrides_the_other_mode_in_the_config(tmp_path, capsys, config_mode, flag, shown):
+    from youpdated.cli import main
+
+    config = tmp_path / "c.yaml"
+    mode = f"settings:\n  privacy:\n    {config_mode}: true\n" if config_mode else ""
+    config.write_text("about:\n  version: 1\n" + mode + "sources:\n  npm: [express]\n")
+    argv = ["check", "--test", "-c", str(config), "--state", str(tmp_path / "s.sqlite3")]
+    assert main(argv + ([flag] if flag else [])) == 0
+    out = capsys.readouterr().out
+    assert shown in out and out.count("_mode=on") == 1
+    assert ("slow mode:" in out) == (shown == "slow_mode=on")
+
+
+def test_fast_and_slow_flags_are_refused_together(tmp_path):
+    from youpdated.cli import main
+
+    with pytest.raises(SystemExit):
+        main(["check", "--test", "--fast", "--slow"])
+
+
+@pytest.mark.parametrize(
+    "timeout, proxy, expected",
+    [(20, None, (60.0, 60.0)), (90, None, (90.0, 90.0)), (20, "socks5://127.0.0.1:9050", (60.0, 60.0))],
+)
+def test_slow_mode_waits_longer_and_doesnt_cut_connecting_short(state, timeout, proxy, expected):
+    with Client(PrivacyConfig(timeout=timeout, proxy=proxy, slow_mode=True), state) as c:
+        got = c._client.timeout
+    assert (got.connect, got.read) == expected
 
 
 @pytest.mark.parametrize("how", ["flag", "config"])

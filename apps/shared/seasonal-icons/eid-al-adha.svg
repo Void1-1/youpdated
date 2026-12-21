@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"></rect></clipPath>
+<linearGradient id="g-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:#fff;stop-opacity:.18"></stop><stop offset=".5" style="stop-color:#fff;stop-opacity:0"></stop></linearGradient>
+<linearGradient id="g2-teal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:#3abbb1"></stop><stop offset="1" style="stop-color:#006c7d"></stop></linearGradient>
+<mask id="m2-badge" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"></rect><circle cx="694" cy="314" r="112" fill="#000"></circle></mask>
+<g id="bell2">
+<g mask="url(#m2-badge)" fill="#fff">
+<circle cx="512" cy="262" r="30"></circle>
+<path d="M512 268 C400 268 350 350 350 452 L350 556 C350 598 330 620 304 638 C284 652 292 676 318 676 L706 676 C732 676 740 652 720 638 C694 620 674 598 674 556 L674 452 C674 350 624 268 512 268 Z"></path>
+<path d="M454 700 L570 700 C570 734 544 760 512 760 C480 760 454 734 454 700 Z"></path>
+</g>
+</g>
+<linearGradient id="g-m8" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:#15617a"></stop><stop offset="1" style="stop-color:#04263f"></stop></linearGradient><mask id="m-cres2" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"></rect><circle cx="702" cy="305" r="43" fill="#000"></circle></mask></defs><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g-m8)"></rect><use href="#bell2"></use><circle cx="694" cy="314" r="84" style="fill:#f8ca65"></circle><g transform="translate(8 0)"><circle cx="680" cy="314" r="52" mask="url(#m-cres2)" style="fill:#0c3654"></circle><path d="M720.0 294.0 L724.4 305.9 L737.1 306.4 L727.1 314.3 L730.6 326.6 L720.0 319.5 L709.4 326.6 L712.9 314.3 L702.9 306.4 L715.6 305.9 Z" style="fill:#0c3654"></path></g><rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="url(#g-sheen)" stroke-width="3"></rect></svg>

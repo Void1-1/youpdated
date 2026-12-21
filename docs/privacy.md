@@ -11,7 +11,7 @@
 - **If the proxy fails, nothing is sent.** There is no direct fallback: if `settings.privacy.proxy` is set and the proxy is unreachable, requests error. Youpdated also checks the proxy is up *before* the run starts and refuses with exit `1` if it isn't. `--test` reports the proxy as unreachable instead of aborting, since it doesn't send anything anyway.
 - **Hostnames are resolved by the proxy.** SOCKS5 CONNECT sends the domain name to the proxy (`ATYP 3`), so your local resolver never sees which sites you watch. A proxied request with a locally-resolved hostname could leak the list to your DNS.
 - **No cookies are kept.** None are stored from a response, none are sent with a later request, the next hop of a redirect, or another source's request running alongside it.
-- **Requests are paced** per site with random jitter instead of arriving in a burst, and at most `concurrency` are in flight at once ([fast mode](#fast-mode) allows more). A site is a domain with its subdomains, so `github.com` and `api.github.com`, or every `<user>.itch.io` game, share one gap. While one site's gap runs out, others are checked. A host that answers `429` or an error is waited on by every request to it, and one that keeps failing isn't asked again for the rest of the check. Each site is sent one browser user agent per check, as a browser would.
+- **Requests are paced** per site with random jitter instead of arriving in a burst, and at most `concurrency` are in flight at once ([fast mode](#fast-mode) allows more, [slow mode](#slow-mode) allows one). A site is a domain with its subdomains, so `github.com` and `api.github.com`, or every `<user>.itch.io` game, share one gap. While one site's gap runs out, others are checked. A host that answers `429` or an error is waited on by every request to it, and one that keeps failing isn't asked again for the rest of the check. Each site is sent one browser user agent per check, as a browser would.
 - **Conditional GETs** (ETag / Last-Modified) mean unchanged feeds are re-fetched cheaply, which is both faster and less fingerprintable. `--all` turns them off, since a 304 has no items.
 
 ## What each source contacts
@@ -35,7 +35,7 @@
 | `winget` | GitHub's API, for the `microsoft/winget-pkgs` repo |
 | `gog` | GOG's content-system and product APIs; `add` with a store page fetches that page |
 | `modrinth` | the Modrinth API |
-| `steam` | the store's news feed |
+| `steam` | the store's news feed; with `watch: [news, builds]`, Steam's server list and one of its servers, logged on anonymously for the check (a WebSocket, through the proxy too): no account, and only the app ids are sent |
 | `itch` | `<game>/devlog.rss` + the game page |
 | `youtube` | the channel feed; while it's down, an Invidious instance (a third party, which sees the channels asked for), then the Data API with `YOUTUBE_API_KEY` |
 | `browser` | each vendor's public version history |
@@ -62,6 +62,7 @@ settings:
     concurrency: 4                   # requests in flight at once; fast mode raises 4 or more to at least 64
     timeout: 20
     # fast_mode: true                # see "Fast mode" below
+    # slow_mode: true                # see "Slow mode" below
 ```
 
 In desktop apps, **Settings → Privacy** can set `proxy` and `fast_mode`. The app edits the config in place.
@@ -87,6 +88,18 @@ settings:
 or `youpdated check --fast` for one check. Each host is paced on its own instead of each site, though platforms that rate limit their subdomains together still share one. A host can have several requests in flight at once: 4 to start, up to 8 while it answers cleanly, with starts up to 0.04s apart instead of `jitter`, though a few can go out together after a wait. A platform whose subdomains share one gets up to 2 at once. Up to 64 requests are in flight across hosts, or `concurrency` if that's set higher. A `concurrency` under 4, the default, is followed in fast mode. When a host rate limits (429), refuses (403), fails (5xx), or doesn't answer, its window halves and it gets up to half as many requests/second as before, down to one every 2s. Each clean answer then raises that a little, until it's gone.
 
 > **Fast mode trades privacy for speed.** Requests with it look automated. Sites are more likely to rate limit or block the IP, and they're easier to single out from other traffic and link together, even through `settings.privacy.proxy` or Tor. Every check run in fast mode warns about this.
+
+## Slow mode
+
+```yaml
+settings:
+  privacy:
+    slow_mode: true
+```
+
+or `youpdated check --slow` for one check. For a slow or unreliable connection, or sites that keep rate limiting you. One request is in flight at a time, and requests to one site are at least 3 to 10s apart. A request waits at least 60s for an answer, and connecting isn't cut off at 8s. A GET that would be retried is tried twice more, with longer waits between tries, and a `Retry-After` of up to 5 minutes is waited out (60s otherwise). A `jitter`, `timeout`, or `concurrency` already slower than those is kept.
+
+Checks take much longer, so each one warns it's in slow mode. It can't be combined with `fast_mode`. `--fast` and `--slow` each override the other in the config for one check. The desktop apps don't show slow mode, but they follow it, and turning on fast mode in an app turns it off.
 
 <!-- site-only
 ## This website

@@ -38,6 +38,7 @@ from .configs import CONFIG_ENV, Selected, check_name, chosen, named, select
 from .config import (
     INIT_CONFIG,
     FAST_MODE_WARNING,
+    SLOW_MODE_NOTE,
     NAMED_UA_CONFIRMED,
     NAMED_UA_UNCONFIRMED,
     NAMED_UA_WARNING,
@@ -75,7 +76,7 @@ from .edit import (
     watching,
     write_config,
 )
-from .http import Client, ProxyUnavailable, probe_proxy
+from .http import Client, ProxyUnavailable, probe_proxy, request_timeout
 from .exporters import FORMATS as EXPORT_FORMATS
 from .importers import READERS, Found, read_file
 from .preview import Option
@@ -130,10 +131,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--test", action="store_true",
         help="show what would have been requested",
     )
-    check.add_argument(
+    pace = check.add_mutually_exclusive_group()
+    pace.add_argument(
         "--fast", action="store_true",
         help="fast mode for this run: shorter gaps between requests, less private "
         "(see settings.privacy.fast_mode)",
+    )
+    pace.add_argument(
+        "--slow", action="store_true",
+        help="slow mode for this run: one request at a time, longer gaps, timeouts, and retries "
+        "(see settings.privacy.slow_mode)",
     )
     check.add_argument("--state", help="path to the state database")
     check.add_argument(
@@ -2322,9 +2329,13 @@ def cmd_check(args: argparse.Namespace, console: Console) -> int:
 
     config: Config = load_config(args.config, passphrase=passphrase)
     if args.fast:
-        config.privacy = replace(config.privacy, fast_mode=True)
+        config.privacy = replace(config.privacy, fast_mode=True, slow_mode=False)
+    elif args.slow:
+        config.privacy = replace(config.privacy, fast_mode=False, slow_mode=True)
     if config.privacy.fast_mode:
         status.print(f"[yellow]warning:[/] {escape(FAST_MODE_WARNING)}")
+    elif config.privacy.slow_mode:
+        status.print(f"[dim]{escape(SLOW_MODE_NOTE)}[/]")
     named = names_itself_privately(config, passphrase is not None)
 
     since = None
@@ -2352,7 +2363,7 @@ def cmd_check(args: argparse.Namespace, console: Console) -> int:
 
     if config.privacy.proxy:
         try:
-            probe_proxy(config.privacy.proxy, timeout=config.privacy.timeout)
+            probe_proxy(config.privacy.proxy, timeout=request_timeout(config.privacy))
         except ProxyUnavailable as exc:
             if not args.test:
                 raise

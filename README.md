@@ -64,7 +64,7 @@
 | `flathub` | New releases of a Linux app on Flathub |
 | `fdroid` | New versions of an Android app on F-Droid |
 | `winget` | New versions of a Windows Package Manager package |
-| `steam` | Patch notes and news for a game |
+| `steam` | Patch notes, news, and new builds for a game |
 | `itch` | Devlog posts and new builds of an itch.io game |
 | `gog` | New builds of a GOG game |
 | `modrinth` | New versions of a Minecraft mod, plugin, or pack on Modrinth |

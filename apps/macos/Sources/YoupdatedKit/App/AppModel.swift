@@ -48,6 +48,14 @@ public final class AppModel {
     public var hidesSelfWatchSuggestions: Bool {
         didSet { defaults.hidesSelfWatchSuggestions = hidesSelfWatchSuggestions }
     }
+    /// Settings → General, in UserDefaults
+    public var presence: AppPresence {
+        didSet { defaults.presence = presence }
+    }
+    /// Settings → View → App Icons, in UserDefaults
+    public var appIcon: AppIconOptions {
+        didSet { defaults.appIcon = appIcon }
+    }
     /// Settings → Privacy, in UserDefaults
     public var autoLock: AutoLock {
         didSet {
@@ -115,6 +123,8 @@ public final class AppModel {
         pause = defaults.pause.settled(at: now())
         viewOptions = defaults.viewOptions
         hidesSelfWatchSuggestions = defaults.hidesSelfWatchSuggestions
+        presence = defaults.presence
+        appIcon = defaults.appIcon
         autoLock = defaults.autoLock
         inbox = InboxModel()
         sources = SourcesModel()

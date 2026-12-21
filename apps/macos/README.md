@@ -4,13 +4,14 @@
 | --- | --- |
 | `Sources/YoupdatedKit/` | contract models, engine connection and lifecycle, schedule, and view models |
 | `Sources/YoupdatedUI/` | The window (feed, Following, Add, Problems, and states) and Settings. Its logic is in YoupdatedKit's `Window/` |
-| `Sources/Youpdated/` | The app: the menu bar item, notifications, URL scheme, Services, wake, and Shortcuts actions |
+| `Sources/Youpdated/` | The app: the menu bar item or Dock icon, the seasonal app icon, notifications, URL scheme, Services, wake, and Shortcuts actions |
 | `Tools/YoupdatedScreens/` | Renders the window with the contract fixtures, light and dark: `scripts/screens.sh [folder]` |
 | `Extensions/Widget/`, `Extensions/Share/` | The widget and the Share extension. Not in the app for now: see [Signing](#signing-team-and-app-group) |
 | `Tests/YoupdatedKitTests/` | Tests against the contract fixtures and a fake engine that replays them |
 | `Youpdated.xcodeproj` | The app, widget, Share extension, and a test target, all over synchronized folders |
 | `Config/Youpdated.xcconfig` | The bundle id, team, app group, and version |
 | `Resources/Assets.xcassets/AppIcon.appiconset` | The app icon, as PNGs rendered from [apps/shared/app-icon.svg](../shared/app-icon.svg) |
+| `Resources/Assets.xcassets/SeasonalIcons` | The holiday and season icons, rendered from [apps/shared/seasonal-icons](../shared/seasonal-icons) by `scripts/seasonal-icons.sh` (needs Google Chrome). Their dates are in YoupdatedKit's `App/AppIcon.swift` |
 
 ## Build and run
 
