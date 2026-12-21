@@ -35,7 +35,7 @@
 | `winget` | GitHub's API, for the `microsoft/winget-pkgs` repo |
 | `gog` | GOG's content-system and product APIs; `add` with a store page fetches that page |
 | `modrinth` | the Modrinth API |
-| `steam` | the store's news feed |
+| `steam` | the store's news feed; with `watch: [news, builds]`, Steam's server list and one of its servers, logged on anonymously for the check (a WebSocket, through the proxy too): no account, and only the app ids are sent |
 | `itch` | `<game>/devlog.rss` + the game page |
 | `youtube` | the channel feed; while it's down, an Invidious instance (a third party, which sees the channels asked for), then the Data API with `YOUTUBE_API_KEY` |
 | `browser` | each vendor's public version history |

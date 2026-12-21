@@ -5,7 +5,10 @@ All outbound go through :class:`Client`
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import logging
+import os
 import random
 import re
 import socket
@@ -17,9 +20,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from http.cookiejar import CookieJar, DefaultCookiePolicy
-from typing import Any, Generator, Iterable, Sequence
+from typing import Any, Callable, Generator, Iterable, Protocol, Sequence, TypeVar, cast
 from urllib.parse import urlsplit
 
+import httpcore
 import httpx
 
 from . import __version__
@@ -66,6 +70,11 @@ _TOKEN = r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
 _PRODUCT = rf"{_TOKEN}(?:/{_TOKEN})?"
 _COMMENT = r"\([\x20-\x27\x2a-\x5b\x5d-\x7e]*\)"
 _PRODUCT_RE = re.compile(rf"{_PRODUCT}(?: (?:{_PRODUCT}|{_COMMENT}))*")
+
+# RFC 6455: the server proves it read the handshake by hashing the key with this
+WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+MAX_WEBSOCKET_MESSAGE = 32 * 1024 * 1024
+_STREAM_ERRORS: tuple[type[Exception], ...] = (httpcore.NetworkError, httpcore.TimeoutException, OSError)
 
 # Where :meth:`Client.note` goes when no ``logger`` is given
 _LOG = logging.getLogger("youpdated")
@@ -335,6 +344,114 @@ class Fetched:
         return json.loads(self.content)
 
 
+class WebSocket:
+    """A WebSocket :meth:`Client.websocket` opened"""
+
+    def __init__(
+        self,
+        url: str,
+        stream: Any,
+        response: httpx.Response,
+        timeout: float,
+        pace: Callable[[], None],
+        closed: Callable[["WebSocket"], None],
+    ) -> None:
+        self.url = url
+        self._stream = stream
+        self._response = response
+        self._timeout = timeout
+        self._pace = pace
+        self._closed = closed
+        self._buffer = b""
+        self._open = True
+
+    def send(self, data: bytes, *, paced: bool = True) -> None:
+        """Send ``data`` as a binary message. Paced like a request to the host unless ``paced`` is false"""
+        if paced:
+            self._pace()
+        self._frame(0x2, data)
+
+    def recv(self) -> bytes:
+        """The next whole message; answers pings on the way"""
+        message = b""
+        while True:
+            first, second = self._read(2)
+            size = second & 0x7F
+            if size == 126:
+                size = int.from_bytes(self._read(2), "big")
+            elif size == 127:
+                size = int.from_bytes(self._read(8), "big")
+            if second & 0x80:
+                raise FetchError(f"{self.url}: the server sent a masked frame")
+            if len(message) + size > MAX_WEBSOCKET_MESSAGE:
+                raise FetchError(f"{self.url}: a message over {MAX_WEBSOCKET_MESSAGE} bytes")
+            payload = self._read(size)
+            opcode = first & 0x0F
+            if opcode == 0x9:
+                self._frame(0xA, payload)
+            elif opcode == 0x8:
+                self.close()
+                code = int.from_bytes(payload[:2], "big") if len(payload) >= 2 else None
+                raise FetchError(f"{self.url}: the server closed the connection ({code})")
+            elif opcode in (0x0, 0x1, 0x2):
+                message += payload
+                if first & 0x80:
+                    return message
+
+    def close(self) -> None:
+        if not self._open:
+            return
+        self._open = False
+        try:
+            self._frame(0x8, (1000).to_bytes(2, "big"))
+        except FetchError:
+            pass
+        for close in (self._stream.close, self._response.close):
+            try:
+                close()
+            except Exception:
+                pass
+        self._closed(self)
+
+    def _frame(self, opcode: int, payload: bytes) -> None:
+        if not self._open and opcode != 0x8:
+            raise FetchError(f"{self.url}: the connection is closed")
+        size = len(payload)
+        if size < 126:
+            head = bytes([0x80 | opcode, 0x80 | size])
+        elif size < 1 << 16:
+            head = bytes([0x80 | opcode, 0x80 | 126]) + size.to_bytes(2, "big")
+        else:
+            head = bytes([0x80 | opcode, 0x80 | 127]) + size.to_bytes(8, "big")
+        # A client masks every frame (RFC 6455 5.3)
+        mask = os.urandom(4)
+        masked = (int.from_bytes(payload, "big") ^ int.from_bytes((mask * (size // 4 + 1))[:size], "big"))
+        try:
+            self._stream.write(head + mask + masked.to_bytes(size, "big"), timeout=self._timeout)
+        except _STREAM_ERRORS as exc:
+            raise FetchError(f"{self.url}: {type(exc).__name__}: {exc}") from exc
+
+    def _read(self, size: int) -> bytes:
+        while len(self._buffer) < size:
+            try:
+                chunk = self._stream.read(65536, timeout=self._timeout)
+            except _STREAM_ERRORS as exc:
+                raise FetchError(f"{self.url}: {type(exc).__name__}: {exc}") from exc
+            if not chunk:
+                self.close()
+                raise FetchError(f"{self.url}: the server closed the connection")
+            self._buffer += chunk
+        data, self._buffer = self._buffer[:size], self._buffer[size:]
+        return data
+
+
+class Closeable(Protocol):
+    def close(self) -> None: ...
+
+
+_Shared = TypeVar("_Shared", bound=Closeable)
+
+
 class Client:
     """Paced, proxied, no cookie HTTP client with conditional-GET support."""
 
@@ -401,6 +518,10 @@ class Client:
         self._local = threading.local()
         # Set by :meth:`stop`; waits for a turn wake on it
         self._stopped = threading.Event()
+        # Open WebSockets, closed by stop() and close()
+        self._sockets: set[WebSocket] = set()
+        # See shared()
+        self._shared: dict[str, Closeable] = {}
 
         self._client = httpx.Client(
             proxy=self.privacy.proxy,
@@ -420,7 +541,25 @@ class Client:
     # lifecycle
 
     def close(self) -> None:
+        self._close_shared()
+        self._close_sockets()
         self._client.close()
+
+    def _close_sockets(self) -> None:
+        with self._registry_lock:
+            sockets = list(self._sockets)
+        for opened in sockets:
+            opened.close()
+
+    def _close_shared(self) -> None:
+        with self._bodies_lock:
+            shared = list(self._shared.values())
+            self._shared.clear()
+        for value in shared:
+            try:
+                value.close()
+            except Exception as exc:
+                self.note(f"closing a shared connection: {type(exc).__name__}: {exc}")
 
     def stop(self) -> None:
         """Send no more requests. Requests waiting for their turn raise :class:`Stopped`.
@@ -433,6 +572,7 @@ class Client:
         for state in hosts:
             with state.cond:
                 state.cond.notify_all()
+        self._close_sockets()
 
     @property
     def stopped(self) -> bool:
@@ -493,10 +633,28 @@ class Client:
         finally:
             with self._bodies_lock:
                 self._run_depth -= 1
-                if self._run_depth == 0:
+                ended = self._run_depth == 0
+                if ended:
                     self._run_bodies.clear()
                     self._down.clear()
                     self._run_active = False
+            if ended:
+                self._close_shared()
+
+    @contextmanager
+    def shared(self, key: str, make: Callable[[], _Shared]) -> "Generator[_Shared, None, None]":
+        with self._bodies_lock:
+            made = self._shared.get(key) if self._run_active else None
+            if self._run_active and made is None:
+                made = self._shared[key] = make()
+        if made is not None:
+            yield cast(_Shared, made)
+            return
+        once = make()
+        try:
+            yield once
+        finally:
+            once.close()
 
     @contextmanager
     def unconditional(self) -> "Generator[Client, None, None]":
@@ -879,6 +1037,63 @@ class Client:
             raise FetchError(f"{url}: HTTP {response.status_code}")
 
         raise FetchError(f"{url}: {last_error}")
+
+    def websocket(self, url: str) -> WebSocket | None:
+        """Open a WebSocket to ``url`` (``wss://``), through the proxy and settings.
+
+        Returns ``None`` with ``test``. Each :meth:`WebSocket.send` is paced like a request to the host
+        """
+        self.requested_urls.append(url)
+        if self.test:
+            self.note(f"[test] WebSocket {url}")
+            return None
+        parts = urlsplit(url)
+        if parts.scheme != "wss":
+            raise ValueError(f"{url}: only wss:// is opened")
+        host = parts.netloc
+        address = parts._replace(scheme="https").geturl()
+        key = base64.b64encode(os.urandom(16)).decode()
+        headers = {
+            "User-Agent": self._user_agent(host),
+            "Connection": "Upgrade",
+            "Upgrade": "websocket",
+            "Sec-WebSocket-Key": key,
+            "Sec-WebSocket-Version": "13",
+        }
+        self._check_up(host, url)
+        try:
+            with self._turn(host):
+                self._check_up(host, url)
+                request = self._client.build_request("GET", address, headers=headers)
+                response = self._client.send(request, stream=True)
+                self._answered = True
+        except NETWORK_ERRORS as exc:
+            if isinstance(exc, UNSENT_ERRORS):
+                self._unsent = True
+            else:
+                self._answered = True
+            self.note(f"WebSocket {url} -> {type(exc).__name__}: {exc}")
+            raise FetchError(f"{url}: {type(exc).__name__}: {exc}") from exc
+        self.note(f"WebSocket {url} -> {response.status_code}")
+        accept = base64.b64encode(hashlib.sha1((key + WEBSOCKET_GUID).encode()).digest()).decode()
+        stream = response.extensions.get("network_stream")
+        if response.status_code != 101 or response.headers.get("sec-websocket-accept") != accept or stream is None:
+            response.close()
+            raise FetchError(f"{url}: HTTP {response.status_code}, not a WebSocket")
+        opened = WebSocket(
+            url, stream, response, self.privacy.timeout,
+            pace=lambda: self._pace(host), closed=self._forget_socket,
+        )
+        with self._registry_lock:
+            self._sockets.add(opened)
+        if self.stopped:
+            opened.close()
+            self._check_stopped()
+        return opened
+
+    def _forget_socket(self, opened: WebSocket) -> None:
+        with self._registry_lock:
+            self._sockets.discard(opened)
 
     def post(
         self,

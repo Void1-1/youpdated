@@ -4,6 +4,9 @@
 #   youpdated check -c .github/canary/canary.yaml --state /tmp/canary.sqlite3 \
 #     --all --no-save --no-notify --json | python .github/canary/verify.py
 
+about:
+  version: 1                         # the config's format; v1 refuses a config without it
+
 settings:
   privacy:
     # A bot on shared datacenter IPs announces itself, unlike how user runs work
@@ -26,6 +29,8 @@ sources:
 
   steam:
     - 440
+    - appid: 620
+      watch: [builds]
 
   itch:
     - https://hempuli.itch.io/baba-is-you
