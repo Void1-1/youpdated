@@ -1479,6 +1479,28 @@ def test_privacy_shows_what_fast_mode_uses(engine, tmp_path):
     assert privacy["jitter"] == [0.0, 0.0] and privacy["concurrency"] == 4
 
 
+def test_privacy_shows_what_slow_mode_uses(engine, tmp_path):
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        config.read_text(encoding="utf-8").replace("    jitter: [0, 0]\n", "    jitter: [0, 0]\n    slow_mode: true\n"),
+        encoding="utf-8",
+    )
+    privacy = engine("privacy.get")["privacy"]
+    assert (privacy["jitter"], privacy["concurrency"], privacy["timeout"]) == ([3.0, 10.0], 1, 60.0)
+
+
+def test_turning_on_fast_mode_turns_off_slow_mode(engine, tmp_path):
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        config.read_text(encoding="utf-8").replace("    jitter: [0, 0]\n", "    jitter: [0, 0]\n    slow_mode: true\n"),
+        encoding="utf-8",
+    )
+    privacy = engine("privacy.set", fast_mode=True)["privacy"]
+    assert privacy["fast_mode"] is True and privacy["concurrency"] == 64
+    text = config.read_text(encoding="utf-8")
+    assert "    fast_mode: true\n" in text and "# slow_mode: true" in text
+
+
 def test_privacy_set_refuses_a_proxy_nothing_answers_at(engine, tmp_path, unreachable):
     config = tmp_path / "config.yaml"
     before = config.read_text(encoding="utf-8")

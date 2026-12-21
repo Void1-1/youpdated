@@ -512,7 +512,7 @@ def write_config(path: Path, text: str, passphrase: str | crypto.Unlocked | None
 # privacy options
 
 # what the apps Settings can change
-PRIVACY_EDITABLE = ("proxy", "fast_mode")
+PRIVACY_EDITABLE = ("proxy", "fast_mode", "slow_mode")
 
 
 def set_privacy(text: str, changes: dict[str, Any]) -> str:

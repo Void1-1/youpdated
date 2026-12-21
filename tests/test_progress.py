@@ -672,6 +672,15 @@ def test_fast_mode_uses_short_gaps():
     assert "fast_mode=on" in client.describe()
 
 
+def test_slow_mode_uses_long_gaps_unless_jitter_is_longer():
+    from youpdated.http import SLOW_JITTER
+
+    client = Client(PrivacyConfig(jitter=(0.5, 3.0), slow_mode=True))
+    assert all(SLOW_JITTER[0] <= client._gap() <= SLOW_JITTER[1] for _ in range(50))
+    assert "slow_mode=on" in client.describe() and "jitter=3.0-10.0s" in client.describe()
+    assert Client(PrivacyConfig(jitter=(5.0, 20.0), slow_mode=True))._jitter() == (5.0, 20.0)
+
+
 def test_a_429_from_one_itch_game_holds_the_others(monkeypatch):
     client = Client(PrivacyConfig(jitter=(0.0, 0.0)))
     reserved = _record_reservations(monkeypatch)
