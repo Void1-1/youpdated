@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"></rect></clipPath>
+<linearGradient id="g-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:#fff;stop-opacity:.18"></stop><stop offset=".5" style="stop-color:#fff;stop-opacity:0"></stop></linearGradient>
+<linearGradient id="g2-teal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:#3abbb1"></stop><stop offset="1" style="stop-color:#006c7d"></stop></linearGradient>
+<mask id="m2-badge" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"></rect><circle cx="694" cy="314" r="112" fill="#000"></circle></mask>
+<g id="bell2">
+<g mask="url(#m2-badge)" fill="#fff">
+<circle cx="512" cy="262" r="30"></circle>
+<path d="M512 268 C400 268 350 350 350 452 L350 556 C350 598 330 620 304 638 C284 652 292 676 318 676 L706 676 C732 676 740 652 720 638 C694 620 674 598 674 556 L674 452 C674 350 624 268 512 268 Z"></path>
+<path d="M454 700 L570 700 C570 734 544 760 512 760 C480 760 454 734 454 700 Z"></path>
+</g>
+</g></defs><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g2-teal)"></rect><use href="#bell2"></use><path d="M694 262 C676 246 630 244 622 296 C614 348 650 392 676 392 C686 392 690 386 694 386 C698 386 702 392 712 392 C738 392 774 348 766 296 C758 244 712 246 694 262 Z" style="fill:#d73337"></path><path d="M693 266 C692 254 695 244 701 234" fill="none" style="stroke:#6a4225" stroke-width="8" stroke-linecap="round"></path><path d="M698 246 C706 228 734 222 752 230 C742 248 718 256 698 246 Z" style="fill:#51aa3c"></path><ellipse cx="656" cy="300" rx="10" ry="20" transform="rotate(20 656 300)" fill="#fff" opacity=".3"></ellipse><rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="url(#g-sheen)" stroke-width="3"></rect></svg>

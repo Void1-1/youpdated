@@ -3,7 +3,7 @@ import SwiftUI
 import YoupdatedKit
 import YoupdatedUI
 
-/// The menu bar item (AppKit `NSStatusItem` not `MenuBarExtra`)
+/// The menu bar item (AppKit `NSStatusItem` not `MenuBarExtra`), and in the Dock, the badge and menu
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
     private let model: AppModel
@@ -11,6 +11,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
     private let updater: Updater
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
+    private var changingVisibility = false
+    private var visibility: NSKeyValueObservation?
 
     static let shownRows = 5
 
@@ -32,7 +34,40 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
             button.window?.registerForDraggedTypes([.URL, .string])
             button.window?.delegate = self
         }
+        router.connected = { [weak self] in self?.updateVisibility() }
+        // Cmd+dragging the item out of the menu bar moves it to the Dock
+        visibility = item.observe(\.isVisible) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.changingVisibility, !self.item.isVisible, self.model.presence.showsMenuBarItem else { return }
+                self.model.presence = .dock
+            }
+        }
         observe()
+    }
+
+    func dockMenu() -> NSMenu {
+        let dock = NSMenu()
+        dock.autoenablesItems = false
+        fill(dock, dock: true)
+        return dock
+    }
+
+    private func updateVisibility() {
+        if model.presence.showsMenuBarItem {
+            item.length = NSStatusItem.variableLength
+            setVisible(true)
+        } else if router.isConnected {
+            setVisible(false)
+        } else {
+            item.length = 0
+        }
+    }
+
+    private func setVisible(_ visible: Bool) {
+        guard item.isVisible != visible else { return }
+        changingVisibility = true
+        item.isVisible = visible
+        changingVisibility = false
     }
 
     private func observe() {
@@ -56,6 +91,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         ])
         button.toolTip = headline
         button.setAccessibilityLabel(unread > 0 ? "\(state.accessibilityLabel), \(Wording.newUpdates(unread))" : state.accessibilityLabel)
+        updateVisibility()
+        NSApp.dockTile.badgeLabel = model.presence.showsDockIcon && !count.isEmpty ? count : nil
     }
 
     static func centered(_ symbol: NSImage) -> NSImage {
@@ -115,6 +152,11 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        fill(menu, dock: false)
+    }
+
+    /// The Dock has Quit, and Settings in the app menu
+    private func fill(_ menu: NSMenu, dock: Bool) {
         let locked = model.needsPassphrase || model.status?.locked == true
 
         let header = NSMenuItem(title: headline, action: nil, keyEquivalent: "")
@@ -176,7 +218,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
             menu.addItem(pause)
         }
 
-        menu.addItem(.separator())
+        // the Dock adds its own separator below
+        if !dock || model.appUpdate != nil {
+            menu.addItem(.separator())
+        }
         if let update = model.appUpdate {
             let title: String
             if updater.busy {
@@ -188,6 +233,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
             entry.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
             menu.addItem(entry)
         }
+        guard !dock else { return }
         let settings = action(String(localized: "Settings…"), #selector(openSettings))
         settings.keyEquivalent = ","
         settings.image = NSImage(systemSymbolName: "gear", accessibilityDescription: nil)
