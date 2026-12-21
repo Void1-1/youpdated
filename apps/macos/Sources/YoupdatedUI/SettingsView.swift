@@ -264,6 +264,9 @@ struct PrivacySettings: View {
         Form {
             if model.canEncrypt || model.status?.encrypted.any == true {
                 EncryptionSection()
+                if model.offersLock {
+                    AutoLockSection()
+                }
             } else if model.needsEncryptionExtra {
                 Text(LocalizedStringKey(String(localized: "This engine can't encrypt without the `cryptography` package. Add it with `youpdated extras install encryption`.")))
                     .foregroundStyle(.secondary)
@@ -499,6 +502,32 @@ struct EncryptionSection: View {
         .sheet(item: $sheet, onDismiss: { remembered = model.remembersKey }) { mode in
             EncryptionSheet(mode: mode)
         }
+    }
+}
+
+/// Privacy: for an encrypted config to auto-lock
+struct AutoLockSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Section {
+            Toggle(String(localized: "Lock when the screen locks"), isOn: $model.autoLock.onScreenLock)
+            Picker(String(localized: "Lock when unused for"), selection: $model.autoLock.idleMinutes) {
+                ForEach(choices, id: \.self) { Text(AutoLock.label(minutes: $0)).tag($0) }
+            }
+        } header: {
+            Text(String(localized: "Lock Automatically"))
+        } footer: {
+            Text(String(localized: "Youpdated doesn't check for updates until it's unlocked."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var choices: [Int] {
+        let choices = AutoLock.idleChoices
+        return choices.contains(model.autoLock.idleMinutes) ? choices : (choices + [model.autoLock.idleMinutes]).sorted()
     }
 }
 

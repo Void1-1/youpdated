@@ -31,6 +31,7 @@ final class QuietPlatform: AppPlatform {
     func legacyPassphrase() -> String? { nil }
     func forgetLegacyPassphrase() {}
     func authenticate(reason: String) async -> Bool { false }
+    func idleTime() -> TimeInterval { 0 }
     func open(_ url: URL) {}
     var snapshotURL: URL? { nil }
     func snapshotWritten() {}
@@ -145,6 +146,15 @@ func run() async throws {
     await privacyModel.loadPrivacy()
     try await render("settings-privacy", size: CGSize(width: 520, height: 640), title: "Privacy") {
         SettingsPaneView(.privacy).environment(privacyModel).frame(width: 480).padding(20)
+    }
+
+    // Settings → Privacy, encrypted: Lock Automatically
+    var encryptedStatus = fixtureReply("status/ok")
+    encryptedStatus["encrypted"] = ["config": true, "history": true]
+    let (encryptedModel, _) = await makeModel(replies: ["status": encryptedStatus])
+    await encryptedModel.loadPrivacy()
+    try await render("settings-privacy-encrypted", size: CGSize(width: 520, height: 900), title: "Privacy") {
+        SettingsPaneView(.privacy).environment(encryptedModel).frame(width: 480).padding(20)
     }
 
     // Settings → Advanced

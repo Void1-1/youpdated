@@ -18,12 +18,13 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
+        SourceCard.HeaderIcon = UpdateDialogs.GitHubIcon(16);
     }
 
     private void FillMadeBy()
     {
         MadeByPanel.Children.Clear();
-        MadeByPanel.Children.Add(UpdateDialogs.Contributors());
+        MadeByPanel.Children.Add(UpdateDialogs.Contributors(heading: false));
         MadeByPanel.Children.Add(UpdateDialogs.StarCard());
     }
 
@@ -69,6 +70,7 @@ public sealed partial class SettingsPage : Page
             IntervalBox.Items.Add(new ComboBoxItem { Content = Text.Interval(hours), Tag = hours });
         }
         IntervalBox.SelectedIndex = SettingsViewModel.IntervalChoices.ToList().IndexOf(Settings.CheckIntervalHours);
+        FillLockIdle();
         DigestPicker.SelectedTime = Settings.DigestTime.ToTimeSpan();
         FillView(app.Feed.View);
         DiagnosticLogSwitch.IsOn = AppLog.Enabled;
@@ -344,6 +346,27 @@ public sealed partial class SettingsPage : Page
         if (!_filling && IntervalBox.SelectedItem is ComboBoxItem { Tag: int hours })
         {
             Settings.CheckIntervalHours = hours;
+        }
+    }
+
+    private void FillLockIdle()
+    {
+        LockIdleBox.Items.Clear();
+        var choices = AutoLock.IdleChoices.Contains(Settings.LockIdleMinutes)
+            ? AutoLock.IdleChoices
+            : [.. AutoLock.IdleChoices.Append(Settings.LockIdleMinutes).Order()];
+        foreach (var minutes in choices)
+        {
+            LockIdleBox.Items.Add(new ComboBoxItem { Content = Text.IdleLimit(minutes), Tag = minutes });
+        }
+        LockIdleBox.SelectedIndex = choices.ToList().IndexOf(Settings.LockIdleMinutes);
+    }
+
+    private void OnLockIdleChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_filling && LockIdleBox.SelectedItem is ComboBoxItem { Tag: int minutes })
+        {
+            Settings.LockIdleMinutes = minutes;
         }
     }
 

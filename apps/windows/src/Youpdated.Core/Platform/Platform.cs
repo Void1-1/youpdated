@@ -64,6 +64,12 @@ public interface IShell
     void Start(System.Diagnostics.ProcessStartInfo start);
 }
 
+/// <summary>Windows' time since the last keyboard, mouse, touch, or pen input in this session</summary>
+public interface IIdleClock
+{
+    TimeSpan IdleTime { get; }
+}
+
 /// <summary>Runs the engine's CLI to delete the config and history</summary>
 public interface IDataRemover
 {

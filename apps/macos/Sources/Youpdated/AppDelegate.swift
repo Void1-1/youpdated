@@ -61,6 +61,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { await self.model.didWake() }
             }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.model.willSleep() }
+        }
+        // Lock when the screen locks
+        let screenLocked: @Sendable (Notification) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                Task { await self.model.screenLocked() }
+            }
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main, using: screenLocked)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main, using: screenLocked)
 
         // Before the launch's check, which waits when there's no network
         network.start { [weak self] available in self?.model.networkChanged(available: available) }

@@ -48,6 +48,13 @@ public final class AppModel {
     public var hidesSelfWatchSuggestions: Bool {
         didSet { defaults.hidesSelfWatchSuggestions = hidesSelfWatchSuggestions }
     }
+    /// Settings → Privacy, in UserDefaults
+    public var autoLock: AutoLock {
+        didSet {
+            defaults.autoLock = autoLock
+            watchIdle()
+        }
+    }
 
     /// The passphrase prompt is up
     public private(set) var needsPassphrase = false
@@ -66,11 +73,13 @@ public final class AppModel {
     @ObservationIgnored public let calendar: Calendar
     /// The setup's key from `key.get`
     @ObservationIgnored private var key: String?
-    /// Locked with Lock
+    /// Locked with Lock, by hand or by itself
     public private(set) var lockedByUser = false
     /// A stored key became stale (`youpdated passphrase` made a new one)
     public private(set) var remembersByDefault = false
     @ObservationIgnored private var scheduler: Task<Void, Never>?
+    @ObservationIgnored private var idleWatch = IdleWatch()
+    @ObservationIgnored private var idleLooks: Task<Void, Never>?
     /// A check didn't finish, so one is due whenever the last was. These two decide `nextCheck`, so are observed
     private var owesCheck = false
     /// Nothing runs by itself before this
@@ -106,6 +115,7 @@ public final class AppModel {
         pause = defaults.pause.settled(at: now())
         viewOptions = defaults.viewOptions
         hidesSelfWatchSuggestions = defaults.hidesSelfWatchSuggestions
+        autoLock = defaults.autoLock
         inbox = InboxModel()
         sources = SourcesModel()
         feed = FeedModel()
@@ -190,6 +200,7 @@ public final class AppModel {
 
     /// Starts the engine and all setup; call once at launch
     public func launch() async {
+        watchIdle()
         engineState = .starting
         do {
             let (_, hello) = try await supervisor.start()
@@ -204,6 +215,7 @@ public final class AppModel {
     /// Sends `shutdown` before the app quits
     public func quit() async {
         scheduler?.cancel()
+        idleLooks?.cancel()
         await supervisor.stop()
     }
 
@@ -624,9 +636,47 @@ public final class AppModel {
         await tick()
     }
 
-    /// After wake: check if one is due, and send any digests missed
+    /// After wake: lock if it went unused long enough, check if one is due, and send any digests missed
     public func didWake() async {
+        if let limit = idleLimit, idleWatch.woke(now: now(), limit: limit) {
+            await lock()
+        }
         await tick()
+    }
+
+    /// Before the Mac sleeps
+    public func willSleep() {
+        idleWatch.sleeping(now: now(), idle: platform.idleTime())
+    }
+
+    public func screenLocked() async {
+        guard autoLock.onScreenLock else { return }
+        await lock()
+    }
+
+    private var idleLimit: TimeInterval? {
+        autoLock.idleMinutes > 0 ? TimeInterval(autoLock.idleMinutes * 60) : nil
+    }
+
+    func lookForIdle() async {
+        guard let limit = idleLimit else { return }
+        if idleWatch.look(now: now(), idle: platform.idleTime(), limit: limit) {
+            await lock()
+        }
+    }
+
+    /// Looks every minute while Lock when idle is on
+    private func watchIdle() {
+        idleLooks?.cancel()
+        idleLooks = nil
+        guard idleLimit != nil else { return }
+        idleLooks = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled, let self else { return }
+                await self.lookForIdle()
+            }
+        }
     }
 
     /// Runs a due check and a due digest

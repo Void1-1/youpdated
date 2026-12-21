@@ -569,6 +569,109 @@ public class AppViewModelTests
     }
 
     [Fact]
+    public async Task LockWhenUnusedIsOffUnlessTurnedOn()
+    {
+        await using var test = await EncryptedAsync();
+        Assert.True(test.App.Settings.OffersAutoLock);
+        Assert.Equal(0, test.App.Settings.LockIdleMinutes);
+        Assert.False(test.App.Settings.LockOnScreenLock);
+        test.Idle.IdleTime = TimeSpan.FromDays(30);
+        test.Time.Advance(AppViewModel.IdleLookInterval);
+        Assert.False(test.App.IsLocked);
+    }
+
+    [Fact]
+    public async Task LocksOnceUnusedForTheChosenTime()
+    {
+        await using var test = await EncryptedAsync();
+        test.App.Settings.LockIdleMinutes = 3 * 24 * 60;
+
+        test.Idle.IdleTime = TimeSpan.FromDays(3) - AppViewModel.IdleLookInterval;
+        test.Time.Advance(AppViewModel.IdleLookInterval);
+        Assert.False(test.App.IsLocked);
+
+        test.Engine.Next("status", "locked");
+        test.Idle.IdleTime = TimeSpan.FromDays(3);
+        test.Time.Advance(AppViewModel.IdleLookInterval);
+        Assert.True(test.App.IsLocked);
+        Assert.Single(test.Engine.RequestsFor("lock"));
+    }
+
+    [Fact]
+    public async Task NeverLocksWhenUnused()
+    {
+        await using var test = await EncryptedAsync();
+        test.App.Settings.LockIdleMinutes = 60;
+        test.App.Settings.LockIdleMinutes = 0;
+        Assert.Equal(0, test.LocalState.State.AutoLock?.IdleMinutes);
+
+        test.Idle.IdleTime = TimeSpan.FromDays(30);
+        await test.App.LookForIdleAsync();
+        test.App.SystemSuspending();
+        test.Time.Advance(TimeSpan.FromDays(30));
+        test.App.SystemResumed();
+        Assert.False(test.App.IsLocked);
+        Assert.Empty(test.Engine.RequestsFor("lock"));
+    }
+
+    [Fact]
+    public async Task TimeAsleepCountsAsUnused()
+    {
+        await using var test = await EncryptedAsync();
+        test.App.Settings.LockIdleMinutes = 60;
+        test.Idle.IdleTime = TimeSpan.FromMinutes(50);
+        test.App.SystemSuspending();
+        test.Time.Advance(TimeSpan.FromMinutes(20));
+        Assert.False(test.App.IsLocked);
+
+        test.Idle.IdleTime = TimeSpan.Zero;
+        test.Engine.Next("status", "locked");
+        test.App.SystemResumed();
+        Assert.True(test.App.IsLocked);
+    }
+
+    [Fact]
+    public async Task AShortSleepDoesntLock()
+    {
+        await using var test = await EncryptedAsync();
+        test.App.Settings.LockIdleMinutes = 60;
+        test.Idle.IdleTime = TimeSpan.FromMinutes(10);
+        test.App.SystemSuspending();
+        test.Time.Advance(TimeSpan.FromMinutes(20));
+        test.App.SystemResumed();
+        Assert.False(test.App.IsLocked);
+    }
+
+    [Fact]
+    public async Task LockingWithWindowsIsOptIn()
+    {
+        await using var test = await EncryptedAsync();
+        await test.App.ScreenLockedAsync();
+        Assert.False(test.App.IsLocked);
+
+        test.App.Settings.LockOnScreenLock = true;
+        Assert.True(test.LocalState.State.AutoLock?.OnScreenLock);
+        test.Engine.Next("status", "locked");
+        await test.App.ScreenLockedAsync();
+        Assert.True(test.App.IsLocked);
+    }
+
+    [Fact]
+    public async Task AutoLockNeedsEncryption()
+    {
+        await using var test = new TestApp();
+        await test.StartAsync();
+        Assert.False(test.App.Settings.OffersAutoLock);
+
+        test.App.Settings.LockOnScreenLock = true;
+        test.Idle.IdleTime = TimeSpan.FromDays(30);
+        await test.App.LookForIdleAsync();
+        await test.App.ScreenLockedAsync();
+        Assert.Empty(test.Engine.RequestsFor("lock"));
+        Assert.False(test.App.IsLocked);
+    }
+
+    [Fact]
     public async Task ACheckPostsTheEnginesAlerts()
     {
         await using var test = new TestApp();

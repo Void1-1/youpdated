@@ -301,6 +301,83 @@ import Testing
         #expect(!harness.model.needsPassphrase)
     }
 
+    @Test func autoLockDefaultsToThreeDaysUnused() async {
+        let harness = encryptedHarness()
+        #expect(harness.model.autoLock == AutoLock(onScreenLock: false, idleMinutes: 3 * 24 * 60))
+        await harness.model.launch()
+
+        harness.platform.idle = 3 * 86400 - 60
+        await harness.model.lookForIdle()
+        #expect(!harness.model.isLocked)
+
+        harness.engine.script("status", "status/locked")
+        harness.clock.advance(60)
+        harness.platform.idle = 3 * 86400
+        await harness.model.lookForIdle()
+        #expect(harness.model.needsPassphrase && harness.model.lockedByUser)
+        #expect(harness.engine.ops.contains("lock"))
+    }
+
+    @Test func neverLocksWhenUnused() async {
+        let harness = encryptedHarness()
+        harness.model.autoLock.idleMinutes = 0
+        await harness.model.launch()
+        harness.platform.idle = 30 * 86400
+        await harness.model.lookForIdle()
+        harness.model.willSleep()
+        harness.clock.advance(30 * 86400)
+        await harness.model.didWake()
+        #expect(!harness.model.isLocked)
+        #expect(AppDefaults(harness.scratch.defaults).autoLock.idleMinutes == 0)
+    }
+
+    @Test func timeAsleepCountsAsUnused() async {
+        let harness = encryptedHarness()
+        harness.model.autoLock.idleMinutes = 60
+        await harness.model.launch()
+        harness.platform.idle = 50 * 60
+        harness.model.willSleep()
+        harness.clock.advance(20 * 60)
+        harness.platform.idle = 0
+        harness.engine.script("status", "status/locked")
+        await harness.model.didWake()
+        #expect(harness.model.needsPassphrase)
+    }
+
+    @Test func aShortSleepDoesntLock() async {
+        let harness = encryptedHarness()
+        harness.model.autoLock.idleMinutes = 60
+        await harness.model.launch()
+        harness.platform.idle = 10 * 60
+        harness.model.willSleep()
+        harness.clock.advance(20 * 60)
+        await harness.model.didWake()
+        #expect(!harness.model.isLocked)
+    }
+
+    @Test func lockingWithTheScreenIsOptIn() async {
+        let harness = encryptedHarness()
+        await harness.model.launch()
+        await harness.model.screenLocked()
+        #expect(!harness.model.isLocked)
+
+        harness.model.autoLock.onScreenLock = true
+        harness.engine.script("status", "status/locked")
+        await harness.model.screenLocked()
+        #expect(harness.model.needsPassphrase)
+        #expect(AppDefaults(harness.scratch.defaults).autoLock.onScreenLock)
+    }
+
+    @Test func autoLockNeedsEncryption() async {
+        let harness = Harness()
+        harness.model.autoLock.onScreenLock = true
+        await harness.model.launch()
+        harness.platform.idle = 30 * 86400
+        await harness.model.lookForIdle()
+        await harness.model.screenLocked()
+        #expect(!harness.engine.ops.contains("lock") && !harness.model.isLocked)
+    }
+
     @Test func checkPostsAlertsAndRecordsProblems() async {
         let harness = Harness()
         await harness.model.launch()

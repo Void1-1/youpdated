@@ -31,6 +31,9 @@ public sealed record LocalState
 
     /// <summary>Settings → Advanced: no offers to watch Youpdated. Off unless turned on</summary>
     public bool HideSelfWatchSuggestions { get; init; }
+
+    /// <summary>Settings → Privacy; null for <see cref="ViewModels.AutoLock.Defaults"/></summary>
+    public ViewModels.AutoLock? AutoLock { get; init; }
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, WriteIndented = true, UseStringEnumConverter = true)]

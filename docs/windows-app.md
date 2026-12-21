@@ -38,6 +38,7 @@ Closing the window keeps Youpdated running. Look for the bell in the notificatio
 - Turn on **Settings → View → Show Add to Youpdated buttons**, and an update whose notes link to something to follow will have a Follow button for it.
 - Encrypt your setup in **Settings → Privacy → Encryption → Turn on encryption...**, and try **Remember on this computer**. It keeps the setup's key in Credential Manager, not the passphrase. **Change passphrase...** and **Turn off encryption...** are there too, and prompt for the current passphrase.
 - With an encrypted setup, choose **Lock Youpdated** (Ctrl+Shift+L, or from **...** or the notification area icon). The window hides your updates and what you follow, checks stop, and the engine forgets the setup's key until you type the passphrase again, even when the key is stored with **Remember on this computer**.
+- It can also lock automatically, in **Settings → Privacy**: after the PC has gone unused for a while (**Lock when unused for**: no keyboard, mouse, or touch input, with time asleep included; off by default), and optionally can lock when Windows does (**Lock when Windows locks**: Windows+L, the screen saver, or switching users).
 
 ## Without a connection
 

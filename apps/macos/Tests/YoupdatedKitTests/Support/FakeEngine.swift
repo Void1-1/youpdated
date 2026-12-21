@@ -139,6 +139,8 @@ final class FakePlatform: AppPlatform {
         return authenticates
     }
     func open(_ url: URL) { opened.append(url) }
+    var idle: TimeInterval = 0
+    func idleTime() -> TimeInterval { idle }
     var snapshots = 0
     func snapshotWritten() { snapshots += 1 }
 }

@@ -51,6 +51,10 @@ final class MacPlatform: AppPlatform {
         NSWorkspace.shared.open(url)
     }
 
+    func idleTime() -> TimeInterval {
+        CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
+    }
+
     func snapshotWritten() {
         WidgetCenter.shared.reloadAllTimelines()
     }

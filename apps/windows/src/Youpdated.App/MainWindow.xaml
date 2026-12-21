@@ -27,7 +27,7 @@
                 <Button x:Name="BackButton" x:Uid="TitleBack" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed" Click="OnBack">
                     <FontIcon Glyph="&#xE72B;" FontSize="14" />
                 </Button>
-                <Image x:Name="TitleIcon" Source="ms-appx:///Assets/Youpdated.ico" Width="16" Height="16" Margin="4,0,0,0" />
+                <Image x:Name="TitleIcon" Source="ms-appx:///Assets/Youpdated.png" Width="16" Height="16" Margin="4,0,0,0" />
                 <TextBlock x:Name="TitleText" Text="Youpdated" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" />
             </StackPanel>
 

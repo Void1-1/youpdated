@@ -120,4 +120,14 @@ internal static class Text
     }
 
     public static string Interval(int hours) => hours == 1 ? Get("EveryHour") : Format("EveryHours", hours);
+
+    public static string IdleLimit(int minutes) => minutes switch
+    {
+        <= 0 => Get("LockIdleNever"),
+        24 * 60 => Get("LockIdleDay"),
+        _ when minutes % (24 * 60) == 0 => Format("LockIdleDays", minutes / (24 * 60)),
+        60 => Get("LockIdleHour"),
+        _ when minutes % 60 == 0 => Format("LockIdleHours", minutes / 60),
+        _ => Format("LockIdleMinutes", minutes),
+    };
 }

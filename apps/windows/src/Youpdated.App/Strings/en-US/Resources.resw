@@ -534,6 +534,36 @@
   <data name="SettingsRemember.Description" xml:space="preserve">
     <value>Stores a key to unlock Youpdated in Credential Manager. Not the passphrase</value>
   </data>
+  <data name="SettingsLockOnScreenLock.Header" xml:space="preserve">
+    <value>Lock when Windows locks</value>
+  </data>
+  <data name="SettingsLockOnScreenLock.Description" xml:space="preserve">
+    <value>With Windows+L, the screen saver, or switching users</value>
+  </data>
+  <data name="SettingsLockIdle.Header" xml:space="preserve">
+    <value>Lock when unused for</value>
+  </data>
+  <data name="SettingsLockIdle.Description" xml:space="preserve">
+    <value>Youpdated checks don't run while locked</value>
+  </data>
+  <data name="LockIdleNever" xml:space="preserve">
+    <value>Never</value>
+  </data>
+  <data name="LockIdleMinutes" xml:space="preserve">
+    <value>{0} minutes</value>
+  </data>
+  <data name="LockIdleHour" xml:space="preserve">
+    <value>1 hour</value>
+  </data>
+  <data name="LockIdleHours" xml:space="preserve">
+    <value>{0} hours</value>
+  </data>
+  <data name="LockIdleDay" xml:space="preserve">
+    <value>1 day</value>
+  </data>
+  <data name="LockIdleDays" xml:space="preserve">
+    <value>{0} days</value>
+  </data>
   <data name="SettingsAdvanced.Header" xml:space="preserve">
     <value>Advanced</value>
   </data>
