@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"></rect></clipPath>
+<linearGradient id="g-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:#fff;stop-opacity:.18"></stop><stop offset=".5" style="stop-color:#fff;stop-opacity:0"></stop></linearGradient>
+<linearGradient id="g-h3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:#7a2b56"></stop><stop offset="1" style="stop-color:#3a0b32"></stop></linearGradient>
+<mask id="m2-badge" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"></rect><circle cx="694" cy="314" r="112" fill="#000"></circle></mask>
+<g id="bell2">
+<g mask="url(#m2-badge)" fill="#fff">
+<circle cx="512" cy="262" r="30"></circle>
+<path d="M512 268 C400 268 350 350 350 452 L350 556 C350 598 330 620 304 638 C284 652 292 676 318 676 L706 676 C732 676 740 652 720 638 C694 620 674 598 674 556 L674 452 C674 350 624 268 512 268 Z"></path>
+<path d="M454 700 L570 700 C570 734 544 760 512 760 C480 760 454 734 454 700 Z"></path>
+</g>
+</g></defs><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g-h3)"></rect>
+<g clip-path="url(#sq)" style="fill:#f8ca65" opacity=".75">
+<circle cx="220" cy="250" r="7"></circle><circle cx="300" cy="170" r="5"></circle><circle cx="190" cy="460" r="6"></circle><circle cx="850" cy="520" r="7"></circle><circle cx="230" cy="700" r="5"></circle><circle cx="820" cy="700" r="6"></circle><circle cx="560" cy="850" r="5"></circle>
+</g>
+<use href="#bell2"></use>
+<circle cx="694" cy="314" r="84" style="fill:#f4a437"></circle>
+<g transform="translate(-6 5)">
+<path d="M700 238 C720 264 724 284 714 302 C706 314 686 314 680 302 C672 286 680 264 700 238 Z" style="fill:#fff6c8"></path>
+<path d="M628 326 L772 316 C764 360 726 380 694 380 C662 380 634 362 628 326 Z" style="fill:#86281d"></path>
+</g>
+<rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="url(#g-sheen)" stroke-width="3"></rect></svg>

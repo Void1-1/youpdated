@@ -70,6 +70,22 @@ public final class AppDefaults {
         set { defaults.set(newValue, forKey: "hidesSelfWatchSuggestions") }
     }
 
+    /// Settings → General: the menu bar, the Dock, or both
+    public var presence: AppPresence {
+        get { defaults.string(forKey: "presence").flatMap(AppPresence.init(rawValue:)) ?? .menuBar }
+        set { defaults.set(newValue.rawValue, forKey: "presence") }
+    }
+
+    /// Settings → View → App Icons
+    public var appIcon: AppIconOptions {
+        get {
+            defaults.data(forKey: "appIcon").flatMap { try? JSONDecoder().decode(AppIconOptions.self, from: $0) } ?? .standard
+        }
+        set {
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: "appIcon")
+        }
+    }
+
     /// Settings → View
     public var viewOptions: ViewOptions {
         get {

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"></rect></clipPath>
+<linearGradient id="g-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:#fff;stop-opacity:.18"></stop><stop offset=".5" style="stop-color:#fff;stop-opacity:0"></stop></linearGradient>
+<linearGradient id="g-s1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:#209993"></stop><stop offset="1" style="stop-color:#004757"></stop></linearGradient>
+<mask id="m2-badge" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"></rect><circle cx="694" cy="314" r="112" fill="#000"></circle></mask>
+<mask id="m-drift" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"></rect><path d="M80 860 L100 856 C220 816 330 840 430 828 C560 812 640 852 760 836 C840 826 890 840 924 850 L944 856 L944 944 L80 944 Z" fill="#000"></path></mask>
+<g id="bell2">
+<g mask="url(#m2-badge)" fill="#fff">
+<circle cx="512" cy="262" r="30"></circle>
+<path d="M512 268 C400 268 350 350 350 452 L350 556 C350 598 330 620 304 638 C284 652 292 676 318 676 L706 676 C732 676 740 652 720 638 C694 620 674 598 674 556 L674 452 C674 350 624 268 512 268 Z"></path>
+<path d="M454 700 L570 700 C570 734 544 760 512 760 C480 760 454 734 454 700 Z"></path>
+</g>
+</g></defs><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g-s1)" mask="url(#m-drift)"></rect>
+<g clip-path="url(#sq)">
+<g fill="#fff" opacity=".55">
+<circle cx="220" cy="240" r="12"></circle><circle cx="300" cy="180" r="8"></circle><circle cx="400" cy="168" r="7"></circle><circle cx="180" cy="360" r="8"></circle><circle cx="214" cy="480" r="10"></circle><circle cx="250" cy="640" r="12"></circle><circle cx="780" cy="480" r="8"></circle><circle cx="864" cy="520" r="11"></circle><circle cx="874" cy="410" r="7"></circle><circle cx="820" cy="650" r="14"></circle><circle cx="174" cy="730" r="9"></circle><circle cx="850" cy="760" r="8"></circle>
+</g>
+<path d="M80 850 L100 846 C220 806 330 830 430 818 C560 802 640 842 760 826 C840 816 890 830 924 840 L944 846 L944 944 L80 944 Z" style="fill:#f5f9fb"></path>
+</g>
+<use href="#bell2"></use>
+<circle cx="694" cy="202" r="13" fill="none" style="stroke:#f5cb70" stroke-width="7"></circle>
+<circle cx="694" cy="314" r="84" style="fill:#e23439"></circle>
+<rect x="668" y="214" width="52" height="26" rx="6" style="fill:#f5cb70"></rect>
+<ellipse cx="662" cy="288" rx="16" ry="28" fill="#fff" opacity=".35" transform="rotate(30 662 288)"></ellipse>
+<rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="url(#g-sheen)" stroke-width="3"></rect></svg>

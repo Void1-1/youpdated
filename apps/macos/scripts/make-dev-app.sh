@@ -57,6 +57,14 @@ if (( ! real )); then
   /usr/bin/plutil -replace YoupdatedEngine.config -string $scratch/config.yaml $plist
   /usr/bin/plutil -replace YoupdatedEngine.state -string $scratch/state.sqlite3 $plist
 fi
+if xcrun --find actool >/dev/null 2>&1; then
+  xcrun actool $macos/Resources/Assets.xcassets --compile $app/Contents/Resources --platform macosx \
+    --minimum-deployment-target 15.0 --app-icon AppIcon --output-partial-info-plist $build/assets-info.plist >/dev/null
+  /usr/bin/plutil -replace CFBundleIconName -string AppIcon $plist
+  /usr/bin/plutil -replace CFBundleIconFile -string AppIcon $plist
+else
+  print "No actool (it comes with Xcode): the dev app has no icons"
+fi
 /usr/bin/plutil -lint -s $plist
 
 codesign --force --sign - --timestamp=none $app

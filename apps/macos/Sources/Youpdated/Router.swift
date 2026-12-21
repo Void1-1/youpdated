@@ -11,6 +11,8 @@ final class Router {
     private var openWindow: OpenWindowAction?
     private var openSettings: OpenSettingsAction?
     private var waiting: [String] = []
+    private(set) var isConnected = false
+    var connected: (() -> Void)?
 
     func show(_ mode: WindowState.Mode = .updates) {
         window.mode = mode
@@ -62,6 +64,8 @@ final class Router {
     fileprivate func connect(open: OpenWindowAction, settings: OpenSettingsAction) {
         openWindow = open
         openSettings = settings
+        isConnected = true
+        connected?()
         let asked = waiting
         waiting = []
         for id in asked { self.open(id) }

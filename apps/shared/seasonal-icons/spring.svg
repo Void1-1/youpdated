@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"></rect></clipPath>
+<linearGradient id="g-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:#fff;stop-opacity:.18"></stop><stop offset=".5" style="stop-color:#fff;stop-opacity:0"></stop></linearGradient>
+<linearGradient id="g-s4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:#5cc8a9"></stop><stop offset="1" style="stop-color:#007a7e"></stop></linearGradient>
+<mask id="m2-badge" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"></rect><circle cx="694" cy="314" r="112" fill="#000"></circle></mask>
+<g id="bell2">
+<g mask="url(#m2-badge)" fill="#fff">
+<circle cx="512" cy="262" r="30"></circle>
+<path d="M512 268 C400 268 350 350 350 452 L350 556 C350 598 330 620 304 638 C284 652 292 676 318 676 L706 676 C732 676 740 652 720 638 C694 620 674 598 674 556 L674 452 C674 350 624 268 512 268 Z"></path>
+<path d="M454 700 L570 700 C570 734 544 760 512 760 C480 760 454 734 454 700 Z"></path>
+</g>
+</g></defs><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g-s4)"></rect>
+<g clip-path="url(#sq)" style="fill:#ffdbed" opacity=".8">
+<ellipse cx="220" cy="300" rx="18" ry="11" transform="rotate(30 220 300)"></ellipse>
+<ellipse cx="236" cy="660" rx="16" ry="10" transform="rotate(50 236 660)"></ellipse>
+<ellipse cx="380" cy="836" rx="18" ry="11" transform="rotate(-40 380 836)"></ellipse>
+<ellipse cx="840" cy="560" rx="18" ry="11" transform="rotate(-20 840 560)"></ellipse>
+<ellipse cx="800" cy="770" rx="15" ry="9" transform="rotate(10 800 770)"></ellipse>
+<ellipse cx="866" cy="430" rx="13" ry="8" transform="rotate(70 866 430)"></ellipse>
+<ellipse cx="640" cy="850" rx="14" ry="9" transform="rotate(-15 640 850)"></ellipse>
+</g>
+<g style="fill:#bff278">
+<line x1="512" y1="264" x2="512" y2="212" style="stroke:#bff278" stroke-width="18" stroke-linecap="round"></line>
+<path d="M512 222 C466 222 428 196 418 150 C466 146 504 174 512 222 Z"></path>
+<path d="M512 210 C548 186 586 160 606 118 C556 112 516 150 512 210 Z"></path>
+</g>
+<use href="#bell2"></use>
+<g style="fill:#ffdef0">
+<circle cx="694" cy="268" r="38"></circle>
+<circle cx="737.7" cy="299.8" r="38"></circle>
+<circle cx="721" cy="351.2" r="38"></circle>
+<circle cx="667" cy="351.2" r="38"></circle>
+<circle cx="650.3" cy="299.8" r="38"></circle>
+</g>
+<circle cx="694" cy="314" r="32" style="fill:#f75f4c"></circle>
+<rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="url(#g-sheen)" stroke-width="3"></rect></svg>

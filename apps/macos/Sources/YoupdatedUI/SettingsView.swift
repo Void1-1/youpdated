@@ -48,6 +48,11 @@ struct GeneralSettings: View {
                 LabeledContent(String(localized: "Next check"), value: String(localized: "Paused"))
             }
 
+            Picker(String(localized: "Show Youpdated in"), selection: Bindable(model).presence) {
+                ForEach(AppPresence.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .help(String(localized: "In the Dock, Youpdated works like other apps, with the number of new updates on its icon"))
+
             Toggle(String(localized: "Start at login"), isOn: Binding(get: { loginItem.enabled }, set: { loginItem.set($0) }))
             if loginItem.needsApproval {
                 Button(String(localized: "Allow in Login Items…")) { loginItem.openSystemSettings() }
@@ -84,7 +89,7 @@ public struct SettingsPaneView: View {
     }
 }
 
-/// Settings → View (display preferences and Show icons)
+/// Settings → View (display preferences, Show icons, and App Icons)
 struct ViewSettings: View {
     @Environment(AppModel.self) private var model
     @State private var showsMoreIcons = false
@@ -161,6 +166,7 @@ struct ViewSettings: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            AppIconSections()
         }
         .formStyle(.grouped)
         .toggleStyle(.pointingSwitch)
