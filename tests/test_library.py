@@ -100,7 +100,7 @@ PROMISED_PARAMS = {
 }
 PROMISED_MEMBERS = {
     "Config": {"sources", "privacy", "warnings", "expiry"},
-    "PrivacyConfig": {"proxy", "user_agent", "jitter", "concurrency", "timeout", "fast_mode"},
+    "PrivacyConfig": {"proxy", "user_agent", "jitter", "concurrency", "timeout", "fast_mode", "slow_mode"},
     "State": {"close", "__enter__", "__exit__", "cache_get", "cache_set"},
     "Client": {"close", "__enter__", "__exit__", "get", "state"},
     "Fetched": {"url", "status", "content", "headers", "text", "json"},
