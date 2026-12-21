@@ -102,6 +102,7 @@ settings:                            # run-wide options
     concurrency: 4                   # requests in flight at once; fast mode raises 4 or more to at least 64
     timeout: 20                      # seconds; connecting gets 8 of them, unless through a proxy
     # fast_mode: true                # faster, less private: see docs/privacy.md
+    # slow_mode: true                # for a bad connection or strict rate limits: see docs/privacy.md
   expiry: 1y                         # forget items missing from every fetch this long
   track_latest: true                 # also ask forges and Steam for the latest release
   notify_upcoming: true              # also report scheduled streams and future posts when found

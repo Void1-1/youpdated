@@ -116,6 +116,11 @@ def test_requests_in_flight_cap(fast, concurrency, expected):
     assert Client(PrivacyConfig(concurrency=concurrency, fast_mode=fast)).max_in_flight() == expected
 
 
+@pytest.mark.parametrize("concurrency", [1, 4, 100])
+def test_slow_mode_sends_one_request_at_a_time(concurrency):
+    assert Client(PrivacyConfig(concurrency=concurrency, slow_mode=True)).max_in_flight() == 1
+
+
 def test_clean_answers_open_the_window_up_to_its_max():
     host = http._Host()
     assert host.window == http.FAST_WINDOW_START

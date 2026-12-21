@@ -203,6 +203,15 @@ FAST_BACKOFF_EVERY = 1.0
 FAST_CONCURRENCY = 64
 FAST_BURST = 0.1
 
+# Slow mode, for bad connections and sites with strict rate limits
+SLOW_JITTER: tuple[float, float] = (3.0, 10.0)
+SLOW_CONCURRENCY = 1
+SLOW_TIMEOUT = 60.0
+SLOW_EXTRA_RETRIES = 2
+SLOW_RETRY_BACKOFF = 5.0
+# A site asking to wait longer than this still fails the request
+SLOW_RETRY_AFTER_MAX = 300.0
+
 # (Some) platforms that give each user a subdomain, paced as one host
 SHARED_HOST_SUFFIXES: frozenset[str] = frozenset({
     "itch.io",
@@ -260,19 +269,29 @@ def pace_key(netloc: str, *, by_site: bool = True) -> str:
 
 
 def max_in_flight(privacy: PrivacyConfig) -> int:
-    """Most requests in flight at once: `privacy.concurrency`, or at least FAST_CONCURRENCY in fast mode
+    """Most requests in flight at once: `privacy.concurrency`, at least FAST_CONCURRENCY in fast mode, SLOW_CONCURRENCY in slow mode
 
     Under the default (4) was lowered on purpose, so fast mode follows it.
     """
     concurrency = max(1, privacy.concurrency)
+    if privacy.slow_mode:
+        return min(concurrency, SLOW_CONCURRENCY)
     if not privacy.fast_mode or concurrency < PrivacyConfig.concurrency:
         return concurrency
     return max(concurrency, FAST_CONCURRENCY)
 
 
 def request_gap(privacy: PrivacyConfig) -> tuple[float, float]:
-    """Shortest and longest random gap between requests: `privacy.jitter`, or FAST_JITTER in fast mode"""
+    """Shortest and longest random gap between requests: `privacy.jitter`, FAST_JITTER in fast mode, or at least SLOW_JITTER in slow mode"""
+    if privacy.slow_mode:
+        low, high = privacy.jitter
+        return max(low, SLOW_JITTER[0]), max(high, SLOW_JITTER[1])
     return FAST_JITTER if privacy.fast_mode else privacy.jitter
+
+
+def request_timeout(privacy: PrivacyConfig) -> float:
+    """Seconds a request waits for an answer: `privacy.timeout`, or at least SLOW_TIMEOUT in slow mode"""
+    return max(privacy.timeout, SLOW_TIMEOUT) if privacy.slow_mode else privacy.timeout
 
 
 class _Host:
@@ -485,9 +504,10 @@ class Client:
         self.retry_unsent = True
         # Seconds multiplied by the attempt number between retries. Tests set
         # this to 0 so a retry path costs no time.
-        self.retry_backoff = 1.5
+        slow = self.privacy.slow_mode
+        self.retry_backoff = SLOW_RETRY_BACKOFF if slow else 1.5
         # Longest ``Retry-After`` the client will wait
-        self.retry_after_max = 60.0
+        self.retry_after_max = SLOW_RETRY_AFTER_MAX if slow else 60.0
         self._log = logger
         self._proxy_probed = proxy_probed
         self.requested_urls: list[str] = []
@@ -603,8 +623,8 @@ class Client:
         return (
             f"proxy={proxy} user_agent={ua} "
             f"jitter={self._jitter()[0]}-{self._jitter()[1]}s "
-            f"concurrency={self.max_in_flight()} timeout={self.privacy.timeout}s"
-        ) + (" fast_mode=on" if self.privacy.fast_mode else "")
+            f"concurrency={self.max_in_flight()} timeout={request_timeout(self.privacy)}s"
+        ) + (" fast_mode=on" if self.privacy.fast_mode else "") + (" slow_mode=on" if self.privacy.slow_mode else "")
 
     def check_proxy(self) -> None:
         """:class:`ProxyUnavailable` if the configured proxy can't be reached, before anything is fetched"""
@@ -613,7 +633,7 @@ class Client:
             self._proxy_probed = False
             return
         if self.privacy.proxy and not self.test:
-            probe_proxy(self.privacy.proxy, timeout=self.privacy.timeout)
+            probe_proxy(self.privacy.proxy, timeout=request_timeout(self.privacy))
 
     @contextmanager
     def run_scope(self) -> "Generator[Client, None, None]":
@@ -853,8 +873,9 @@ class Client:
             return self._run_bodies.get(key) if self._run_active else None
 
     def _timeout(self) -> httpx.Timeout:
-        timeout = self.privacy.timeout
-        if self.privacy.proxy:
+        timeout = request_timeout(self.privacy)
+        # A slow connection can take longer than CONNECT_TIMEOUT to open
+        if self.privacy.proxy or self.privacy.slow_mode:
             return httpx.Timeout(timeout)
         return httpx.Timeout(timeout, connect=min(timeout, CONNECT_TIMEOUT))
 
@@ -862,7 +883,7 @@ class Client:
         """How many tries ``exc`` leaves of ``retries``"""
         if not self.retry_unsent and isinstance(exc, UNSENT_ERRORS):
             return 0
-        if isinstance(exc, httpx.ConnectTimeout) and not self.privacy.proxy:
+        if isinstance(exc, httpx.ConnectTimeout) and not self.privacy.proxy and not self.privacy.slow_mode:
             return min(retries, CONNECT_TIMEOUT_RETRIES)
         return retries
 
@@ -905,6 +926,8 @@ class Client:
             self.note(f"[test] GET {url}")
             return None
 
+        if self.privacy.slow_mode and retries:
+            retries += SLOW_EXTRA_RETRIES
         soft = frozenset(soft_statuses)
         conditional = conditional and self.use_conditional
         cache_key = (url, tuple(sorted((headers or {}).items())))
@@ -1081,7 +1104,7 @@ class Client:
             response.close()
             raise FetchError(f"{url}: HTTP {response.status_code}, not a WebSocket")
         opened = WebSocket(
-            url, stream, response, self.privacy.timeout,
+            url, stream, response, request_timeout(self.privacy),
             pace=lambda: self._pace(host), closed=self._forget_socket,
         )
         with self._registry_lock:

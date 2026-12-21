@@ -44,6 +44,8 @@ class PrivacyConfig:
     timeout: float = 20.0
     # Shorter gaps, and each host paced on its own instead of each site. See FAST_MODE_WARNING
     fast_mode: bool = False
+    # For bad connections and strict rate limits: one request at a time, longer gaps, waits, and timeouts. See SLOW_MODE_NOTE
+    slow_mode: bool = False
 
 # More to be added potentially
 WEBHOOK_FORMATS = ("json", "discord", "slack", "ntfy")
@@ -859,6 +861,14 @@ def _parse_privacy(raw: Any, where: str, default_user_agent: str = "rotate") -> 
             raise ConfigError(f"{where}`settings.privacy.fast_mode` must be true or false")
         privacy.fast_mode = fast_mode
 
+    slow_mode = raw.get("slow_mode")
+    if slow_mode is not None:
+        if not isinstance(slow_mode, bool):
+            raise ConfigError(f"{where}`settings.privacy.slow_mode` must be true or false")
+        privacy.slow_mode = slow_mode
+    if privacy.fast_mode and privacy.slow_mode:
+        raise ConfigError(f"{where}`settings.privacy.fast_mode` and `slow_mode` can't both be on: pick one")
+
     for name, cast, check in (
         ("concurrency", int, lambda v: v >= 1),
         ("timeout", float, lambda v: v > 0),
@@ -878,6 +888,13 @@ FAST_MODE_WARNING = (
     "fast mode: each host can get several requests at once, a few started together and the rest up to 0.04s "
     "apart instead of `settings.privacy.jitter`, and hosts of one site are paced apart. Traffic will look automated, so sites may rate limit or block it, "
     "and it's easier to single out and link to you, even through a proxy. See docs/privacy.md."
+)
+
+
+# Shown on every check in slow mode, since it can take many times longer
+SLOW_MODE_NOTE = (
+    "slow mode: one request at a time, at least 3-10s apart on each site, with longer timeouts, more retries, "
+    "and waits of up to 5 minutes when a site asks. Checks take much longer."
 )
 
 
@@ -949,6 +966,9 @@ settings:
     # Faster checks: much shorter gaps, but traffic can look automated and it is easier
     # to single out and link to you. Read docs/privacy.md before enabling.
     # fast_mode: true
+    # Slower checks for a bad connection or a site that rate limits: one request at a
+    # time, longer gaps and timeouts, more retries. Can't be combined with fast_mode.
+    # slow_mode: true
 
   # Forget items that haven't appeared in any fetch for this long. Default 1y
   # expiry: 1y
