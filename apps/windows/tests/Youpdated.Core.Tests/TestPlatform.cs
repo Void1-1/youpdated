@@ -70,6 +70,11 @@ public sealed class FakeShell : IShell
     public void Start(System.Diagnostics.ProcessStartInfo start) => Started.Add(start);
 }
 
+public sealed class FakeIdleClock : IIdleClock
+{
+    public TimeSpan IdleTime { get; set; }
+}
+
 public sealed class FakeDataRemover : IDataRemover
 {
     public bool Removed { get; private set; }
@@ -92,7 +97,7 @@ public sealed class TestApp : IAsyncDisposable
         Time.SetLocalTimeZone(TimeZoneInfo.Utc);
         var host = new EngineHost(launch ?? (() => Engine), new ClientInfo("Youpdated", "1.0.0", "windows"), Time);
         Services = new AppServices(
-            new ImmediateDispatcher(), Time, Credentials, Startup, UrlScheme, Notifications, Shell, LocalState,
+            new ImmediateDispatcher(), Time, Credentials, Startup, UrlScheme, Notifications, Shell, LocalState, Idle,
             DataRemover, http is null ? new HttpClient() : new HttpClient(http), new Version(1, 0, 0));
         App = new AppViewModel(host, Services);
         App.UnlockNeeded += () => UnlockNeeded++;
@@ -116,6 +121,8 @@ public sealed class TestApp : IAsyncDisposable
     public FakeShell Shell { get; } = new();
 
     public MemoryLocalStateStore LocalState { get; } = new();
+
+    public FakeIdleClock Idle { get; } = new();
 
     public FakeDataRemover DataRemover { get; } = new();
 

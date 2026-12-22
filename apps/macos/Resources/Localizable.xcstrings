@@ -583,6 +583,15 @@
     "Listing versions…" : {
 
     },
+    "Lock Automatically" : {
+
+    },
+    "Lock when the screen locks" : {
+
+    },
+    "Lock when unused for" : {
+
+    },
     "Lock Youpdated" : {
 
     },
@@ -635,6 +644,9 @@
 
     },
     "Needed when the name could be more than one source." : {
+
+    },
+    "Never" : {
 
     },
     "New" : {
@@ -1261,6 +1273,9 @@
 
     },
     "Youpdated couldn't be moved to the Trash" : {
+
+    },
+    "Youpdated doesn't check for updates until it's unlocked." : {
 
     },
     "Youpdated has been removed" : {

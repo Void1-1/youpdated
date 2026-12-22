@@ -45,6 +45,7 @@ public sealed record AppServices(
     INotificationPresenter Notifications,
     IShell Shell,
     ILocalStateStore LocalState,
+    IIdleClock Idle,
     IDataRemover DataRemover,
     HttpClient Http,
     InstalledVersion AppVersion);
@@ -68,7 +69,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     /// <summary>The setup's key from <c>key.get</c>, to unlock an engine that restarts. Never the passphrase</summary>
     private string? _key;
     private bool _syncing;
+    /// <summary>Locked with Lock, by hand or automatically</summary>
     private bool _lockedByUser;
+    private readonly IdleWatch _idleWatch = new();
+    private ITimer? _idleLooks;
     /// <summary>The engine has <c>lock</c></summary>
     private bool _engineLocks;
     /// <summary>The engine has <c>key.get</c></summary>
@@ -93,6 +97,13 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Inbox.IsLockedNow = () => IsLocked;
         Sources.IsLockedNow = () => IsLocked;
         Settings.UserAgentConfirmed += () => _ = RefreshStatusAsync();
+        Settings.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(SettingsViewModel.LockIdleMinutes))
+            {
+                WatchIdle();
+            }
+        };
         Downloader = new UpdateDownloader(services.Http);
 
         _host.Started += hello => _services.Ui.Post(() => _ = OnEngineStartedAsync(hello));
@@ -285,6 +296,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         OnPropertyChanged(nameof(OffersLock));
         OnPropertyChanged(nameof(CanLock));
+        Settings.OffersAutoLock = OffersLock;
         var needs = value?.NamedUserAgent == NamedUserAgent.Unconfirmed;
         if (needs == NeedsUserAgentConfirmation)
         {
@@ -337,6 +349,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Launch: register the link handler and start the engine</summary>
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
+        WatchIdle();
         var local = _services.LocalState.Load();
         LaunchOutcome = LaunchHistory.Of(_services.AppVersion, local.LastVersion, local.SetUp, local.PendingUpdate);
         var installer = LaunchOutcome is LaunchHistory.Outcome.Updated ? local.DownloadedInstaller : null;
@@ -474,7 +487,50 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     public void Resume() => Scheduler.Resume();
 
-    public void SystemResumed() => Scheduler.SystemResumed();
+    /// <summary>After sleep: lock if it went unused long enough</summary>
+    public void SystemResumed()
+    {
+        if (Settings.AutoLock.IdleLimit is { } limit && _idleWatch.Woke(_services.Time.GetUtcNow(), limit))
+        {
+            _ = LockAsync();
+        }
+        Scheduler.SystemResumed();
+    }
+
+    /// <summary>Before sleep, so time asleep counts toward Lock when unused</summary>
+    public void SystemSuspending() => _idleWatch.Sleeping(_services.Time.GetUtcNow(), _services.Idle.IdleTime);
+
+    /// <summary>Windows locked: lock too, if enabled</summary>
+    public async Task ScreenLockedAsync()
+    {
+        if (Settings.AutoLock.OnScreenLock)
+        {
+            await LockAsync();
+        }
+    }
+
+    public static readonly TimeSpan IdleLookInterval = TimeSpan.FromMinutes(1);
+
+    /// <summary>Locks once the PC has gone unused for Lock when unused's time</summary>
+    public async Task LookForIdleAsync()
+    {
+        if (Settings.AutoLock.IdleLimit is { } limit && _idleWatch.Look(_services.Time.GetUtcNow(), _services.Idle.IdleTime, limit))
+        {
+            await LockAsync();
+        }
+    }
+
+    private void WatchIdle()
+    {
+        _idleLooks?.Dispose();
+        _idleLooks = null;
+        if (Settings.AutoLock.IdleLimit is null)
+        {
+            return;
+        }
+        _idleLooks = _services.Time.CreateTimer(
+            _ => _services.Ui.Post(() => _ = LookForIdleAsync()), null, IdleLookInterval, IdleLookInterval);
+    }
 
     /// <summary>Windows gained, lost, or changed networks</summary>
     public void NetworkChanged(bool available) => Scheduler.NetworkChanged(available);
@@ -816,6 +872,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         _configWatcher?.Dispose();
         _configSettle?.Dispose();
+        _idleLooks?.Dispose();
         Scheduler.Dispose();
         foreach (var timer in _snoozes.Values)
         {
@@ -846,6 +903,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         Settings.LacksCryptography = encrypts && !hello.Encryption;
         OnPropertyChanged(nameof(OffersLock));
         OnPropertyChanged(nameof(CanLock));
+        Settings.OffersAutoLock = OffersLock;
         Settings.SetEngine(hello);
         Sources.SetEngine(hello);
         Inbox.SetEngine(hello);

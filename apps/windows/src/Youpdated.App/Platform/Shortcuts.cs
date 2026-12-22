@@ -53,10 +53,12 @@ internal static class StartMenuShortcut
 internal sealed class PowerEvents : IDisposable
 {
     private readonly Action _resumed;
+    private readonly Action _suspending;
 
-    public PowerEvents(Action resumed)
+    public PowerEvents(Action resumed, Action suspending)
     {
         _resumed = resumed;
+        _suspending = suspending;
         PowerManager.SystemSuspendStatusChanged += OnChanged;
     }
 
@@ -64,9 +66,14 @@ internal sealed class PowerEvents : IDisposable
 
     private void OnChanged(object? sender, object args)
     {
-        if (PowerManager.SystemSuspendStatus is SystemSuspendStatus.AutoResume or SystemSuspendStatus.ManualResume)
+        switch (PowerManager.SystemSuspendStatus)
         {
-            _resumed();
+            case SystemSuspendStatus.AutoResume or SystemSuspendStatus.ManualResume:
+                _resumed();
+                break;
+            case SystemSuspendStatus.Entering:
+                _suspending();
+                break;
         }
     }
 }

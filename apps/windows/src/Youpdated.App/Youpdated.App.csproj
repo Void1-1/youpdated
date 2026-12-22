@@ -37,6 +37,7 @@
 
   <ItemGroup>
     <Content Include="Assets\Youpdated.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Youpdated.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

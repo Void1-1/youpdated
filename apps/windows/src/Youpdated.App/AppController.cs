@@ -49,6 +49,7 @@ internal sealed class AppController
     private ToastPresenter? _toasts;
     private PowerEvents? _power;
     private NetworkEvents? _network;
+    private SessionEvents? _session;
     private IMainWindow? _window;
     private DispatcherQueue? _queue;
     private bool _quitting;
@@ -81,7 +82,7 @@ internal sealed class AppController
         var startup = new StartupRegistration(Exe);
         var services = new AppServices(
             ui, TimeProvider.System, new CredentialStore(), startup, new UrlSchemeRegistration(Exe), _toasts,
-            new Shell(), AppLog.State, new EngineDataRemover(directory), new HttpClient(), AppVersion);
+            new Shell(), AppLog.State, new IdleClock(), new EngineDataRemover(directory), new HttpClient(), AppVersion);
         var host = new EngineHost(
             () => ProcessTransport.Start(EngineCommand.Resolve(directory, Environment.GetEnvironmentVariable), Log),
             new ClientInfo("Youpdated", AppVersion.Display, "windows"),
@@ -128,7 +129,8 @@ internal sealed class AppController
         TryPlatform(() => JumpList.Update(Exe, Program.AppUserModelId));
 
         _tray = new TrayIcon(app, Show, () => _ = QuitAsync());
-        _power = new PowerEvents(() => ui.Post(app.SystemResumed));
+        _power = new PowerEvents(() => ui.Post(app.SystemResumed), () => ui.Post(app.SystemSuspending));
+        _session = new SessionEvents(() => _ = app.ScreenLockedAsync(), Log);
         // Before the launch's check, which waits when there's no network
         _network = new NetworkEvents(available => ui.Post(() => app.NetworkChanged(available)));
 
@@ -224,6 +226,7 @@ internal sealed class AppController
         _quitting = true;
         _power?.Dispose();
         _network?.Dispose();
+        _session?.Dispose();
         _tray?.Dispose();
         _window?.Close();
         if (_app is not null)

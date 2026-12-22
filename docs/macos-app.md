@@ -40,6 +40,7 @@ Youpdated has no Dock icon by default. Look for the bell in your menu bar. To us
 - Turn on **Settings → View → Show Add to Youpdated buttons**, and an update whose notes link to something to follow will have a Follow button for it.
 - Encrypt your setup in **Settings → Privacy → Turn On Encryption...**, and try **Remember on this computer**. **Change Passphrase...** and **Turn Off Encryption...** are there too, and prompt for the current passphrase.
 - With an encrypted setup, choose **Lock Youpdated** (Cmd+Shift+L, from the menu bar icon, or the **Lock Youpdated** action in Shortcuts) to secure the app at rest (background). The window hides your updates and what you follow, checks stop, and the engine forgets the setup's key until the passphrase is entered again. A stored key isn't used by itself after a lock: **Use Touch ID** (or your Mac's password) unlocks with it. **Remember on this computer** keeps the key in your keychain, not the passphrase, and changing the passphrase with `youpdated passphrase` makes the app request it again.
+- It also locks by itself, in **Settings → Privacy → Lock Automatically**: after the Mac has gone unused for a while (no keyboard or mouse input, with time asleep included; 3 days by default), and optionally also when the screen locks.
 
 ## Without a connection
 

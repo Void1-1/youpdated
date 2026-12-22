@@ -41,7 +41,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         StartAtLogin = startup.IsEnabled;
         StartAtLoginDisabledByUser = startup.IsDisabledByUser;
         Remember = credentials.Read() is not null;
-        HideSelfWatchSuggestions = localState.Load().HideSelfWatchSuggestions;
+        var local = localState.Load();
+        HideSelfWatchSuggestions = local.HideSelfWatchSuggestions;
+        var autoLock = local.AutoLock ?? AutoLock.Defaults;
+        LockOnScreenLock = autoLock.OnScreenLock;
+        LockIdleMinutes = autoLock.IdleMinutes;
         _applying = false;
     }
 
@@ -91,6 +95,20 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>"Remember on this computer": the key in Credential Manager</summary>
     [ObservableProperty]
     public partial bool Remember { get; set; }
+
+    /// <summary>Privacy → Lock automatically: the setup is encrypted and the engine has <c>lock</c></summary>
+    [ObservableProperty]
+    public partial bool OffersAutoLock { get; set; }
+
+    /// <summary>Privacy → Lock when Windows locks</summary>
+    [ObservableProperty]
+    public partial bool LockOnScreenLock { get; set; }
+
+    /// <summary>Privacy → Lock when unused for, one of <see cref="AutoLock.IdleChoices"/> unless set some other way</summary>
+    [ObservableProperty]
+    public partial int LockIdleMinutes { get; set; } = AutoLock.DefaultIdleMinutes;
+
+    public AutoLock AutoLock => new(LockOnScreenLock, LockIdleMinutes);
 
     /// <summary>The engine gives a key to store; one without <c>key.get</c> can't be stored</summary>
     [ObservableProperty]
@@ -500,6 +518,18 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnAddButtonsChanged(bool value) =>
         Save(new SettingsPatch().AddButtons(value));
+
+    partial void OnLockOnScreenLockChanged(bool value) => SaveAutoLock();
+
+    partial void OnLockIdleMinutesChanged(int value) => SaveAutoLock();
+
+    private void SaveAutoLock()
+    {
+        if (!_applying)
+        {
+            _localState.Save(_localState.Load() with { AutoLock = AutoLock });
+        }
+    }
 
     partial void OnHideSelfWatchSuggestionsChanged(bool value)
     {

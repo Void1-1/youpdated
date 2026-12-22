@@ -185,3 +185,66 @@ private var utc: Calendar {
         #expect(MenuBarState.locked.symbolName(unread: 2) == "lock")
     }
 }
+
+@Suite struct IdleWatchTests {
+    let start = date("2026-10-29T12:00:00Z")
+    let hour: TimeInterval = 3600
+
+    @Test func locksOnceUnusedForTheLimit() {
+        var watch = IdleWatch()
+        let looks = [
+            watch.look(now: start, idle: 0, limit: hour),
+            watch.look(now: start + hour - 1, idle: hour - 1, limit: hour),
+            watch.look(now: start + hour, idle: hour, limit: hour),
+        ]
+        #expect(looks == [false, false, true])
+    }
+
+    @Test func inputStartsTheCountOver() {
+        var watch = IdleWatch()
+        let looks = [
+            watch.look(now: start, idle: 0, limit: hour),
+            watch.look(now: start + 50 * 60, idle: 0, limit: hour),
+            watch.look(now: start + 100 * 60, idle: 50 * 60, limit: hour),
+            watch.look(now: start + 110 * 60, idle: 60 * 60, limit: hour),
+        ]
+        #expect(looks == [false, false, false, true])
+    }
+
+    @Test func aMissedWakeIsSeenFromInputAfterIt() {
+        var watch = IdleWatch()
+        watch.sleeping(now: start, idle: 30 * 60)
+        let looks = [
+            // Still asleep as far as anyone knows: no input since
+            watch.look(now: start + 10 * 60, idle: 40 * 60, limit: hour),
+            // Typed after waking, but nobody had used it for two hours
+            watch.look(now: start + 90 * 60, idle: 5, limit: hour),
+            // The count started over
+            watch.look(now: start + 91 * 60, idle: 60, limit: hour),
+        ]
+        #expect(looks == [false, true, false])
+    }
+
+    @Test func wakeComparesAgainstTheLastInputBeforeSleep() {
+        var watch = IdleWatch()
+        watch.sleeping(now: start, idle: 0)
+        let short = watch.woke(now: start + hour - 1, limit: hour)
+        watch.sleeping(now: start + hour, idle: 0)
+        let long = watch.woke(now: start + 2 * hour, limit: hour)
+        // Only once per sleep
+        let again = watch.woke(now: start + 3 * hour, limit: hour)
+        #expect([short, long, again] == [false, true, false])
+    }
+
+    @Test func choicesAreLabeled() {
+        #expect(AutoLock.label(minutes: 0) == "Never")
+        #expect(AutoLock.label(minutes: 15) == "15 minutes")
+        #expect(AutoLock.label(minutes: 60) == "1 hour")
+        #expect(AutoLock.label(minutes: 3 * 24 * 60) == "3 days")
+    }
+
+    @Test func storedSettingsFillInDefaults() throws {
+        let decoded = try JSONDecoder().decode(AutoLock.self, from: Data(#"{"onScreenLock":true}"#.utf8))
+        #expect(decoded == AutoLock(onScreenLock: true, idleMinutes: 3 * 24 * 60))
+    }
+}

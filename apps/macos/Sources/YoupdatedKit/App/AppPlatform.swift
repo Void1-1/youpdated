@@ -12,6 +12,8 @@ public protocol AppPlatform: AnyObject {
     func storeKey(_ key: String?)
     /// Asks whoever is at the Mac to prove they're its user
     func authenticate(reason: String) async -> Bool
+    /// Seconds since the last keyboard, mouse, or trackpad input to the Mac
+    func idleTime() -> TimeInterval
     func open(_ url: URL)
     /// Where `snapshot.write` should put the widget's snapshot; nil without an app group
     var snapshotURL: URL? { get }
@@ -83,6 +85,16 @@ public final class AppDefaults {
         }
         set {
             defaults.set(try? JSONEncoder().encode(newValue), forKey: "appIcon")
+        }
+    }
+
+    /// Settings → Privacy
+    public var autoLock: AutoLock {
+        get {
+            defaults.data(forKey: "autoLock").flatMap { try? JSONDecoder().decode(AutoLock.self, from: $0) } ?? .standard
+        }
+        set {
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: "autoLock")
         }
     }
 
