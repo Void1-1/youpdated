@@ -83,8 +83,10 @@ sources:
   maven:
     - com.google.guava:guava
 
+  # Not iTerm2's appcast: iterm2.com answers GitHub runner IPs with HTTP 429 and a 300s
+  # Retry-After, past the client's 60s limit. GitHub itself serves Hammerspoon's real appcast.
   sparkle:
-    - https://www.iterm2.com/appcasts/final_modern.xml
+    - https://raw.githubusercontent.com/Hammerspoon/hammerspoon/master/appcast.xml
 
   appstore:
     - 284882215
