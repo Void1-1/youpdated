@@ -13,6 +13,8 @@ final class FakeEngine: EngineTransport, @unchecked Sendable {
     private var waiting: [(op: String, lines: [Data])] = []
     private var finished = false
     private var _requests: [[String: Any]] = []
+    /// Called with each op before it's answered. Set before the engine is used
+    var received: ((String) -> Void)?
 
     init() {
         (messages, continuation) = AsyncStream.makeStream(of: TransportMessage.self)
@@ -58,6 +60,7 @@ final class FakeEngine: EngineTransport, @unchecked Sendable {
     }
 
     var requests: [[String: Any]] { lock.withLock { _requests } }
+    var ended: Bool { lock.withLock { finished } }
     var ops: [String] { requests.compactMap { $0["op"] as? String } }
 
     func requests(_ op: String) -> [[String: Any]] {
@@ -69,6 +72,7 @@ final class FakeEngine: EngineTransport, @unchecked Sendable {
               let id = request["id"] as? Int, let op = request["op"] as? String else {
             throw CocoaError(.coderReadCorrupt)
         }
+        received?(op)
         let (lines, hold): ([Data], Bool) = lock.withLock {
             _requests.append(request)
             if finished { return ([], false) }
@@ -121,7 +125,11 @@ final class FakePlatform: AppPlatform {
     var posted: [NotificationContent] = []
     var withdrawn: [String] = []
     var opened: [URL] = []
-    var key: String?
+    var keys: [ConfigName: String] = [:]
+    var key: String? {
+        get { keys[.default] }
+        set { keys[.default] = newValue }
+    }
     var snapshotURL: URL?
 
     func post(_ notifications: [NotificationContent]) { posted += notifications }
@@ -129,9 +137,9 @@ final class FakePlatform: AppPlatform {
     func schedule(_ notifications: [NotificationContent], at date: Date) {
         scheduled += notifications.map { ($0, date) }
     }
-    func withdraw(itemIds: [String]) { withdrawn += itemIds }
-    func storedKey() -> String? { key }
-    func storeKey(_ key: String?) { self.key = key }
+    func withdraw(itemIds: [String], config: ConfigName) { withdrawn += itemIds }
+    func storedKey(for config: ConfigName) -> String? { keys[config] }
+    func storeKey(_ key: String?, for config: ConfigName) { keys[config] = key }
     var authenticates = true
     var authenticationReasons: [String] = []
     func authenticate(reason: String) async -> Bool {

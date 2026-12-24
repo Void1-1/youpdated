@@ -1,0 +1,39 @@
+{
+  "description": "What merging an encrypted config would do, to warn about before it's done",
+  "request": {
+    "id": 210,
+    "op": "configs.merge",
+    "from": [
+      {
+        "name": "games",
+        "passphrase": "correct horse"
+      }
+    ],
+    "test": true
+  },
+  "events": [],
+  "reply": {
+    "id": 210,
+    "ok": true,
+    "merged": [
+      {
+        "name": "games",
+        "added": [
+          {
+            "source": "steam",
+            "entry": "570"
+          }
+        ],
+        "skipped": [],
+        "settings": [
+          "privacy.proxy",
+          "notify.webhooks"
+        ],
+        "plaintext": true,
+        "proxy": true,
+        "deleted": false,
+        "delete_error": null
+      }
+    ]
+  }
+}

@@ -397,5 +397,17 @@
     { "home": "/Users/alex", "text": "Add link https://void1-1.github.io/youpdated/add/#url=https://example.com/feed.xml", "says": "Add link https://void1-1.github.io/youpdated/add/#…" },
     { "home": "/Users/alex", "text": "engine: fetched https://pypi.org/pypi/httpx/json in 0.4s", "says": "engine: fetched https://pypi.org/pypi/httpx/json in 0.4s" },
     { "home": "", "text": "proxy socks5h://me:pw@127.0.0.1:9050 is down", "says": "proxy socks5h://127.0.0.1:9050 is down" }
+  ],
+  "config_name": [
+    { "typed": "default", "name": "default", "says": "Default" },
+    { "typed": "work-stuff", "name": "work-stuff", "says": "Work-stuff" },
+    { "typed": " My_Games ", "name": "my_games", "says": "My_games" },
+    { "typed": "2fa", "name": "2fa", "says": "2fa" },
+    { "typed": "a2345678901234567890123456789012", "name": "a2345678901234567890123456789012", "says": "A2345678901234567890123456789012" },
+    { "typed": "a23456789012345678901234567890123", "name": null, "says": null },
+    { "typed": "-work", "name": null, "says": null },
+    { "typed": "my work", "name": null, "says": null },
+    { "typed": "café", "name": null, "says": null },
+    { "typed": "", "name": null, "says": null }
   ]
 }

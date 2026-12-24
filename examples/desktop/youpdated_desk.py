@@ -27,6 +27,7 @@ from youpdated.config import (
     find_config,
     load_config,
 )
+from youpdated.configs import without_name
 from youpdated.http import Client, ProxyUnavailable, probe_proxy
 from youpdated.models import Update
 from youpdated.render.terminal import relative_age
@@ -123,8 +124,10 @@ class Checker:
     """Runs youpdated in a interval in background thread"""
 
     def __init__(self, config_path: str | None, state_path: str | None, interval: float, out: queue.Queue):
-        self.config_path = config_path
-        self.state_path = Path(state_path) if state_path else default_state_path()
+        found = without_name() if config_path is None else None
+        self.config_path = config_path if found is None else found.config
+        history = default_state_path() if found is None else found.state
+        self.state_path = Path(state_path) if state_path else history
         self.interval = interval
         self.out = out
         self.passphrase: str | None = None

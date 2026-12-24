@@ -3,59 +3,63 @@ import SwiftUI
 import UniformTypeIdentifiers
 import YoupdatedKit
 
-/// The window feed of changes, followed items
+/// The window feed of changes, followed items: one config's, or every unlocked one's in the combined view
 public struct AppWindowView: View {
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
+    @Environment(\.combined) private var combined
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var filterFocused: Bool
-    @State private var confirmsUserAgent = false
 
     public init() {}
 
     public var body: some View {
-        @Bindable var window = window
-        @Bindable var feed = model.feed
+        // The toolbar stays while the window goes from one tab to another
         content
+            .id(combined == nil ? model.id : nil)
             .pointingButtons()
-            .modifier(FilterField(shown: !locked, text: $feed.filter, focused: $filterFocused))
+            // Also while locked, when `TypeToFilter` disables it: without it the toolbar's other items would move
+            .searchable(text: Binding(
+                get: { model.feed.filter }, set: { text in for model in shown { model.feed.filter = text } }
+            ), placement: .toolbar, prompt: String(localized: "Filter"))
+            .searchFocused($filterFocused)
             .frame(minWidth: 460, minHeight: 480)
             .safeAreaInset(edge: .top, spacing: 0) { bars }
             .toolbar { toolbar }
             .toolbar(removing: .title)
-            .onChange(of: window.mode) { model.feed.filter = "" }
             .onChange(of: window.focusesFilter) { _, focuses in
                 guard focuses else { return }
                 filterFocused = true
                 window.focusesFilter = false
             }
-            .sheet(isPresented: importing) { ImportSheet() }
-            .sheet(item: $window.removing) { RemoveSheet(target: $0) }
-            .sheet(item: $window.filtering) { FiltersSheet(target: $0) }
-            .sheet(item: $window.settingInstalled) { InstalledSheet(target: $0) }
-            .fileImporter(isPresented: $window.choosesImport, allowedContentTypes: [.json, .plainText, .data]) { result in
-                if case .success(let url) = result { importFile(url) }
+            .background {
+                // Any config's sheet can open from the combined view
+                ForEach(combined == nil ? [model] : configs?.models ?? [model]) { config in
+                    ConfigHost(front: model).environment(config)
+                }
             }
             .background { TypeToFilter(enabled: !locked) }
-            .onChange(of: locked) { _, locked in
-                guard locked else { return }
-                model.feed.filter = ""
-                window.showsAdd = false
-                window.showsProblems = false
-                window.choosesImport = false
-                window.importFile = nil
-                window.removing = nil
-                window.filtering = nil
-                window.settingInstalled = nil
-                window.highlighted = nil
-            }
             .dropDestination(for: URL.self) { urls, _ in dropped(urls) }
-            .onAppear { model.feed.settle() }
-            .animation(Motion.fade, value: model.isChecking)
+            .onChange(of: shown.map(\.id), initial: true) { for model in shown { model.feed.settle() } }
+            .animation(Motion.fade, value: checking)
     }
 
     @ViewBuilder private var content: some View {
-        if model.needsPassphrase || model.status?.locked == true {
+        if let combined {
+            if combined.isEmpty {
+                ContentUnavailableView(
+                    String(localized: "All your configs are locked"), systemImage: "lock.fill",
+                    description: Text(String(localized: "Unlock one to see its updates here.")))
+            } else if !combined.contains(where: \.inbox.loaded) {
+                loading
+            } else {
+                switch window.mode {
+                case .updates: FeedView()
+                case .following: FollowingView()
+                }
+            }
+        } else if model.needsPassphrase || model.status?.locked == true {
             LockedView()
         } else if case .failed(let message) = model.engineState {
             ContentUnavailableView {
@@ -64,9 +68,7 @@ public struct AppWindowView: View {
                 Text(message)
             }
         } else if model.engineState == .starting || !model.inbox.loaded {
-            ProgressView()
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            loading
         } else {
             switch window.mode {
             case .updates:
@@ -81,37 +83,34 @@ public struct AppWindowView: View {
         }
     }
 
+    private var loading: some View {
+        ProgressView()
+            .controlSize(.small)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     @ViewBuilder private var bars: some View {
         VStack(spacing: 0) {
-            if model.isChecking {
+            if configs?.isOn != true { Divider() }
+            if checking {
                 ProgressLine(fraction: progress)
                     .transition(.opacity)
             }
-            if model.needsUserAgentConfirmation {
-                SlimBar(symbol: "hand.raised", text: String(localized: "Checks paused: confirm Youpdated may name itself in requests.")) {
-                    Link(String(localized: "Learn More"), destination: URL(string: "https://void1-1.github.io/youpdated/privacy/#user-agent")!)
-                        .buttonStyle(.hoverLink)
-                    Button(String(localized: "Confirm…")) { confirmsUserAgent = true }
-                }
-                .userAgentConfirmation(isPresented: $confirmsUserAgent) {
-                    Task { await model.confirmUserAgent() }
-                }
+            if combined != nil, let configs {
+                LockedConfigsBar(locked: configs.locked)
             }
-            if model.showsCLINotice {
-                SlimBar(symbol: "terminal", text: String(localized: "Checks are also running from the command line. Updates they find won't appear here.")) {
-                    Link(String(localized: "Learn More"), destination: URL(string: "https://void1-1.github.io/youpdated/usage/")!)
-                        .buttonStyle(.hoverLink)
-                    Button(String(localized: "OK")) { Task { await model.dismissCLINotice() } }
-                }
-            }
+            ForEach(shown) { ConfigBars().environment($0) }
         }
     }
 
-    private var locked: Bool { model.isLocked }
+    private var shown: [AppModel] { combined ?? [model] }
+    private var locked: Bool { combined?.isEmpty ?? model.isLocked }
+    private var checking: Bool { shown.contains(where: \.isChecking) }
 
     private var progress: Double {
-        guard let progress = model.progress, progress.of > 0 else { return 0 }
-        return Double(progress.done) / Double(progress.of)
+        let all = shown.filter(\.isChecking).compactMap(\.progress)
+        let of = all.reduce(0) { $0 + $1.of }
+        return of > 0 ? Double(all.reduce(0) { $0 + $1.done }) / Double(of) : 0
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -124,22 +123,99 @@ public struct AppWindowView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
+            .clickable()
             .disabled(locked)
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            if model.hasProblems {
-                ProblemsButton()
-            }
             Button {
-                Task { await model.checkNow() }
+                for model in shown { Task { await model.checkNow() } }
             } label: {
                 Label(String(localized: "Check Now"), systemImage: "arrow.clockwise")
-                    .symbolEffect(.rotate, options: .repeat(.continuous), isActive: model.isChecking && !reduceMotion)
+                    .symbolEffect(.rotate, options: .repeat(.continuous), isActive: checking && !reduceMotion)
             }
             .help(String(localized: "Check Now"))
-            .disabled(model.engine == nil || model.needsPassphrase || model.isChecking)
+            .clickable()
+            .disabled(shown.allSatisfy { $0.engine == nil || $0.needsPassphrase || $0.isChecking })
             AddButton().disabled(locked)
             MoreMenu().disabled(locked)
+            if shown.contains(where: \.hasProblems) {
+                ProblemsButton()
+            }
+        }
+    }
+
+    /// A link is added; a package.json, requirements.txt, pyproject.toml, or Brewfile is imported
+    private func dropped(_ urls: [URL]) -> Bool {
+        guard let url = urls.first else { return false }
+        if url.isFileURL {
+            window.beginImport(url, model: model)
+        } else {
+            window.add(url.absoluteString, model: model)
+        }
+        return true
+    }
+}
+
+/// A config's sheets, and what its window state changes elsewhere
+private struct ConfigHost: View {
+    let front: AppModel
+    @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var frontWindow
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
+    @Environment(ConfigWindows.self) private var windows: ConfigWindows?
+    @Environment(\.combined) private var combined
+    @Environment(\.combinedWindow) private var combinedWindow
+
+    private var window: WindowState { model === front ? frontWindow : windows?.state(model, in: combinedWindow) ?? frontWindow }
+
+    var body: some View {
+        @Bindable var window = window
+        Color.clear
+            .frame(width: 0, height: 0)
+            .sheet(isPresented: importing) { ImportSheet().modifier(sheet) }
+            .sheet(isPresented: $window.showsNewConfig) { NewConfigSheet(draft: window.draft, from: model).modifier(sheet) }
+            .sheet(item: $window.removing) { RemoveSheet(target: $0).modifier(sheet) }
+            .sheet(item: $window.filtering) { FiltersSheet(target: $0).modifier(sheet) }
+            .sheet(item: $window.settingInstalled) { InstalledSheet(target: $0).modifier(sheet) }
+            .fileImporter(isPresented: $window.choosesImport, allowedContentTypes: [.json, .plainText, .data]) { result in
+                if case .success(let url) = result { window.beginImport(url, model: model) }
+            }
+            .onChange(of: window.mode) { _, mode in
+                model.feed.filter = ""
+                guard combined != nil, let configs, let windows else { return }
+                for other in configs.models where other !== model {
+                    other.feed.filter = ""
+                    windows.state(other, in: combinedWindow).mode = mode
+                }
+            }
+            .onChange(of: window.showsAdd) { _, shows in
+                guard shows, model !== front else { return }
+                window.showsAdd = false
+                frontWindow.addsTo = model.id
+                frontWindow.showsAdd = true
+            }
+            .onChange(of: model.isLocked) { _, locked in
+                guard locked else { return }
+                model.feed.filter = ""
+                window.showsAdd = false
+                window.showsProblems = false
+                window.choosesImport = false
+                window.importFile = nil
+                window.removing = nil
+                window.filtering = nil
+                window.settingInstalled = nil
+                window.highlighted = nil
+            }
+    }
+
+    private var sheet: SheetEnvironment { SheetEnvironment(model: model, window: window) }
+
+    private struct SheetEnvironment: ViewModifier {
+        let model: AppModel
+        let window: WindowState
+
+        func body(content: Content) -> some View {
+            content.pointingButtons().environment(model).environment(window)
         }
     }
 
@@ -153,37 +229,30 @@ public struct AppWindowView: View {
             }
         }
     }
-
-    /// A link is added; a package.json, requirements.txt, pyproject.toml, or Brewfile is imported
-    private func dropped(_ urls: [URL]) -> Bool {
-        guard let url = urls.first else { return false }
-        if url.isFileURL {
-            importFile(url)
-        } else {
-            window.add(url.absoluteString, model: model)
-        }
-        return true
-    }
-
-    private func importFile(_ url: URL) {
-        window.importFile = url
-        Task { await model.sources.previewImport(ImportInputs.input(for: url)) }
-    }
 }
 
-/// The toolbar's Filter field
-private struct FilterField: ViewModifier {
-    let shown: Bool
-    @Binding var text: String
-    var focused: FocusState<Bool>.Binding
+/// Checks that wait for an answer, or that also run somewhere else
+private struct ConfigBars: View {
+    @Environment(AppModel.self) private var model
+    @State private var confirmsUserAgent = false
 
-    func body(content: Content) -> some View {
-        if shown {
-            content
-                .searchable(text: $text, placement: .toolbar, prompt: String(localized: "Filter"))
-                .searchFocused(focused)
-        } else {
-            content
+    var body: some View {
+        if model.needsUserAgentConfirmation {
+            SlimBar(symbol: "hand.raised", text: String(localized: "Checks paused: confirm Youpdated may name itself in requests.")) {
+                Link(String(localized: "Learn More"), destination: URL(string: "https://void1-1.github.io/youpdated/privacy/#user-agent")!)
+                    .buttonStyle(.hoverLink)
+                Button(String(localized: "Confirm…")) { confirmsUserAgent = true }
+            }
+            .userAgentConfirmation(isPresented: $confirmsUserAgent) {
+                Task { await model.confirmUserAgent() }
+            }
+        }
+        if model.showsCLINotice {
+            SlimBar(symbol: "terminal", text: String(localized: "Checks are also running from the command line. Updates they find won't appear here.")) {
+                Link(String(localized: "Learn More"), destination: URL(string: "https://void1-1.github.io/youpdated/usage/")!)
+                    .buttonStyle(.hoverLink)
+                Button(String(localized: "OK")) { Task { await model.dismissCLINotice() } }
+            }
         }
     }
 }
@@ -196,7 +265,7 @@ private struct TypeToFilter: NSViewRepresentable {
 
     func updateNSView(_ view: Monitor, context: Context) {
         view.enabled = enabled
-        view.fitSearch()
+        view.updateSearch()
     }
 
     final class Monitor: NSView {
@@ -208,13 +277,14 @@ private struct TypeToFilter: NSViewRepresentable {
             window?.toolbar?.items.lazy.compactMap { $0 as? NSSearchToolbarItem }.first
         }
 
-        func fitSearch() {
+        func updateSearch() {
             guard let search else { return }
-            Self.fit(search)
+            update(search)
         }
 
-        private static func fit(_ search: NSSearchToolbarItem) {
+        private func update(_ search: NSSearchToolbarItem) {
             if search.preferredWidthForSearchField != 170 { search.preferredWidthForSearchField = 170 }
+            if search.searchField.isEnabled != enabled { search.searchField.isEnabled = enabled }
         }
 
         override func viewDidMoveToWindow() {
@@ -225,7 +295,7 @@ private struct TypeToFilter: NSViewRepresentable {
             adds = nil
             guard window != nil else { return }
             // build the toolbar after the view joins the window
-            DispatchQueue.main.async { [weak self] in self?.fitSearch() }
+            DispatchQueue.main.async { [weak self] in self?.updateSearch() }
             adds = NotificationCenter.default.addObserver(
                 forName: NSToolbar.willAddItemNotification, object: nil, queue: .main
             ) { [weak self] note in
@@ -235,7 +305,7 @@ private struct TypeToFilter: NSViewRepresentable {
                     guard let self, toolbar != nil, toolbar === self.window?.toolbar,
                           let search = item as? NSSearchToolbarItem
                     else { return }
-                    Self.fit(search)
+                    self.update(search)
                 }
             }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -252,7 +322,7 @@ private struct TypeToFilter: NSViewRepresentable {
                   !CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains(scalar),
                   let search
             else { return }
-            fitSearch()
+            updateSearch()
             search.beginSearchInteraction()
         }
     }
@@ -261,23 +331,30 @@ private struct TypeToFilter: NSViewRepresentable {
 struct ProblemsButton: View {
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
+    @Environment(\.combined) private var combined
 
     var body: some View {
         @Bindable var window = window
+        let shown = (combined ?? [model]).filter(\.hasProblems)
+        let count = shown.reduce(0) { $0 + $1.problemCount }
         Button {
             window.showsProblems.toggle()
         } label: {
             Label {
-                Text(model.problemCount, format: .number)
+                Text(count, format: .number)
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill")
             }
             .labelStyle(.titleAndIcon)
             .foregroundStyle(.orange)
-            .accessibilityLabel(String(localized: "\(model.problemCount) problems"))
+            .accessibilityLabel(String(localized: "\(count) problems"))
         }
         .help(String(localized: "Problems"))
-        .popover(isPresented: $window.showsProblems, arrowEdge: .bottom) { ProblemsPopover() }
+        .popover(isPresented: $window.showsProblems, arrowEdge: .bottom) {
+            VStack(spacing: 0) {
+                ForEach(shown) { ProblemsPopover().environment($0) }
+            }
+        }
     }
 }
 
@@ -293,9 +370,13 @@ struct AddButton: View {
             Label(String(localized: "Add"), systemImage: "plus")
         }
         .help(String(localized: "Follow something new"))
+        .clickable()
         .popover(isPresented: $window.showsAdd, arrowEdge: .bottom) {
             AddPanel()
-                .onDisappear { model.add.reset() }
+                .onDisappear {
+                    model.add.reset()
+                    window.addsTo = nil
+                }
         }
     }
 }
@@ -304,29 +385,42 @@ struct AddButton: View {
 struct MoreMenu: View {
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
+    @Environment(\.combined) private var combined
 
     var body: some View {
-        @Bindable var inbox = model.inbox
+        let shown = combined ?? [model]
         @Bindable var model = model
         Menu {
-            Picker(String(localized: "Group By"), selection: $model.viewOptions.grouping) {
-                ForEach(ViewOptions.Grouping.allCases, id: \.self) { Text($0.title).tag($0) }
+            let byConfig = combined != nil && model.preferences.groupsCombinedByConfig
+            Picker(String(localized: "Group By"), selection: Binding(
+                get: { byConfig ? nil : model.viewOptions.grouping },
+                set: { grouping in
+                    if combined != nil { model.preferences.groupsCombinedByConfig = grouping == nil }
+                    if let grouping { model.viewOptions.grouping = grouping }
+                }
+            )) {
+                if combined != nil { Text(String(localized: "Config")).tag(ViewOptions.Grouping?.none) }
+                ForEach(ViewOptions.Grouping.allCases, id: \.self) { Text($0.title).tag(ViewOptions.Grouping?.some($0)) }
             }
             Toggle(String(localized: "Group Read Updates"), isOn: $model.viewOptions.groupsReadUpdates)
-                .disabled(model.viewOptions.grouping == .day)
+                .disabled(model.viewOptions.grouping == .day && !byConfig)
             Picker(String(localized: "Density"), selection: $model.viewOptions.density) {
                 ForEach(ViewOptions.Density.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            Picker(String(localized: "Filter by Source"), selection: $inbox.sourceFilter) {
+            Picker(String(localized: "Filter by Source"), selection: Binding(
+                get: { model.inbox.sourceFilter }, set: { source in for model in shown { model.inbox.sourceFilter = source } }
+            )) {
                 Text(String(localized: "All Sources")).tag(String?.none)
                 Divider()
-                ForEach(inbox.sources, id: \.self) { label in
+                ForEach(Set(shown.flatMap(\.inbox.sources)).sorted(), id: \.self) { label in
                     Text(label).tag(String?.some(label))
                 }
             }
             Divider()
-            Button(String(localized: "Mark All as Read")) { Task { await model.feed.markAllRead() } }
-                .disabled(model.unread == 0)
+            Button(String(localized: "Mark All as Read")) {
+                for model in shown { Task { await model.feed.markAllRead() } }
+            }
+            .disabled(shown.allSatisfy { $0.unread == 0 })
             Button(String(localized: "Import a File…")) { window.choosesImport = true }
             Divider()
             SettingsLink { Text(String(localized: "Settings…")) }
@@ -335,6 +429,7 @@ struct MoreMenu: View {
         }
         .menuIndicator(.hidden)
         .help(String(localized: "More"))
+        .clickable()
     }
 }
 
@@ -349,57 +444,139 @@ public enum ImportInputs {
 }
 
 public struct WindowCommands: Commands {
-    let model: AppModel
-    let window: WindowState
-    let show: () -> Void
+    let configs: ConfigsModel
+    let windows: ConfigWindows
 
-    public init(model: AppModel, window: WindowState, show: @escaping () -> Void) {
-        self.model = model
-        self.window = window
-        self.show = show
+    public init(configs: ConfigsModel, windows: ConfigWindows) {
+        self.configs = configs
+        self.windows = windows
     }
 
-    private var locked: Bool { model.isLocked }
+    private var combined: Bool { configs.canCombine && windows.layout.front?.combined == true }
+    private var model: AppModel { windows.layout.front.flatMap { windows.shown($0, configs) } ?? configs.active }
+    private var shown: [AppModel] { combined ? configs.addable : [model] }
+    private var locked: Bool { shown.allSatisfy(\.isLocked) }
+
+    private func show(_ change: (WindowState) -> Void) {
+        windows.showFront()
+        change(windows.frontState(configs))
+    }
+
+    private var selected: CombinedFeed.Entry? { CombinedFeed(shown, byConfig: combined && model.preferences.groupsCombinedByConfig).selected }
 
     public var body: some Commands {
         CommandGroup(after: .appSettings) {
-            if model.offersLock {
+            if configs.isOn {
+                if model.offersLock {
+                    Button(String(localized: "Lock \(model.configName.display)")) { Task { await model.lock() } }
+                        .disabled(!model.canLock)
+                }
+                if configs.models.contains(where: \.offersLock) {
+                    Button(String(localized: "Lock All")) { Task { await configs.lockAll() } }
+                        .keyboardShortcut("l", modifiers: [.command, .shift])
+                        .disabled(!configs.canLock)
+                }
+            } else if model.offersLock {
                 Button(String(localized: "Lock Youpdated")) { Task { await model.lock() } }
                     .keyboardShortcut("l", modifiers: [.command, .shift])
                     .disabled(!model.canLock)
             }
         }
-        CommandGroup(after: .newItem) {
-            Button(String(localized: "Follow something new…")) { show(); window.add(model: model) }
+        // Without New Window: each config has one
+        CommandGroup(replacing: .newItem) {
+            Button(String(localized: "Follow something new…")) { show { $0.add(model: model) } }
                 .keyboardShortcut("n")
                 .disabled(locked)
-            Button(String(localized: "Import a file…")) { show(); window.choosesImport = true }
+            Button(String(localized: "Import a file…")) { show { $0.choosesImport = true } }
                 .disabled(locked)
+            if configs.isOn {
+                Button(String(localized: "New Config…")) { windows.newConfig() }
+            }
+        }
+        CommandGroup(replacing: .saveItem) {
+            Button(String(localized: "Close")) { windows.closeFront() }
+                .keyboardShortcut("w")
+            if configs.isOn {
+                Button(String(localized: "Close Window")) { NSApp.keyWindow?.performClose(nil) }
+                    .keyboardShortcut("w", modifiers: [.command, .shift])
+            }
+        }
+        CommandGroup(before: .windowList) {
+            if configs.isOn {
+                let several = combined || (windows.layout.front?.tabs.count ?? 0) > 1
+                Button(String(localized: "Show Previous Tab")) { windows.step(-1) }
+                    .keyboardShortcut(.tab, modifiers: [.control, .shift])
+                    .disabled(!several)
+                Button(String(localized: "Show Next Tab")) { windows.step(1) }
+                    .keyboardShortcut(.tab, modifiers: .control)
+                    .disabled(!several)
+            }
         }
         CommandGroup(after: .toolbar) {
-            Button(String(localized: "Updates")) { show(); window.mode = .updates }
+            Button(String(localized: "Updates")) { show { $0.mode = .updates } }
                 .keyboardShortcut("1")
-            Button(String(localized: "Following")) { show(); window.mode = .following }
+            Button(String(localized: "Following")) { show { $0.mode = .following } }
                 .keyboardShortcut("2")
-            Button(String(localized: "Filter")) { show(); window.focusFilter() }
+            Button(String(localized: "Filter")) { show { $0.focusFilter() } }
                 .keyboardShortcut("f")
                 .disabled(locked)
-            Divider()
+            if configs.isOn {
+                ConfigMenuItems(configs: configs, open: windows.choose, combined: combined) { windows.combine(nil) }
+            } else {
+                Divider()
+            }
         }
         CommandMenu(String(localized: "Update")) {
             Button(String(localized: "Open link")) {
-                if let card = model.feed.selectedCard { Task { await model.feed.open(card) } }
+                if let entry = selected { Task { await entry.model.feed.open(entry.card) } }
             }
             .keyboardShortcut(.return, modifiers: .command)
             Button(String(localized: "Mark as Read or Unread")) {
-                if let card = model.feed.selectedCard { Task { await model.feed.setRead(!card.isUnread, card) } }
+                if let entry = selected { Task { await entry.model.feed.setRead(!entry.card.isUnread, entry.card) } }
             }
             .keyboardShortcut("u")
-            Button(String(localized: "Mark all as Read")) { Task { await model.feed.markAllRead() } }
+            Button(String(localized: "Mark all as Read")) { for model in shown { Task { await model.feed.markAllRead() } } }
                 .keyboardShortcut("u", modifiers: [.command, .option])
             Divider()
-            Button(String(localized: "Check now")) { Task { await model.checkNow() } }
+            Button(String(localized: "Check now")) { for model in shown { Task { await model.checkNow() } } }
                 .keyboardShortcut("r")
+        }
+    }
+}
+
+/// View → Configs
+public struct ConfigMenuItems: View {
+    let configs: ConfigsModel
+    let open: (AppModel) -> Void
+    let combined: Bool
+    let combine: (() -> Void)?
+
+    public init(
+        configs: ConfigsModel, open: @escaping (AppModel) -> Void, combined: Bool = false, combine: (() -> Void)? = nil
+    ) {
+        self.configs = configs
+        self.open = open
+        self.combined = combined
+        self.combine = combine
+    }
+
+    public var body: some View {
+        Section(String(localized: "Configs")) {
+            if configs.canCombine, let combine {
+                Toggle(String(localized: "Combined"), isOn: Binding(get: { combined }, set: { _ in combine() }))
+                    .keyboardShortcut("0", modifiers: .control)
+            }
+            ForEach(Array(configs.models.enumerated()), id: \.element.id) { index, model in
+                Toggle(isOn: Binding(get: { configs.hasTab(model) }, set: { _ in open(model) })) {
+                    if configs.isLocked(model) {
+                        Label(model.configName.display, systemImage: "lock.fill")
+                            .accessibilityLabel(String(localized: "\(model.configName.display), locked"))
+                    } else {
+                        Text(model.configName.display)
+                    }
+                }
+                .keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .control) : nil)
+            }
         }
     }
 }

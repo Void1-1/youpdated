@@ -1,0 +1,15 @@
+{
+  "description": "Rename a config",
+  "request": {
+    "id": 204,
+    "op": "configs.rename",
+    "from": "work",
+    "to": "Office"
+  },
+  "events": [],
+  "reply": {
+    "id": 204,
+    "ok": true,
+    "name": "office"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "description": "The wrong passphrase for a merged config: this engine stays unlocked",
+  "request": {
+    "id": 212,
+    "op": "configs.merge",
+    "from": [
+      {
+        "name": "games",
+        "passphrase": "wrong"
+      }
+    ]
+  },
+  "events": [],
+  "reply": {
+    "id": 212,
+    "ok": false,
+    "error": {
+      "code": "wrong_passphrase",
+      "message": "wrong passphrase, or the file has been modified"
+    }
+  }
+}

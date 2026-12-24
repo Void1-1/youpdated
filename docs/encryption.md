@@ -98,7 +98,7 @@ youpdated keystore remove
 
 Off a terminal the keystore is only read with `YOUPDATED_KEYRING=1`. That suits a launchd agent on macOS, which can reach the login keychain. Cron can't, and on Linux cron has no D-Bus session to reach the Secret Service; use a keyfile there. A keystore that would keep the key in a plain file (`keyrings.alt`) is refused.
 
-The entries are under `youpdated-cli`, separate from the apps'. `decrypt`, `configs remove`, `uninstall`, and a new key from `passphrase` remove them.
+The entries are under `youpdated-cli`, separate from the apps'. `decrypt`, `configs remove`, `configs merge --delete`, `uninstall`, and a new key from `passphrase` remove them.
 
 What unlocks a setup is tried in this order: `YOUPDATED_PASSPHRASE_<NAME>`, `YOUPDATED_KEYFILE_<NAME>`, `YOUPDATED_PASSPHRASE`, `YOUPDATED_KEYFILE`, the OS keystore, then the terminal prompt. None of these variables reach `notify.command`, the editor, or other commands Youpdated runs.
 

@@ -27,6 +27,9 @@ _DIRS = PlatformDirs("youpdated", appauthor=False)
 
 # The config used when none is named
 DEFAULT_NAME = "default"
+MAX_NAME = 32
+# Lowercase only
+NAME_RE = re.compile(rf"^[a-z0-9][a-z0-9_-]{{0,{MAX_NAME - 1}}}$")
 _OLD_DEFAULT_CONFIG = "config.yaml"
 
 
@@ -179,13 +182,49 @@ def named_state_path(name: str) -> Path:
 
 
 def default_config_path() -> Path:
-    """The default config, or where `init` writes one"""
+    """The config *named* `default`. The one used without `-c` is :func:`default_name`'s"""
     return named_config_path(DEFAULT_NAME)
 
 
 def default_state_path() -> Path:
-    """The default config's history"""
+    """The history of the config named `default`, which configs without a name share"""
     return named_state_path(DEFAULT_NAME)
+
+
+def default_pointer_path() -> Path:
+    """Holds the default config's name"""
+    return config_dir() / "default-config"
+
+
+def recorded_default() -> str:
+    """The name ``default-config`` holds"""
+    path = default_pointer_path()
+    try:
+        name = path.read_text(encoding="utf-8").strip().lower()
+    except FileNotFoundError:
+        return DEFAULT_NAME
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError(
+            f"can't read {path}, which names the default config: {exc}. "
+            "Pick one with `youpdated configs set-default NAME`"
+        ) from exc
+    if not NAME_RE.match(name):
+        raise ConfigError(
+            f"{path} should hold a config's name, not {name[:MAX_NAME]!r}. "
+            "Pick one with `youpdated configs set-default NAME`"
+        )
+    return name
+
+
+def default_name() -> str:
+    """The default config: what `youpdated` uses without `-c`"""
+    name = recorded_default()
+    if name != DEFAULT_NAME and not named_config_path(name).is_file():
+        raise ConfigError(
+            f"the default config is `{name}`, but there's no config with that name. "
+            "Pick another with `youpdated configs set-default NAME`"
+        )
+    return name
 
 
 def refuse_old_default() -> None:
@@ -213,17 +252,24 @@ def project_config_paths() -> list[Path]:
     return [folder / name for folder in folders for name in ("youpdated.yaml", "youpdated.yml")]
 
 
+def project_config() -> Path | None:
+    """The project config used here, if there is one"""
+    return next((path for path in project_config_paths() if path.is_file()), None)
+
+
 def find_config(explicit: str | Path | None = None) -> Path | None:
-    """Resolve the config file to use: --config, then a project config, then XDG."""
+    """Resolve the config file to use: --config, then a project config, then the default one."""
     if explicit:
         path = Path(explicit).expanduser()
         if not path.is_file():
             raise ConfigError(f"config file not found: {path}")
         return path
-    for candidate in (*project_config_paths(), default_config_path()):
-        if candidate.is_file():
-            return candidate
-    return None
+    project = project_config()
+    if project is not None:
+        return project
+    name = default_name()
+    path = default_config_path() if name == DEFAULT_NAME else named_config_path(name)
+    return path if path.is_file() else None
 
 
 def require_config(explicit: str | Path | None = None) -> Path:

@@ -18,7 +18,7 @@ import respx
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
-from youpdated import api, crypto
+from youpdated import api, configs, crypto
 from youpdated.config import NAMED_UA_CONFIRMED
 from youpdated.cli import main
 from youpdated.config import load_config
@@ -26,6 +26,8 @@ from youpdated.runner import build_targets
 from youpdated.state import State, inbox_id
 
 from .fake_source import ITEMS_ENV, write_items
+from .test_configs import app as app  # noqa: PLC0414
+from .test_configs import named_config
 
 ROOT = Path(__file__).parent.parent
 CONTRACT = ROOT / "apps" / "contract" / "v1"
@@ -2135,3 +2137,154 @@ def test_app_release_without_one(tmp_path, online):
     online.get(APP_RELEASE).mock(return_value=httpx.Response(404, json={"message": "Not Found"}))
 
     assert engine("app.release", tag="app-macos-v0.12.0")["error"]["code"] == "not_found"
+
+
+# several configs
+
+
+def code_of(reply: dict[str, Any]) -> str:
+    assert not reply["ok"], reply
+    return reply["error"]["code"]
+
+
+def test_configs_list_gives_the_files_to_start_each_with(app, fake):
+    path = named_config(app, "work", "alpha")
+    (app / "configs" / "games.yaml").write_text("about:\n  version: 1\nsources: [x]\n", encoding="utf-8")
+    configs.set_default("work")
+    reply = Engine()("configs.list")
+    rows = {row["name"]: row for row in reply["configs"]}
+    assert list(rows) == ["default", "games", "work"]
+    assert reply["default"] == "work" and reply["default_error"] is None and rows["work"]["default"]
+    assert not rows["default"]["exists"] and rows["games"]["error"]
+    engine = Engine(rows["work"]["config_path"], rows["work"]["history_path"])
+    assert engine("status")["config_path"] == str(path) and engine.config_name() == "work"
+
+
+def test_an_engine_keeps_its_config_when_the_default_changes(app, fake):
+    named_config(app, "default", "alpha")
+    named_config(app, "work", "beta")
+    engine = Engine()
+    assert engine("configs.set_default", name="work")["default"] == "work"
+    status = engine("status")
+    assert status["config_path"].endswith("default.yaml") and status["history_path"].endswith("default-state.sqlite3")
+    status = Engine()("status")
+    assert status["config_path"].endswith("work.yaml") and status["history_path"].endswith("work-state.sqlite3")
+    assert code_of(engine("configs.set_default", name="nope")) == "not_found"
+    assert code_of(engine("configs.set_default", name="a/b")) == "bad_request"
+
+
+def test_a_missing_default_is_listed_and_can_be_replaced(app, fake):
+    named_config(app, "work", "alpha").unlink()
+    named_config(app, "home", "beta")
+    (app / "default-config").write_text("work\n", encoding="utf-8")
+    engine = Engine()
+    assert engine("hello")["ok"]
+    assert code_of(engine("status")) == "config_error"
+    reply = engine("configs.list")
+    assert reply["default"] == "work" and "`work`" in reply["default_error"]
+    assert engine("configs.set_default", name="home")["ok"]
+    assert engine("status")["config_path"].endswith("home.yaml")
+
+
+def test_one_op_with_a_missing_default_replies_with_the_error(app, capsys):
+    app.mkdir()
+    (app / "default-config").write_text("work\n", encoding="utf-8")
+    assert main(["api", "targets.list"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "config_error"
+
+
+@pytest.mark.parametrize("given", [True, False])
+def test_an_engine_renames_its_own_config_and_carries_on(app, fake, given):
+    named_config(app, "work", "alpha")
+    configs.set_default("work")
+    engine = Engine(*(configs.named_config_path("work"), configs.named_state_path("work")) if given else ())
+    assert engine("check")["ok"]
+    assert engine("configs.rename", **{"from": "work", "to": "Office"})["name"] == "office"
+    status = engine("status")
+    assert status["config_path"].endswith("office.yaml") and status["history_path"].endswith("office-state.sqlite3")
+    assert status["last_run"] is not None and engine("check")["ok"]
+    assert configs.named() == ["office"] and configs.default_name() == "office"
+
+
+def test_renaming_refuses_and_waits(app, fake):
+    for name in ("default", "work", "home"):
+        named_config(app, name, "alpha")
+    engine = Engine(lock_timeout=0)
+    assert code_of(engine("configs.rename", **{"from": "work", "to": "home"})) == "bad_request"
+    assert code_of(engine("configs.rename", **{"from": "default", "to": "main"})) == "bad_request"
+    assert code_of(engine("configs.rename", **{"from": "nope", "to": "main"})) == "not_found"
+    with State(configs.named_state_path("work")):
+        assert code_of(engine("configs.rename", **{"from": "work", "to": "office"})) == "history_busy"
+        assert code_of(engine("configs.remove", name="work")) == "history_busy"
+    own = Engine(configs.named_config_path("work"), configs.named_state_path("work"))
+    with own._checking:
+        assert code_of(own("configs.rename", **{"from": "work", "to": "office"})) == "busy"
+    assert own("configs.rename", **{"from": "work", "to": "office"})["ok"]
+
+
+def test_removing_another_config(app, fake):
+    for name in ("default", "work"):
+        named_config(app, name, "alpha")
+    assert code_of(Engine()("configs.remove", name="default")) == "bad_request"
+    own = Engine(configs.named_config_path("work"), configs.named_state_path("work"))
+    assert code_of(own("configs.remove", name="work")) == "bad_request"
+    assert code_of(own("configs.remove", name="default")) == "bad_request"
+    assert Engine()("configs.remove", name="work")["removed"] == "work"
+    assert configs.named() == []
+
+
+@encryption
+def test_managing_configs_while_locked(app, fake):
+    path = named_config(app, "default", "alpha")
+    named_config(app, "work", "beta")
+    crypto.write_sealed(path, path.read_bytes(), "pw", crypto.ROLE_CONFIG)
+    engine = Engine()
+    assert engine("status")["locked"]
+    assert engine("configs.list")["configs"][0]["encrypted"]
+    assert code_of(engine("configs.merge", **{"from": [{"name": "work"}]})) == "locked"
+    assert engine("configs.rename", **{"from": "work", "to": "home"})["ok"]
+    assert engine("configs.remove", name="home")["ok"]
+
+
+@encryption
+def test_merging_an_encrypted_config(app, fake):
+    write_items(fake, {"beta": [{"uid": "1.0"}]})
+    named_config(app, "default", "alpha")
+    path = named_config(app, "games", "beta")
+    source = Engine(path, configs.named_state_path("games"))
+    assert source("check")["ok"] and source("encryption.enable", passphrase="pw")["ok"]
+    key = source("key.get")["key"]
+    engine = Engine()
+
+    def merge(entry: dict[str, Any], **params: Any) -> dict[str, Any]:
+        return engine("configs.merge", **{"from": [{"name": "games", **entry}]}, **params)
+
+    assert code_of(merge({})) == "config_locked"
+    assert code_of(merge({"passphrase": "no"})) == "wrong_passphrase"
+    assert code_of(merge({"passphrase": "pw", "key": key})) == "bad_request"
+    assert code_of(merge({"passphrase": "pw"})) == "plaintext_unconfirmed"
+    [found] = merge({"key": key}, test=True)["merged"]
+    assert found["plaintext"] and found["added"] == [{"source": "fake", "entry": "beta"}] and not found["deleted"]
+    assert [t["key"] for t in engine("targets.list")["targets"]] == ["alpha"]
+    assert source("encryption.change", passphrase="pw", new_passphrase="new")["ok"]
+    assert code_of(merge({"key": key})) == "config_locked"
+
+    [done] = merge({"passphrase": "new"}, allow_plaintext=True, delete=True)["merged"]
+    assert done["deleted"] and done["delete_error"] is None
+    assert [t["key"] for t in engine("targets.list")["targets"]] == ["alpha", "beta"]
+    assert not path.exists()
+    reply = engine("check")
+    assert reply["ok"] and reply["alerts"] == []
+
+
+def test_merge_refuses(app, fake):
+    named_config(app, "default", "alpha")
+    named_config(app, "work", "beta")
+    engine = Engine()
+    for given in ([], [{"name": "default"}], [{"name": "work"}, {"name": "Work"}], [{"name": "work", "x": 1}], [{}]):
+        assert code_of(engine("configs.merge", **{"from": given})) == "bad_request"
+    assert code_of(engine("configs.merge", **{"from": [{"name": "nope"}]})) == "not_found"
+    own = Engine(configs.named_config_path("work"), configs.named_state_path("work"))
+    assert code_of(own("configs.merge", **{"from": [{"name": "default"}], "delete": True})) == "bad_request"
+    with own._checking:
+        assert code_of(own("configs.merge", **{"from": [{"name": "default"}]})) == "busy"

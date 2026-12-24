@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 import traceback
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import lru_cache
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -28,9 +28,11 @@ from typing import IO, Any, Callable, Iterator
 
 import yaml
 
-from . import __version__, crypto, icons, notify, preview
+from . import __version__, configs, crypto, icons, merging, notify, preview
 from .config import (
     DEFAULT_EXPIRY,
+    DEFAULT_NAME,
+    NAME_RE,
     NAMED_UA_CONFIRMED,
     PRIORITIES,
     Command,
@@ -39,17 +41,22 @@ from .config import (
     PrivacyConfig,
     Webhook,
     default_config_path,
+    default_name,
     default_state_path,
-    find_config,
     load_config,
+    named_config_path,
+    named_state_path,
     names_itself_privately,
     parse_command,
     parse_config,
     parse_version_rules,
     parse_webhook,
+    project_config,
     read_config_text,
+    recorded_default,
     refuse_old_default,
 )
+from .configs import Selected, without_name
 from .edit import (
     Watching,
     add_to_config,
@@ -126,10 +133,19 @@ OPS = (
     "snapshot.write",
     "app.release",
     "config.init",
+    "configs.list",
+    "configs.set_default",
+    "configs.rename",
+    "configs.remove",
+    "configs.merge",
     "shutdown",
 )
 # answerable while locked
-_OPEN_OPS = frozenset({"hello", "status", "unlock", "lock", "shutdown"})
+_OPEN_OPS = frozenset({
+    "hello", "status", "unlock", "lock", "shutdown",
+    # About every config
+    "configs.list", "configs.set_default", "configs.rename", "configs.remove",
+})
 
 # app retries later
 LOCK_TIMEOUT = 5.0
@@ -198,7 +214,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "show_icons": False,
     "add_buttons": False,
     # the apps' contributors' GitHub pictures, for About and the welcome: turned on and off with show_icons,
-    # and can be turned off alone. Off by default, as github.com may be no source the user follows
+    # unless it's set too, and can be changed alone. Off by default, as github.com may be no source the user follows
     "contributor_icons": False,
 }
 # GitHub's rule for logins: letters, digits, and single hyphens, not at either end
@@ -525,8 +541,11 @@ class Engine:
         lock_timeout: float = LOCK_TIMEOUT,
     ):
         self.config_override = Path(config).expanduser() if config else None
-        self.state_override = state is not None
-        self.state_path = Path(state).expanduser() if state else default_state_path()
+        self.state_override = Path(state).expanduser() if state else None
+        # Without `--config`: the default when the engine started
+        self._default: Selected | None = None
+        with suppress(ConfigError):  # each op that needs it says why
+            self._started_with()
         self.emit = emit or (lambda event: None)
         self.lock_timeout = lock_timeout
         # The setup's key once unlocked, and its passphrase until both files are under that key
@@ -562,7 +581,10 @@ class Engine:
                 raise ApiError("unknown_op", f"unknown op `{op}`")
             if op not in _OPEN_OPS and self.locked():
                 raise ApiError("locked", "the config and history are encrypted; unlock first")
-            if op not in ("hello", "shutdown") and self.config_override is None:
+            if (
+                op not in ("hello", "shutdown") and not str(op).startswith("configs.")
+                and self.config_override is None and self._started_with().name == DEFAULT_NAME
+            ):
                 refuse_old_default()
             reply = handler(self, _Params(params))
             self._settle()
@@ -604,7 +626,27 @@ class Engine:
         """config in use, or where `config.init` would write one"""
         if self.config_override is not None:
             return self.config_override
-        return find_config() or default_config_path()
+        return self._started_with().config or project_config() or default_config_path()
+
+    @property
+    def state_path(self) -> Path:
+        if self.state_override is not None:
+            return self.state_override
+        return default_state_path() if self.config_override is not None else self._started_with().state
+
+    def _started_with(self) -> Selected:
+        if self._default is None:
+            self._default = without_name()
+        return self._default
+
+    def config_name(self) -> str | None:
+        """This engine's config by name"""
+        try:
+            path = self.config_path()
+        except ConfigError:
+            return None
+        named = NAME_RE.match(path.stem) and path.resolve() == named_config_path(path.stem).resolve()
+        return path.stem if named else None
 
     def encrypted(self) -> dict[str, bool]:
         return {
@@ -804,17 +846,12 @@ class Engine:
         if not any(encrypted.values()):
             return {"encrypted": encrypted}
         crypto.require_backend()
-        for path, role, on in (
-            (self.config_path(), crypto.ROLE_CONFIG, encrypted["config"]),
-            (self.state_path, crypto.ROLE_HISTORY, encrypted["history"]),
-        ):
-            if on:
-                try:
-                    unlocked.open(path.read_bytes(), role, what=str(path))
-                except crypto.StaleKey as exc:
-                    raise ApiError("stale_key", str(exc)) from exc
-                except crypto.WrongPassphrase as exc:
-                    raise ApiError("wrong_passphrase", str(exc)) from exc
+        try:
+            _try_opening(unlocked, self.config_path(), self.state_path)
+        except crypto.StaleKey as exc:
+            raise ApiError("stale_key", str(exc)) from exc
+        except crypto.WrongPassphrase as exc:
+            raise ApiError("wrong_passphrase", str(exc)) from exc
         self._unlocked = unlocked
         return {"encrypted": encrypted}
 
@@ -2098,7 +2135,7 @@ class Engine:
         key = login.lower()
         with self._history() as state:
             settings = self._settings(state)
-            if not (settings["show_icons"] and settings["contributor_icons"]):
+            if not settings["contributor_icons"]:
                 return {"icon": None}
             kept = state.icon(CONTRIBUTOR_ICONS, key)
             due = bool(state.icons_due([(CONTRIBUTOR_ICONS, key)], icons.REFRESH, icons.RETRY))
@@ -2297,6 +2334,141 @@ class Engine:
                 self._write_config(path, change.text)
                 added = True
         return {"config_path": str(path), "created": False, "self_watch_added": added}
+
+    # every config
+
+    def op_configs_list(self, p: _Params) -> dict[str, Any]:
+        p.done()
+        default = default_error = None
+        try:
+            default = recorded_default()
+            default_name()
+        except ConfigError as exc:
+            default_error = str(exc)
+        rows = []
+        for name in (DEFAULT_NAME, *configs.named()):
+            setup = merging.named_setup(name)
+            exists, encrypted, error = setup.config.is_file(), setup.encrypted, None
+            if exists and not encrypted:
+                try:
+                    load_config(setup.config, allow_empty=True)
+                except ConfigError as exc:
+                    error = str(exc)
+            rows.append({
+                "name": name,
+                "exists": exists,
+                "encrypted": encrypted,
+                "default": name == default,
+                "config_path": str(setup.config),
+                "history_path": str(setup.state),
+                "error": error,
+            })
+        return {"configs": rows, "default": default, "default_error": default_error}
+
+    def op_configs_set_default(self, p: _Params) -> dict[str, Any]:
+        """For the CLI and future engines. This one keeps its config"""
+        name = _config_param(p, "name")
+        p.done()
+        if name != DEFAULT_NAME:
+            _require_config(name)
+        return {"default": configs.set_default(name)}
+
+    def op_configs_rename(self, p: _Params) -> dict[str, Any]:
+        old, new = _config_param(p, "from"), _config_param(p, "to")
+        p.done()
+        _require_config(old)
+        try:
+            configs.check_rename(old, new)
+        except ConfigError as exc:
+            raise _bad(str(exc)) from exc
+        own = self.config_name() == old
+        if own:
+            self._take_checking()
+        try:
+            configs.rename(old, new, timeout=self.lock_timeout)
+            if own:
+                self._now_named(old, new)
+        except ConfigError as exc:
+            raise ApiError("io_error", str(exc)) from exc
+        finally:
+            if own:
+                self._checking.release()
+        return {"name": new}
+
+    def _now_named(self, old: str, new: str) -> None:
+        if self.config_override is not None:
+            self.config_override = named_config_path(new)
+        else:
+            self._default = Selected(named_config_path(new), named_state_path(new), new)
+        if self.state_override is not None and self.state_override.resolve() == named_state_path(old).resolve():
+            self.state_override = named_state_path(new)
+
+    def op_configs_remove(self, p: _Params) -> dict[str, Any]:
+        name = _config_param(p, "name")
+        p.done()
+        _require_config(name)
+        if name == self.config_name():
+            raise _bad(f"`{name}` is the config this engine uses, another engine must remove it")
+        try:
+            configs.check_remove(name)
+        except ConfigError as exc:
+            raise _bad(str(exc)) from exc
+        failed = configs.remove(name, timeout=self.lock_timeout)
+        if failed:
+            raise ApiError("io_error", "; ".join(f"can't delete {trace.shown}: {why}" for trace, why in failed))
+        return {"removed": name}
+
+    def op_configs_merge(self, p: _Params) -> dict[str, Any]:
+        """Merge other configs' items into this engine's"""
+        given = p.get("from", "objects", required=True)
+        delete = p.get("delete", "bool", False)
+        test = p.get("test", "bool", False)
+        allow_plaintext = p.get("allow_plaintext", "bool", False)
+        p.done()
+        if not self.config_path().is_file():
+            raise ApiError("no_config", f"no config at {self.config_path()}; `config.init` creates one")
+        if not given:
+            raise _bad("`from` must name at least one config")
+        own = self.config_name()
+        sources: list[merging.Setup] = []
+        try:
+            for raw in given:
+                setup = _merge_source(_Params(raw))
+                if setup.name == own or setup.name in [s.name for s in sources]:
+                    raise _bad(f"`{setup.name}` can't be merged into itself or listed twice")
+                if delete and setup.name == DEFAULT_NAME:
+                    raise _bad("the config named `default` can't be deleted. Merge it without `delete`")
+                sources.append(setup)
+            dest = merging.Setup(self.config_path(), self.state_path, own, self._unlocked)
+            if not test:
+                self._take_checking()
+            try:
+                merged = merging.merge(
+                    dest, sources, allow_plaintext=allow_plaintext, delete=delete, test=test,
+                    timeout=self.lock_timeout,
+                )
+            except merging.PlaintextUnconfirmed as exc:
+                raise ApiError("plaintext_unconfirmed", str(exc)) from exc
+            finally:
+                if not test:
+                    self._checking.release()
+        finally:
+            for setup in sources:
+                if setup.unlocked is not None:
+                    setup.unlocked.forget()
+        return {"merged": [
+            {
+                "name": m.name,
+                "added": [{"source": source, "entry": entry} for source, entry in m.added],
+                "skipped": [{"source": source, "entry": entry} for source, entry in m.skipped],
+                "settings": m.settings,
+                "plaintext": m.plaintext,
+                "proxy": m.proxy,
+                "deleted": m.deleted,
+                "delete_error": "; ".join(f"can't delete {path}: {why}" for path, why in m.failed) or None,
+            }
+            for m in merged
+        ]}
 
     def op_shutdown(self, p: _Params) -> dict[str, Any]:
         p.done()
@@ -2539,6 +2711,51 @@ def _passphrase_param(p: _Params, name: str) -> str:
     return value
 
 
+def _config_param(p: _Params, name: str) -> str:
+    """A config's name"""
+    try:
+        return configs.check_name(p.get(name, "str", required=True))
+    except ConfigError as exc:
+        raise _bad(str(exc)) from exc
+
+
+def _require_config(name: str) -> None:
+    if not configs.exists(name):
+        raise ApiError("not_found", f"no config named `{name}`")
+
+
+def _try_opening(unlocked: crypto.Unlocked, config: Path, state: Path) -> None:
+    """Raise unless ``unlocked`` opens whichever of a setup's files are encrypted"""
+    for path, role in ((config, crypto.ROLE_CONFIG), (state, crypto.ROLE_HISTORY)):
+        if crypto.is_encrypted_file(path):
+            unlocked.open(path.read_bytes(), role, what=str(path))
+
+
+def _merge_source(p: _Params) -> merging.Setup:
+    """One of `configs.merge`'s ``from``, unlocked with its passphrase or key"""
+    name = _config_param(p, "name")
+    passphrase, key = p.get("passphrase", "str"), p.get("key", "str")
+    p.done()
+    if passphrase is not None and key is not None:
+        raise _bad("give a config's `passphrase` or `key`, not both")
+    _require_config(name)
+    setup = merging.named_setup(name)
+    if not setup.encrypted:
+        return setup
+    crypto.require_backend()
+    if not passphrase and key is None:
+        raise ApiError("config_locked", f"`{name}` is encrypted: its passphrase is needed to merge it")
+    unlocked = crypto.Unlocked(passphrase) if key is None else crypto.Unlocked(key=_key_param(key))
+    try:
+        _try_opening(unlocked, setup.config, setup.state)
+    except crypto.StaleKey as exc:
+        raise ApiError("config_locked", f"the saved key no longer opens `{name}`: its passphrase is needed") from exc
+    except crypto.WrongPassphrase as exc:
+        raise ApiError("wrong_passphrase", str(exc)) from exc
+    setup.unlocked = unlocked
+    return setup
+
+
 def _key_param(value: str) -> bytes:
     """``key``: a key from `key.get`"""
     try:
@@ -2573,11 +2790,15 @@ def main(args: argparse.Namespace) -> int:
         return show({"ok": False, "error": _bad("--params must be a JSON object").to_dict()})
     if args.op == "key.get":
         return show({"ok": False, "error": _bad("`key.get` is only answered by `youpdated api serve`").to_dict()})
-    if args.op not in _OPEN_OPS and engine.locked():
+    try:
+        locked = args.op not in _OPEN_OPS and engine.locked()
+    except ConfigError:
+        locked = False
+    if locked:
         from . import keystore
 
         try:
-            found = keystore.unlock(None, engine.config_path(), engine.state_path)
+            found = keystore.unlock(engine.config_name(), engine.config_path(), engine.state_path)
         except crypto.EncryptionError as exc:
             return show({"ok": False, "error": ApiError("locked", str(exc)).to_dict()})
         if found.passphrase is not None:

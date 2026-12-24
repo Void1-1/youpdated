@@ -42,6 +42,22 @@ Youpdated has no Dock icon by default. Look for the bell in your menu bar. To us
 - With an encrypted setup, choose **Lock Youpdated** (Cmd+Shift+L, from the menu bar icon, or the **Lock Youpdated** action in Shortcuts) to secure the app at rest (background). The window hides your updates and what you follow, checks stop, and the engine forgets the setup's key until the passphrase is entered again. A stored key isn't used by itself after a lock: **Use Touch ID** (or your Mac's password) unlocks with it. **Remember on this computer** keeps the key in your keychain, not the passphrase, and changing the passphrase with `youpdated passphrase` makes the app request it again.
 - It also locks by itself, in **Settings → Privacy → Lock Automatically**: after the Mac has gone unused for a while (no keyboard or mouse input, with time asleep included; 3 days by default), and optionally also when the screen locks.
 
+## Multiple configs
+
+If you use (or want to use) more than one [config](configuration.md#the-default-config), turn on **Settings → Advanced → Use multiple configs**. It's off by default, and the app shows only your default config until then.
+
+- Each config opens in its own tab, with its own updates, follows, history, and passphrase. Close a tab to put a config away, and reopen it from the **View** menu or the **⌄** list next to the tabs. Right-click a tab to lock it, close it, or move it into its own window.
+- **Combined** shows Updates and Following from all your configs at once. Locked configs are skipped until unlocked. Click a config's icon to open its tab in Following, and choose **⋯** → **Group By** → **Config** to order updates by config. While it's open, configs that aren't encrypted are checked even with their tabs closed. **Settings → View → Show Combined** hides it.
+- The **⌄** list marks the open configs and can close them. Drag its rows, or the tabs, to reorder your configs: Control-1 to Control-9 open them in that order, and Control-0 opens **Combined**. **Settings → View → Config tabs show** picks what's next to a tab's name.
+- **Follow in**, when you add something or import a file, picks the config it goes to. It can unlock a locked one. **New Config** makes one after you've chosen what to follow, then follows it there.
+- In Settings, what's under **Only for** is for the config you pick there, and **For All Configs** is for the whole app. Control-1 to Control-9 pick the config while Settings is in front.
+- **Settings → Configs** creates, renames, merges, and deletes configs, and chooses the default (marked with a star). These are the same configs the command line uses, so a rename there changes `-c NAME` too. The config named `default` can't be renamed.
+- **Open at launch** and **Check while its tab is closed** can be set for each config. An encrypted config checks only while its tab is open and unlocked unless you turn the second option on. Closing its tab locks it and prevents checks.
+- **Settings → Configs → Merge…**, or right-clicking a config there, can add a config's follows and history to any other config. Merging an encrypted config into one that isn't will prompt first, because what's merged can then be read without a passphrase.
+- Turning the Multiple Configs setting off with other tabs open asks whether to save and close them, merge them into the default, or choose a new default.
+
+**Lock Automatically**, **Pause**, and how the app looks apply to the whole app.
+
 ## Without a connection
 
 When macOS has no network, checks wait, and run once you're back online if one is due. If there's a network but nothing you follow can be reached, the check doesn't count, and the app tries again after 2 minutes, then less often each time after. Both show beside the last check in Updates and on the menu bar icon, not as problems. The app only uses what macOS reports and its own checks to determine its connection.

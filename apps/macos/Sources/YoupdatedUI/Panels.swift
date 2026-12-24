@@ -85,7 +85,12 @@ struct ProblemRow: View {
 struct ImportSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
+    @Environment(ConfigWindows.self) private var windows: ConfigWindows?
     @Environment(\.dismiss) private var dismiss
+
+    /// Follow in → New Config
+    private var makesNew: Bool { window.importsToNew && configs?.isOn == true }
 
     var body: some View {
         let flow = model.sources.importing
@@ -108,12 +113,27 @@ struct ImportSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             HStack {
+                if case .ready = flow, let configs, configs.isOn, let windows, let file = window.importFile {
+                    FollowInPicker(selected: makesNew ? nil : model, configs: configs) { target in
+                        window.importsToNew = target == nil
+                        if let target, target !== model { windows.carry(.file(file), from: model, window, to: target, configs) }
+                    }
+                }
                 Spacer()
                 if case .done = flow {
                     Button(String(localized: "Done")) { close() }.keyboardShortcut(.defaultAction)
                 } else {
                     Button(String(localized: "Cancel"), role: .cancel) { close() }.keyboardShortcut(.cancelAction)
-                    if case .ready(_, let preview) = flow {
+                    if case .ready(_, let preview) = flow, makesNew {
+                        Button(String(localized: "Continue…")) {
+                            guard let configs, let windows, let file = window.importFile else { return }
+                            windows.carry(.file(file), from: model, window, to: nil, configs)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .clickable()
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(preview.count == 0 && preview.already.isEmpty)
+                    } else if case .ready(_, let preview) = flow {
                         Button(String(localized: "Import \(preview.count)")) {
                             Task { await model.sources.confirmImport() }
                         }
@@ -131,6 +151,7 @@ struct ImportSheet: View {
 
     private func close() {
         window.importFile = nil
+        window.importsToNew = false
         model.sources.resetImport()
         dismiss()
     }
@@ -178,6 +199,7 @@ struct ImportList: View {
 /// Locked: show the passphrase entry in the window
 struct LockedView: View {
     @Environment(AppModel.self) private var model
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
     @State private var passphrase = ""
     @State private var remember = false
     @State private var working = false
@@ -188,7 +210,14 @@ struct LockedView: View {
             Image(systemName: "lock.fill")
                 .font(.system(size: 38))
                 .foregroundStyle(Color.accentColor)
-            Text(String(localized: "Youpdated is locked")).font(.title2.weight(.semibold))
+            if configs?.isOn == true {
+                VStack(spacing: 4) {
+                    Text(String(localized: "\(model.configName.display) is locked")).font(.title2.weight(.semibold))
+                    Text(String(localized: "Your other configs stay open.")).font(.callout).foregroundStyle(.secondary)
+                }
+            } else {
+                Text(String(localized: "Youpdated is locked")).font(.title2.weight(.semibold))
+            }
             SecureField(String(localized: "Passphrase"), text: $passphrase)
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.large)
@@ -247,7 +276,7 @@ struct LockedView: View {
     }
 
     /// Touch ID when the Mac has it set up, otherwise the login password
-    private static var hasTouchID: Bool {
+    static var hasTouchID: Bool {
         let context = LAContext()
         return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
             && context.biometryType == .touchID
@@ -280,6 +309,7 @@ struct SlimBar<Actions: View>: View {
         .controlSize(.small)
         .padding(.horizontal, 16)
         .padding(.vertical, 7)
+        .pointingButtons()
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
     }

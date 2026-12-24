@@ -558,6 +558,7 @@ import Testing
     @Test func selfWatchOffer() async {
         let harness = Harness()
         harness.engine.answer("status", reply: statusReply(["self_watch": "absent"]))
+        harness.engine.answer("targets.list", reply: ["ok": true, "targets": []])
         await harness.model.launch()
         #expect(harness.model.offersSelfWatch)
         await harness.model.declineSelfWatch()
@@ -568,6 +569,7 @@ import Testing
     @Test func hidingSelfWatchSuggestionsHidesTheOfferAndIsRemembered() async {
         let harness = Harness()
         harness.engine.answer("status", reply: statusReply(["self_watch": "absent"]))
+        harness.engine.answer("targets.list", reply: ["ok": true, "targets": []])
         await harness.model.launch()
         #expect(harness.model.offersSelfWatch)
         harness.model.hidesSelfWatchSuggestions = true
@@ -715,6 +717,46 @@ import Testing
         #expect(sources.importing == .done(ImportApplyReply.Summary(added: 2, skipped: 1)))
         let check = try #require(harness.engine.requests("check").last)
         #expect((check["targets"] as? [[String: String]])?.count == 2)
+    }
+
+    @Test func whatANewConfigFollowsDoesntDependOnThisOne() async throws {
+        let harness = Harness { $0.answer("targets.preview", with: "targets.preview/picked") }
+        await harness.model.launch()
+        let add = harness.model.add
+        await harness.model.sources.preview("express", source: "npm")
+        #expect(add.alreadyWatching && !add.canFollow)
+        add.isForNewConfig = true
+        #expect(!add.alreadyWatching && add.canFollow)
+        add.reset()
+        #expect(!add.isForNewConfig)
+    }
+
+    @Test func followingInAConfigThatWasJustMade() async throws {
+        let harness = Harness()
+        await harness.model.launch()
+        let link = "https://github.com/python/cpython"
+        #expect(await harness.model.add.follow(link, source: "git", priority: .high, installed: ""))
+        #expect(harness.engine.requests("targets.preview").last?["source"] as? String == "git")
+        #expect(harness.engine.requests("targets.add").count == 1)
+        #expect(harness.engine.requests("priority.set").last?["priority"] as? String == "high")
+        #expect(harness.model.add.flow == .idle && harness.model.add.text.isEmpty)
+    }
+
+    @Test func aFollowThatNeedsAnAnswerKeepsWhatWasTyped() async {
+        let harness = Harness { $0.answer("targets.preview", with: "targets.preview/ambiguous") }
+        await harness.model.launch()
+        #expect(await !harness.model.add.follow("express", source: nil, priority: .high, installed: ""))
+        #expect(harness.model.add.text == "express" && harness.model.add.priority == .high)
+        #expect(harness.model.add.choices == ["homebrew", "npm", "pypi"])
+        #expect(harness.engine.requests("targets.add").isEmpty)
+    }
+
+    @Test func importingEverythingAtOnce() async {
+        let harness = Harness { $0.answer("import.preview", with: "import.preview/path") }
+        await harness.model.launch()
+        #expect(await harness.model.sources.importAll(.path("/Users/me/project/package.json")))
+        #expect(harness.engine.requests("import.apply").count == 1)
+        #expect(harness.model.sources.importing == .idle)
     }
 
     @Test func settingTheInstalledVersion() async throws {

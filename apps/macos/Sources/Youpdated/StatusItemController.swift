@@ -6,7 +6,8 @@ import YoupdatedUI
 /// The menu bar item (AppKit `NSStatusItem` not `MenuBarExtra`), and in the Dock, the badge and menu
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
-    private let model: AppModel
+    private let configs: ConfigsModel
+    private let preferences: AppPreferences
     private let router: Router
     private let updater: Updater
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -15,9 +16,23 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
     private var visibility: NSKeyValueObservation?
 
     static let shownRows = 5
+    /// In each config's section while multiple configs are on
+    static let sectionRows = 3
 
-    init(model: AppModel, router: Router, updater: Updater) {
-        self.model = model
+    /// What a menu item is about
+    private final class Subject: NSObject {
+        let model: AppModel
+        let row: InboxRow?
+
+        init(_ model: AppModel, row: InboxRow? = nil) {
+            self.model = model
+            self.row = row
+        }
+    }
+
+    init(configs: ConfigsModel, preferences: AppPreferences, router: Router, updater: Updater) {
+        self.configs = configs
+        self.preferences = preferences
         self.router = router
         self.updater = updater
         super.init()
@@ -38,8 +53,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         // Cmd+dragging the item out of the menu bar moves it to the Dock
         visibility = item.observe(\.isVisible) { [weak self] _, _ in
             MainActor.assumeIsolated {
-                guard let self, !self.changingVisibility, !self.item.isVisible, self.model.presence.showsMenuBarItem else { return }
-                self.model.presence = .dock
+                guard let self, !self.changingVisibility, !self.item.isVisible, self.preferences.presence.showsMenuBarItem else { return }
+                self.preferences.presence = .dock
             }
         }
         observe()
@@ -53,7 +68,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
     }
 
     private func updateVisibility() {
-        if model.presence.showsMenuBarItem {
+        if preferences.presence.showsMenuBarItem {
             item.length = NSStatusItem.variableLength
             setVisible(true)
         } else if router.isConnected {
@@ -80,8 +95,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
 
     private func render() {
         guard let button = item.button else { return }
-        let state = model.menuBarState
-        let unread = model.unread
+        let state = configs.menuBarState
+        let unread = configs.unread
         button.image = NSImage(systemSymbolName: state.symbolName(unread: unread), accessibilityDescription: state.accessibilityLabel)
             .map(Self.centered)
         let count = unread > 0 && state != .locked ? "\(unread)" : ""
@@ -92,7 +107,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         button.toolTip = headline
         button.setAccessibilityLabel(unread > 0 ? "\(state.accessibilityLabel), \(Wording.newUpdates(unread))" : state.accessibilityLabel)
         updateVisibility()
-        NSApp.dockTile.badgeLabel = model.presence.showsDockIcon && !count.isEmpty ? count : nil
+        NSApp.dockTile.badgeLabel = preferences.presence.showsDockIcon && !count.isEmpty ? count : nil
     }
 
     static func centered(_ symbol: NSImage) -> NSImage {
@@ -123,6 +138,12 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
     }
 
     private var headline: String {
+        guard configs.isOn else { return headline(configs.primary) }
+        let lines = configs.models.filter(\.isRunning).map { "\($0.configName.display): \(headline($0))" }
+        return lines.isEmpty ? String(localized: "Youpdated") : lines.joined(separator: "\n")
+    }
+
+    private func headline(_ model: AppModel) -> String {
         if model.needsPassphrase || model.status?.locked == true {
             return String(localized: "Locked: enter the passphrase to check")
         }
@@ -157,50 +178,36 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
 
     /// The Dock has Quit, and Settings in the app menu
     private func fill(_ menu: NSMenu, dock: Bool) {
-        let locked = model.needsPassphrase || model.status?.locked == true
-
-        let header = NSMenuItem(title: headline, action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-
-        if !locked {
-            let rows = model.recentUnread(limit: Self.shownRows)
-            for row in rows {
-                menu.addItem(rowItem(row))
-                // hold Option to open in a browser
-                let browser = rowItem(row)
-                browser.action = #selector(openRowInBrowser(_:))
-                browser.keyEquivalentModifierMask = [.option]
-                browser.isAlternate = true
-                browser.toolTip = String(localized: "Open in your browser")
-                menu.addItem(browser)
-            }
-            let more = model.unread - rows.reduce(0) { $0 + $1.items.count }
-            if more > 0 {
-                menu.addItem(action(String(localized: "and \(more) more…"), #selector(openInbox)))
-            }
+        if configs.isOn {
+            for model in configs.models { section(model, in: menu) }
+        } else {
+            let header = NSMenuItem(title: headline, action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+            if !configs.primary.isLocked { rows(configs.primary, limit: Self.shownRows, in: menu) }
+            menu.addItem(.separator())
         }
 
-        menu.addItem(.separator())
-        if locked {
-            menu.addItem(action(String(localized: "Unlock Youpdated…"), #selector(unlock)))
+        if !configs.isOn && configs.primary.isLocked {
+            menu.addItem(action(String(localized: "Unlock Youpdated…"), #selector(open(_:)), Subject(configs.primary)))
         }
-        menu.addItem(action(String(localized: "Open Youpdated…"), #selector(openInbox)))
-        if model.offersLock && !locked {
-            let lock = action(String(localized: "Lock Youpdated"), #selector(lock))
+        menu.addItem(action(String(localized: "Open Youpdated…"), #selector(openWindow)))
+        if configs.models.contains(where: { $0.offersLock && !$0.isLocked }) {
+            let title = configs.isOn ? String(localized: "Lock All") : String(localized: "Lock Youpdated")
+            let lock = action(title, #selector(lock))
             lock.keyEquivalent = "l"
             lock.keyEquivalentModifierMask = [.command, .shift]
-            lock.isEnabled = model.canLock
+            lock.isEnabled = configs.canLock
             menu.addItem(lock)
         }
-        if model.hasProblems && !locked {
-            menu.addItem(action(String(localized: "Show Problems…"), #selector(openProblems)))
+        if !configs.isOn && configs.primary.hasProblems && !configs.primary.isLocked {
+            menu.addItem(action(String(localized: "Show Problems…"), #selector(openProblems(_:)), Subject(configs.primary)))
         }
-        let check = action(String(localized: "Check Now"), #selector(checkNow))
-        check.isEnabled = !model.isChecking && !locked && model.engine != nil
+        let check = action(configs.isOn ? String(localized: "Check All Now") : String(localized: "Check Now"), #selector(checkNow))
+        check.isEnabled = configs.models.contains { !$0.isChecking && !$0.isLocked && $0.engine != nil }
         menu.addItem(check)
 
-        if model.pause.isActive(at: Date()) {
+        if configs.models.contains(where: { $0.pause.isActive(at: Date()) }) {
             menu.addItem(action(String(localized: "Resume Checks"), #selector(resume)))
         } else {
             let pause = NSMenuItem(title: String(localized: "Pause"), action: nil, keyEquivalent: "")
@@ -219,10 +226,11 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         }
 
         // the Dock adds its own separator below
-        if !dock || model.appUpdate != nil {
+        let appUpdate = configs.appUpdate?.update
+        if !dock || appUpdate != nil {
             menu.addItem(.separator())
         }
-        if let update = model.appUpdate {
+        if let update = appUpdate {
             let title: String
             if updater.busy {
                 title = String(localized: "Installing Youpdated \(update.version)…")
@@ -245,11 +253,48 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         menu.addItem(quit)
     }
 
+    private func section(_ model: AppModel, in menu: NSMenu) {
+        let name = model.configName.display
+        let locked = configs.isLocked(model)
+        let state = locked ? String(localized: "Locked") : model.isRunning ? headline(model) : String(localized: "Closed")
+        menu.addItem(.sectionHeader(title: "\(name) · \(state)"))
+        if locked {
+            menu.addItem(action(String(localized: "Unlock \(name)…"), #selector(open(_:)), Subject(model), symbol: "lock.fill"))
+        } else {
+            if model.isRunning { rows(model, limit: Self.sectionRows, in: menu) }
+            if model.hasProblems {
+                menu.addItem(action(String(localized: "Show Problems…"), #selector(openProblems(_:)), Subject(model), symbol: "exclamationmark.triangle"))
+            }
+            if !configs.hasTab(model) {
+                menu.addItem(action(String(localized: "Open \(name)…"), #selector(open(_:)), Subject(model), symbol: "macwindow"))
+            }
+        }
+        menu.addItem(.separator())
+    }
+
+    private func rows(_ model: AppModel, limit: Int, in menu: NSMenu) {
+        let rows = model.recentUnread(limit: limit)
+        for row in rows {
+            menu.addItem(rowItem(row, model))
+            // hold Option to open in a browser
+            let browser = rowItem(row, model)
+            browser.action = #selector(openRowInBrowser(_:))
+            browser.keyEquivalentModifierMask = [.option]
+            browser.isAlternate = true
+            browser.toolTip = String(localized: "Open in your browser")
+            menu.addItem(browser)
+        }
+        let more = model.unread - rows.reduce(0) { $0 + $1.items.count }
+        if more > 0 {
+            menu.addItem(action(String(localized: "and \(more) more…"), #selector(open(_:)), Subject(model), symbol: "ellipsis"))
+        }
+    }
+
     /// An update row's widest text
     static let rowWidth: CGFloat = 340
     static let nameWidth: CGFloat = 150
 
-    private func rowItem(_ row: InboxRow) -> NSMenuItem {
+    private func rowItem(_ row: InboxRow, _ model: AppModel) -> NSMenuItem {
         let entry = action(row.target.display, #selector(openRow(_:)))
         let font = NSFont.menuFont(ofSize: 0)
         let name = Self.fit(row.target.display, width: Self.nameWidth, font: font) + "   "
@@ -263,7 +308,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         entry.image = NSImage(
             systemSymbolName: row.starred ? "star.fill" : SourceStyle.symbolName(row.target.source),
             accessibilityDescription: SourceLabel.label(source: row.target.source, key: row.target.key))
-        entry.representedObject = row
+        entry.representedObject = Subject(model, row: row)
         return entry
     }
 
@@ -284,43 +329,58 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         return String(characters[..<low]).trimmingCharacters(in: .whitespaces) + "…"
     }
 
-    private func action(_ title: String, _ selector: Selector) -> NSMenuItem {
+    private func action(_ title: String, _ selector: Selector, _ subject: Subject? = nil, symbol: String? = nil) -> NSMenuItem {
         let entry = NSMenuItem(title: title, action: selector, keyEquivalent: "")
         entry.target = self
+        entry.representedObject = subject
+        entry.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
         return entry
     }
 
     /// The update, expanded in the window; Youpdated's own opens Software Update
     @objc private func openRow(_ sender: NSMenuItem) {
-        guard let row = sender.representedObject as? InboxRow else { return }
+        guard let subject = sender.representedObject as? Subject, let row = subject.row else { return }
+        let model = subject.model
         if row.starred, model.appUpdate?.itemId == row.newest.id {
             showUpdate()
             return
         }
-        router.show(.updates)
+        router.show(.updates, in: model)
         model.feed.reveal(itemId: row.newest.id)
     }
 
     @objc private func openRowInBrowser(_ sender: NSMenuItem) {
-        guard let row = sender.representedObject as? InboxRow else { return }
+        guard let subject = sender.representedObject as? Subject, let row = subject.row else { return }
+        let model = subject.model
         if let url = URL(string: row.newest.url) {
             NSWorkspace.shared.open(url)
         }
         Task { await model.inbox.setRead(true, row) }
     }
 
-    @objc private func openInbox() { router.show(.updates) }
-    @objc private func openProblems() { router.showProblems() }
-    @objc private func unlock() { router.show(.updates) }
-    @objc private func lock() { Task { await model.lock() } }
+    @objc private func open(_ sender: NSMenuItem) {
+        guard let subject = sender.representedObject as? Subject else { return }
+        router.show(.updates, in: subject.model)
+    }
+
+    @objc private func openProblems(_ sender: NSMenuItem) {
+        guard let subject = sender.representedObject as? Subject else { return }
+        router.showProblems(in: subject.model)
+    }
+
+    @objc private func openWindow() {
+        if configs.isOn { router.open() } else { router.show(.updates) }
+    }
+
+    @objc private func lock() { Task { await configs.lockAll() } }
     @objc private func openSettings() { router.showSettings() }
-    @objc private func checkNow() { Task { await model.checkNow() } }
-    @objc private func resume() { Task { await model.resume() } }
+    @objc private func checkNow() { Task { await configs.checkAll() } }
+    @objc private func resume() { Task { await configs.resume() } }
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func pause(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let option = PauseOption(rawValue: raw) else { return }
-        model.pause(option)
+        configs.pause(option)
     }
 
     @objc private func showUpdate() {

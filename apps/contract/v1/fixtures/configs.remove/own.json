@@ -1,0 +1,17 @@
+{
+  "description": "An engine can't remove the config it uses",
+  "request": {
+    "id": 208,
+    "op": "configs.remove",
+    "name": "work"
+  },
+  "events": [],
+  "reply": {
+    "id": 208,
+    "ok": false,
+    "error": {
+      "code": "bad_request",
+      "message": "`work` is the config this engine uses, so another engine has to remove it"
+    }
+  }
+}

@@ -1,35 +1,47 @@
 import SwiftUI
 import YoupdatedKit
 
-/// Watched targets, by source
+/// Watched targets, by source. From every unlocked config in the combined view
 struct FollowingView: View {
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
-    @State private var selection: TargetKey?
+    @Environment(ConfigWindows.self) private var windows: ConfigWindows?
+    @Environment(\.combined) private var combined
+    @Environment(\.combinedWindow) private var combinedWindow
+    @State private var selection: CombinedFollowing.RowID?
     @FocusState private var listFocused: Bool
 
+    private var models: [AppModel] { combined ?? [model] }
+
+    private func state(_ config: AppModel) -> WindowState {
+        config === model ? window : windows?.state(config, in: combinedWindow) ?? window
+    }
+
+    private var unwatched: AppModel? {
+        models.first { $0.isDefault && $0.watchesSelf == false && !$0.hidesSelfWatchSuggestions }
+    }
+
     var body: some View {
-        let layout = Following.build(
-            targets: model.sources.targets, items: model.inbox.items, filter: model.feed.filter,
-            now: model.currentDate, calendar: model.calendar)
+        let layout = CombinedFollowing(models)
+        let filter = model.feed.filter
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    if !model.sources.pending.isEmpty && model.feed.filter.isEmpty {
-                        PendingSection()
+                    ForEach(models) { model in
+                        if !model.sources.pending.isEmpty && filter.isEmpty {
+                            PendingSection().environment(model)
+                        }
                     }
-                    if let own = layout.own {
-                        row(own, starred: true)
-                    } else if model.feed.filter.isEmpty && model.sources.loaded && model.sources.selfTarget == nil
-                                && !model.hidesSelfWatchSuggestions {
-                        WatchYoupdatedRow()
+                    ForEach(layout.own) { row($0) }
+                    if filter.isEmpty, let unwatched {
+                        WatchYoupdatedRow().environment(unwatched)
                     }
                     ForEach(layout.groups) { group in
                         SectionTitle(text: group.title)
-                        ForEach(group.rows) { row($0) }
+                        ForEach(group.entries) { row($0) }
                     }
-                    if layout.groups.isEmpty && layout.own == nil && !model.feed.filter.isEmpty {
-                        ContentUnavailableView.search(text: model.feed.filter)
+                    if layout.entries.isEmpty && !filter.isEmpty {
+                        ContentUnavailableView.search(text: filter)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -45,23 +57,31 @@ struct FollowingView: View {
             .onKeyPress(.downArrow) { move(1, layout, proxy) }
             .onKeyPress(.return) { showUpdates(selection) }
             .onDeleteCommand { remove(selection) }
-            .onChange(of: window.highlighted, initial: true) { _, key in
-                guard let key else { return }
-                selection = key
-                withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(key, anchor: .center) }
-                window.highlighted = nil
+            .onChange(of: highlighted, initial: true) { _, row in
+                guard let row else { return }
+                selection = row
+                withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(row, anchor: .center) }
+                for model in models { state(model).highlighted = nil }
             }
         }
     }
 
-    private func row(_ row: FollowingRow, starred: Bool = false) -> some View {
-        FollowingRowView(row: row, selected: selection == row.id)
-            .id(row.id)
+    private var highlighted: CombinedFollowing.RowID? {
+        for model in models {
+            if let key = state(model).highlighted { return .init(config: model.id, key: key) }
+        }
+        return nil
+    }
+
+    private func row(_ entry: CombinedFollowing.Entry) -> some View {
+        let model = entry.model, row = entry.row, window = state(entry.model)
+        return FollowingRowView(row: row, selected: selection == entry.id)
+            .id(entry.id)
             .contentShape(Rectangle())
-            .onTapGesture { open(row.id) }
-            .accessibilityAction { open(row.id) }
+            .onTapGesture { open(entry.id) }
+            .accessibilityAction { open(entry.id) }
             .contextMenu {
-                Button(String(localized: "Show Updates")) { _ = showUpdates(row.id) }
+                Button(String(localized: "Show Updates")) { _ = showUpdates(entry.id) }
                 Menu(String(localized: "Priority")) {
                     PriorityChoices(selection: row.target.priority) { new in
                         Task { await model.inbox.setPriority(new, for: row.id) }
@@ -77,10 +97,12 @@ struct FollowingView: View {
                 Divider()
                 Button(String(localized: "Stop Following…"), role: .destructive) { window.removing = row.target }
             }
+            .environment(model)
+            .environment(window)
     }
 
-    private func move(_ offset: Int, _ layout: FollowingLayout, _ proxy: ScrollViewProxy) -> KeyPress.Result {
-        let keys = ([layout.own].compactMap { $0 } + layout.groups.flatMap(\.rows)).map(\.id)
+    private func move(_ offset: Int, _ layout: CombinedFollowing, _ proxy: ScrollViewProxy) -> KeyPress.Result {
+        let keys = layout.entries.map(\.id)
         guard !keys.isEmpty else { return .ignored }
         let index = keys.firstIndex { $0 == selection }
         let next = index.map { min(max($0 + offset, 0), keys.count - 1) } ?? 0
@@ -89,21 +111,30 @@ struct FollowingView: View {
         return .handled
     }
 
-    private func open(_ key: TargetKey) {
-        selection = key
-        _ = showUpdates(key)
+    private func open(_ id: CombinedFollowing.RowID) {
+        selection = id
+        _ = showUpdates(id)
+    }
+
+    private func find(_ id: CombinedFollowing.RowID?) -> (model: AppModel, target: Target)? {
+        guard let id, let model = models.first(where: { $0.id == id.config }),
+              let target = model.sources.targets.first(where: { $0.id == id.key })
+        else { return nil }
+        return (model, target)
     }
 
     /// Selecting a row filters Updates to that target
-    private func showUpdates(_ key: TargetKey?) -> KeyPress.Result {
-        guard let key, let target = model.sources.targets.first(where: { $0.id == key }) else { return .ignored }
+    private func showUpdates(_ id: CombinedFollowing.RowID?) -> KeyPress.Result {
+        guard let (model, target) = find(id) else { return .ignored }
+        for other in models where other !== model { other.feed.showOnly(nil) }
         model.feed.showOnly(target.ref)
         window.mode = .updates
         return .handled
     }
 
-    private func remove(_ key: TargetKey?) {
-        window.removing = model.sources.targets.first { $0.id == key }
+    private func remove(_ id: CombinedFollowing.RowID?) {
+        guard let (model, target) = find(id) else { return }
+        state(model).removing = target
     }
 }
 
@@ -130,6 +161,7 @@ struct FollowingRowView: View {
                 }
             }
             Spacer(minLength: 8)
+            CombinedBadge()
             version
                 .monospacedDigit()
                 .lineLimit(1)

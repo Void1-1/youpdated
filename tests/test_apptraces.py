@@ -18,6 +18,22 @@ MAC_ID = apptraces.MAC_BUNDLE_IDS[0]
 _app_traces, _app_locations = apptraces.app_traces, apptraces.app_locations
 
 
+# As `security dump-keychain` prints an item
+KEYCHAIN_ITEM = """\
+keychain: "/Users/me/Library/Keychains/login.keychain-db"
+version: 512
+class: "genp"
+attributes:
+    0x00000007 <blob>="Youpdated key"
+    0x00000008 <blob>=<NULL>
+    "acct"<blob>="{account}"
+    "cdat"<timedate>=0x32303236313232333030303030305A00  "20261223000000Z\\000"
+    "gena"<blob>=<NULL>
+    "svce"<blob>="{service}"
+    "type"<uint32>=<NULL>
+"""
+
+
 class FakeKeychain:
     """``security`` and ``defaults``, with items by service: a bare service is its `key` item"""
 
@@ -33,9 +49,9 @@ class FakeKeychain:
         tool, action = Path(command[0]).name, command[1]
         service = command[command.index("-s") + 1] if "-s" in command else None
         item = (service, command[command.index("-a") + 1]) if "-a" in command else None
-        code, error = 0, ""
-        if tool == "security" and action == "find-generic-password":
-            code = 0 if item in self.stored else 44
+        code, output, error = 0, "", ""
+        if tool == "security" and action == "dump-keychain":
+            output = "".join(KEYCHAIN_ITEM.format(service=s, account=a) for s, a in sorted(self.stored))
         elif tool == "security" and action == "delete-generic-password":
             if self.refuse_delete:
                 code, error = 1, "SecKeychainItemDelete: User interaction is not allowed."
@@ -43,7 +59,7 @@ class FakeKeychain:
                 self.stored.discard(item)
             else:
                 code = 44
-        return subprocess.CompletedProcess(command, code, "", error)
+        return subprocess.CompletedProcess(command, code, output, error)
 
 
 @pytest.fixture
@@ -118,6 +134,21 @@ def test_the_mac_log_folder_stays_with_other_files_in_it(tmp_path, keychain):
 
     assert [t.path for t, _ in failed] == [logs]
     assert (logs / "notes.txt").exists() and not (logs / "app.log").exists()
+
+
+def test_the_keys_of_other_configs_are_removed_too(tmp_path, monkeypatch):
+    # Also when there's no config named `work` anymore
+    others = {("Another App", "key"), ("Youpdated", "unrelated")}
+    keychain = FakeKeychain(stored={"Youpdated", ("Youpdated", "key.work"), *others})
+    monkeypatch.setattr(apptraces, "_run", keychain)
+
+    traces = apptraces._mac_traces(tmp_path)
+    assert [(t.shown, t.note) for t in traces] == [
+        ("keychain: Youpdated (key)", "Mac app: the stored key"),
+        ("keychain: Youpdated (key.work)", "Mac app: the stored key of `work`"),
+    ]
+    remove_traces(traces)
+    assert keychain.stored == others
 
 
 def test_the_dev_apps_own_key_is_removed_too(tmp_path, monkeypatch):

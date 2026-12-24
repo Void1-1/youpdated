@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import plistlib
+import re
 import shlex
 import shutil
 import subprocess
@@ -26,8 +27,6 @@ from .cleanup import Trace
 MAC_BUNDLE_IDS = ("io.github.void1-1.Youpdated", "io.github.void1-1.Youpdated.dev")
 MAC_APP_NAMES = ("Youpdated.app", "Youpdated Dev.app")
 MAC_KEYCHAIN_SERVICES = ("Youpdated", "Youpdated Dev")
-# The key the app stores
-MAC_KEYCHAIN_ACCOUNTS = {"key": "the stored key"}
 
 WINDOWS_AUMID = "Void1-1.Youpdated"
 WINDOWS_CREDENTIALS = {
@@ -95,14 +94,15 @@ def _mac_traces(home: Path) -> list[Trace]:
             if path.exists() or path.is_symlink():
                 traces.append(_trace(path, None, f"{app}: {note}", lambda path=path: _remove_path(path)))
 
+    stored = _keychain_accounts()
     for service in MAC_KEYCHAIN_SERVICES:
         app = "Mac app" if service == MAC_KEYCHAIN_SERVICES[0] else "Mac dev app"
-        for account, what in MAC_KEYCHAIN_ACCOUNTS.items():
-            if _keychain_has(service, account):
-                traces.append(_trace(
-                    None, f"keychain: {service} ({account})", f"{app}: {what}",
-                    lambda service=service, account=account: _keychain_delete(service, account),
-                ))
+        for account in sorted(account for owner, account in stored if owner == service):
+            what = "the stored key" if account == "key" else f"the stored key of `{account.removeprefix('key.')}`"
+            traces.append(_trace(
+                None, f"keychain: {service} ({account})", f"{app}: {what}",
+                lambda service=service, account=account: _keychain_delete(service, account),
+            ))
 
     logs = library / "Logs" / "Youpdated"
     log = logs / "app.log"
@@ -136,12 +136,19 @@ def _run(*command: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _keychain_has(service: str, account: str) -> bool:
+def _keychain_accounts() -> set[tuple[str, str]]:
+    """``(service, account)`` of the keys the apps stored: `key` for the config named `default`, `key.NAME` for others"""
     try:
-        result = _run("/usr/bin/security", "find-generic-password", "-s", service, "-a", account)
+        result = _run("/usr/bin/security", "dump-keychain")
     except OSError:
-        return False
-    return result.returncode == 0
+        return set()
+    found = set()
+    for item in re.split(r"^keychain: ", result.stdout, flags=re.MULTILINE):
+        fields = dict(re.findall(r'^ +"(acct|svce)"<blob>="(.*)"$', item, flags=re.MULTILINE))
+        service, account = fields.get("svce", ""), fields.get("acct", "")
+        if service in MAC_KEYCHAIN_SERVICES and (account == "key" or account.startswith("key.")):
+            found.add((service, account))
+    return found
 
 
 def _keychain_delete(service: str, account: str) -> None:

@@ -1,0 +1,34 @@
+{
+  "description": "The default was deleted by hand, and `games` doesn't load",
+  "request": {
+    "id": 201,
+    "op": "configs.list"
+  },
+  "events": [],
+  "reply": {
+    "id": 201,
+    "ok": true,
+    "configs": [
+      {
+        "name": "default",
+        "exists": false,
+        "encrypted": false,
+        "default": false,
+        "config_path": "/Users/me/Library/Application Support/youpdated/configs/default.yaml",
+        "history_path": "/Users/me/Library/Application Support/youpdated/history/default-state.sqlite3",
+        "error": null
+      },
+      {
+        "name": "games",
+        "exists": true,
+        "encrypted": false,
+        "default": false,
+        "config_path": "/Users/me/Library/Application Support/youpdated/configs/games.yaml",
+        "history_path": "/Users/me/Library/Application Support/youpdated/history/games-state.sqlite3",
+        "error": "games.yaml: `sources` must be a mapping of source name -> list"
+      }
+    ],
+    "default": "work",
+    "default_error": "the default config is `work`, but there's no config with that name. Pick another with `youpdated configs set-default NAME`"
+  }
+}
