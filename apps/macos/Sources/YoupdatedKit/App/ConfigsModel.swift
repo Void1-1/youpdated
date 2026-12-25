@@ -178,6 +178,7 @@ public final class ConfigsModel {
             }
         }
         guard !matched.isEmpty else { return }
+        let before = primary
         let replaced = gone.contains { $0 === primary }
         let hadTab = hasTab(primary)
         models = inOrder(matched)
@@ -199,9 +200,14 @@ public final class ConfigsModel {
             closeWindow?(model)
             await model.stop(locking: true)
         }
-        if starting && !replaced && !opensAtLaunch(primary) {
+        if starting && !replaced && !opensAtLaunch(primary) && (defaultError == nil || tabs.count > 1) {
             tabs.removeAll { $0 == primary.id }
             if !checksWhenClosed(primary) { await primary.stop(locking: false) }
+        }
+        if defaultError != nil, primary === before, primary.isRunning, primary.status == nil,
+           starting || primary.engineState.failed {
+            await primary.stop(locking: false)
+            start(primary)
         }
     }
 
@@ -404,7 +410,8 @@ public final class ConfigsModel {
 
     public func resume() async {
         await withTaskGroup(of: Void.self) { group in
-            for model in models where model.isRunning {
+            // Stopped ones too
+            for model in models {
                 group.addTask { await model.resume() }
             }
         }
@@ -564,15 +571,20 @@ public final class ConfigsModel {
         defer { changing = false }
         let wasRunning = model.isRunning
         if wasRunning { await model.stop(locking: false) }
+        // Read by the engine that removed it
+        var left: ConfigsReply?
         do {
-            try await using(except: model) { _ = try await $0.removeConfig(name) }
+            try await using(except: model) {
+                _ = try await $0.removeConfig(name)
+                left = try? await $0.configs()
+            }
         } catch {
             if wasRunning { start(model) }
             throw error
         }
         forgetOptions(name, model)
-        await refresh(starting: false)
-        if !primary.isRunning && (hasTab(primary) || checksWhenClosed(primary)) { start(primary) }
+        if let left { await apply(left) }
+        if primary !== model && !primary.isRunning && (hasTab(primary) || checksWhenClosed(primary)) { start(primary) }
     }
 
     private func forgetOptions(_ name: ConfigName, _ model: AppModel) {

@@ -2,6 +2,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Youpdated.Core.Contract;
+using Youpdated.App.Views;
 using Youpdated.Core.ViewModels;
 
 namespace Youpdated.App;
@@ -90,7 +91,8 @@ internal static class Dialogs
     }
 
     /// <summary>What an import adds and skips, and why</summary>
-    public static async Task<bool> ImportAsync(XamlRoot root, ImportViewModel import)
+    /// <param name="into">Which config it's for</param>
+    public static async Task<bool> ImportAsync(XamlRoot root, ImportViewModel import, FollowInBox? into = null)
     {
         var preview = import.Preview;
         var body = new StackPanel { Spacing = 8 };
@@ -117,6 +119,12 @@ internal static class Dialogs
             CloseButtonText = Text.Get("Cancel"),
             DefaultButton = import.ToAdd > 0 ? ContentDialogButton.Primary : ContentDialogButton.Close,
         };
+        if (into is not null)
+        {
+            into.Margin = new Thickness(0, 0, 0, 8);
+            body.Children.Insert(0, into);
+            into.Chosen += _ => dialog.Hide();
+        }
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
@@ -151,9 +159,9 @@ internal static class Dialogs
     }
 
     /// <summary>Settings → Remove Youpdated from this PC</summary>
-    public static async Task<bool?> RemoveFromThisPcAsync(XamlRoot root)
+    public static async Task<bool?> RemoveFromThisPcAsync(XamlRoot root, bool several = false)
     {
-        var data = new CheckBox { Content = Text.Get("RemovePcData") };
+        var data = new CheckBox { Content = Text.Get(several ? "RemovePcDataAll" : "RemovePcData") };
         var dialog = new ContentDialog
         {
             XamlRoot = root,

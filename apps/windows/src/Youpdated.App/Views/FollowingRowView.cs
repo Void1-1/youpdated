@@ -34,6 +34,7 @@ public sealed class FollowingRowView : UserControl
     private readonly Ellipse _ok = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
     private readonly FontIcon _warning = new() { Glyph = "\uE7BA", FontSize = 14, Visibility = Visibility.Collapsed };
     private readonly TextBlock _notYet = new() { VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+    private readonly ConfigBadgeButton _config = new() { Visibility = Visibility.Collapsed };
     private readonly Grid _surface;
 
     public FollowingRowView()
@@ -85,6 +86,7 @@ public sealed class FollowingRowView : UserControl
                 new ColumnDefinition { Width = GridLength.Auto },
                 new ColumnDefinition { Width = GridLength.Auto },
                 new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = GridLength.Auto },
             },
         };
         Place(_icon, 0);
@@ -92,12 +94,29 @@ public sealed class FollowingRowView : UserControl
         Place(_version, 2);
         Place(_priority, 3);
         Place(status, 4);
+        Place(_config, 5);
         Content = _surface;
 
         ContextFlyout = new MenuFlyout();
         ((MenuFlyout)ContextFlyout).Opening += OnMenuOpening;
         Tapped += OnTapped;
         KeyDown += OnKeyDown;
+        Loaded += (_, _) =>
+        {
+            if (AppController.Current?.Configs is { } configs)
+            {
+                configs.Changed -= ShowConfig;
+                configs.Changed += ShowConfig;
+                ShowConfig();
+            }
+        };
+        Unloaded += (_, _) =>
+        {
+            if (AppController.Current?.Configs is { } configs)
+            {
+                configs.Changed -= ShowConfig;
+            }
+        };
         PointerEntered += (_, _) => _surface.Background = Themed.Find(this, "SubtleFillColorSecondaryBrush");
         PointerExited += (_, _) => _surface.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
     }
@@ -108,13 +127,16 @@ public sealed class FollowingRowView : UserControl
         set => SetValue(RowProperty, value);
     }
 
-    private static AppViewModel? App => AppController.Current?.App;
+    private AppViewModel? App => Row?.App;
 
     private void Place(FrameworkElement element, int column)
     {
         Grid.SetColumn(element, column);
         _surface.Children.Add(element);
     }
+
+    private void ShowConfig() =>
+        _config.App = AppController.Current?.Configs.IsCombined == true ? Row?.App : null;
 
     private void Apply()
     {
@@ -123,6 +145,8 @@ public sealed class FollowingRowView : UserControl
             return;
         }
         var target = row.Target;
+        ShowConfig();
+        _icon.App = row.App;
         _icon.Target = target.AsKey();
         _icon.Display = target.Display;
         _name.Text = target.Display;

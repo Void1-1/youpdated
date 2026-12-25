@@ -121,12 +121,23 @@ def _check(dest: Setup, sources: Sequence[Setup]) -> None:
 
 def _merge(dest: Setup, sources: Sequence[Setup], *, allow_plaintext: bool, test: bool) -> list[Merged]:
     encrypted = dest.encrypted
-    exposed = [setup.shown for setup in sources if setup.encrypted and not encrypted]
+    # The two files can differ: a config replaced by hand is plain beside a history that's still encrypted
+    config_encrypted = crypto.is_encrypted_file(dest.config)
+
+    def exposes(setup: Setup) -> bool:
+        """If something encrypted in ``setup`` would be written unencrypted"""
+        return (
+            crypto.is_encrypted_file(setup.config) and not config_encrypted
+            or crypto.is_encrypted_file(setup.state) and not encrypted
+        )
+
+    exposed = [setup.shown for setup in sources if exposes(setup)]
     if exposed and not allow_plaintext and not test:
         raise PlaintextUnconfirmed(
             f"{', '.join(f'`{name}`' for name in exposed)} {'is' if len(exposed) == 1 else 'are'} encrypted and "
-            f"`{dest.shown}` isn't, so merging would write what {'it follows' if len(exposed) == 1 else 'they follow'} "
-            "and the history unencrypted. Nothing was merged"
+            f"{_plain_part(dest)} isn't, so merging would write what "
+            f"{'it follows' if len(exposed) == 1 else 'they follow'}{'' if encrypted else ' and the history'} "
+            "unencrypted. Nothing was merged"
         )
 
     text, config, state = dest.read()
@@ -148,7 +159,7 @@ def _merge(dest: Setup, sources: Sequence[Setup], *, allow_plaintext: bool, test
             result = Merged(
                 setup.shown,
                 settings=_differing(other, config),
-                plaintext=setup.encrypted and not encrypted,
+                plaintext=exposes(setup),
                 proxy=bool(other.privacy.proxy) and other.privacy.proxy != config.privacy.proxy,
             )
             text = _add_entries(text, config, other, result)
@@ -158,7 +169,7 @@ def _merge(dest: Setup, sources: Sequence[Setup], *, allow_plaintext: bool, test
         return results
 
     files = [
-        _sealed(dest.config, text.encode("utf-8"), dest.unlocked if crypto.is_encrypted_file(dest.config) else None,
+        _sealed(dest.config, text.encode("utf-8"), dest.unlocked if config_encrypted else None,
                 crypto.ROLE_CONFIG),
         _sealed(dest.state, image, dest.unlocked if encrypted else None, crypto.ROLE_HISTORY),
     ]
@@ -168,6 +179,10 @@ def _merge(dest: Setup, sources: Sequence[Setup], *, allow_plaintext: bool, test
         with suppress(OSError):
             os.chmod(path, mode)
     return results
+
+
+def _plain_part(dest: Setup) -> str:
+    return f"the config file of `{dest.shown}`" if dest.encrypted else f"`{dest.shown}`"
 
 
 def _followed(config: Config) -> dict[tuple[str, str], list[VersionRules]]:

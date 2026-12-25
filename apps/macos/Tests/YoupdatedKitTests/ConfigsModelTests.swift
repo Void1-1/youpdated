@@ -14,8 +14,12 @@ final class FakeConfigs: @unchecked Sendable {
     private var _configs: [Config]
     private var _default: String
     private var _engines: [(name: String, engine: FakeEngine)] = []
+    /// Engines started without a config, which use the default
+    private var unnamed: Set<ObjectIdentifier> = []
     /// Ops that new engines don't answer until released
     nonisolated(unsafe) var held: [String] = []
+    /// What `configs.remove` does to the folder
+    nonisolated(unsafe) var removing: (@Sendable () -> Void)?
 
     init(_ configs: [Config], default name: String) {
         _configs = configs
@@ -48,8 +52,12 @@ final class FakeConfigs: @unchecked Sendable {
         for op in held { engine.hold(op) }
         engine.received = { [weak self] op in
             if op == "config.init" { self?.configs.append(Config(name: name)) }
+            if op == "configs.remove" { self?.removing?() }
         }
-        lock.withLock { _engines.append((name, engine)) }
+        lock.withLock {
+            _engines.append((name, engine))
+            if files == nil { unnamed.insert(ObjectIdentifier(engine)) }
+        }
         update()
         return engine
     }
@@ -66,6 +74,12 @@ final class FakeConfigs: @unchecked Sendable {
         ]
         for (name, engine) in engines {
             engine.answer("configs.list", reply: list)
+            if !known, lock.withLock({ unnamed.contains(ObjectIdentifier(engine)) }) {
+                engine.answer("status", reply: [
+                    "ok": false, "error": ["code": "config_error", "message": "no config named \(standard)"],
+                ])
+                continue
+            }
             let config = configs.first { $0.name == name }
             let encrypted = config?.encrypted == true
             engine.answer("status", reply: statusReply([
@@ -299,6 +313,46 @@ nonisolated(unsafe) private let standardTargets: [[String: Any]] = [[
         #expect(closed == ["games"] && !games.isRunning)
         #expect(harness.configs.models.map(\.configName.value) == ["default", "work"])
         #expect(harness.platform.keys.isEmpty && harness.defaults.opensAtLaunch(ConfigName("games")!) == nil)
+    }
+
+    @Test func removingTheDefaultWithNoOtherEngineRunningLeavesItRemoved() async throws {
+        let harness = ConfigsHarness(
+            [Config(name: "default", encrypted: true, locked: true), Config(name: "work")], default: "work")
+        await harness.launch()
+        let folder = harness.folder
+        folder.removing = {
+            folder.configs.removeAll { $0.name == "work" }
+            folder.defaultName = "default"
+        }
+        try await harness.configs.remove(harness.model("work"))
+        await harness.settle { harness.configs.primary.isLocked }
+        #expect(harness.configs.models.map(\.configName.value) == ["default"])
+        #expect(harness.configs.primary.configName == .default && harness.configs.hasTab(harness.configs.primary))
+        #expect(folder.requests("config.init").isEmpty && folder.engines("work").count == 1)
+    }
+
+    @Test func aMissingDefaultStillOpensTheOthers() async {
+        let harness = ConfigsHarness(Self.three, default: "gone")
+        await harness.launch()
+        let configs = harness.configs
+        await harness.settle { configs.primary.inbox.loaded && harness.model("games").inbox.loaded }
+        #expect(configs.primary.configName == .default && configs.hasTab(configs.primary))
+        #expect(configs.primary.inbox.loaded && harness.model("games").inbox.loaded)
+        #expect(configs.defaultError == "no config named gone")
+        #expect(harness.folder.requests("config.init").isEmpty)
+        let engines = harness.folder.engines.count
+        await configs.refresh()
+        #expect(harness.folder.engines.count == engines)
+    }
+
+    @Test func resumingClearsAClosedConfigsPause() async {
+        let harness = ConfigsHarness(Self.three)
+        await harness.launch()
+        #expect(!harness.model("work").isRunning)
+        harness.configs.pause(.untilResumed)
+        await harness.configs.resume()
+        #expect(harness.configs.models.allSatisfy { $0.pause == .none })
+        #expect(!harness.model("work").isRunning)
     }
 
     @Test func aConfigRemovedInTheTerminalCloses() async {

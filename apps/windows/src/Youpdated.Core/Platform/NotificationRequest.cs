@@ -1,4 +1,5 @@
 using Youpdated.Core.Contract;
+using Youpdated.Core.ViewModels;
 
 namespace Youpdated.Core.Platform;
 
@@ -11,6 +12,9 @@ public sealed record NotificationRequest(
 {
     /// <summary>The group of a notification whose items span sources</summary>
     public const string MixedGroup = "updates";
+
+    /// <summary>The config it's from</summary>
+    public ConfigName Config { get; init; } = ConfigName.Default;
 
     public IReadOnlyList<string> ItemIds => [.. Items.Select(item => item.Id)];
 

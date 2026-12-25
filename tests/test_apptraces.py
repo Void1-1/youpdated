@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import plistlib
 import subprocess
 import sys
@@ -224,8 +225,8 @@ class FakeCredentials:
     def __init__(self, *targets: str) -> None:
         self.targets = set(targets)
 
-    def exists(self, target):
-        return target in self.targets
+    def starting_with(self, prefix):
+        return [target for target in self.targets if target.startswith(prefix)]
 
     def delete(self, target):
         self.targets.discard(target)
@@ -265,7 +266,9 @@ def windows(tmp_path, monkeypatch):
     (sdk / "Someone.Else.png").write_bytes(b"png")
     registry = _windows_registry()
     monkeypatch.setattr(apptraces, "registry", registry)
-    monkeypatch.setattr(apptraces, "credentials", FakeCredentials(*apptraces.WINDOWS_CREDENTIALS, "git:https://github.com"))
+    monkeypatch.setattr(apptraces, "credentials", FakeCredentials(
+        "Youpdated/key", "Youpdated/key/work", "Youpdated/keyboard", "git:https://github.com",
+    ))
     return SimpleNamespace(data=data, roaming=roaming, local=tmp_path / "Local", sdk=sdk, registry=registry)
 
 
@@ -282,6 +285,7 @@ def test_finds_what_the_windows_app_left(windows):
         rf"HKCU\{AUMID_KEY}",
         str(windows.sdk / "Void1-1.Youpdated.png"),
         "Credential Manager: Youpdated/key",
+        "Credential Manager: Youpdated/key/work",
     ]
 
 
@@ -298,7 +302,7 @@ def test_removes_what_the_windows_app_left_and_nothing_else(windows):
         rf"{CLSID_KEY}\{{OTHER}}\LocalServer32": {"": "other.exe"},
     }
     assert isinstance(apptraces.credentials, FakeCredentials)
-    assert apptraces.credentials.targets == {"git:https://github.com"}
+    assert apptraces.credentials.targets == {"Youpdated/keyboard", "git:https://github.com"}
 
 
 def test_a_notification_class_that_isnt_the_apps_is_kept(windows):
@@ -452,5 +456,20 @@ def test_the_real_credential_manager_takes_a_missing_credential():
     credentials = apptraces._WinCredentials()
     target = "YoupdatedTests/not-a-credential"
 
-    assert credentials.exists(target) is False
+    assert credentials.starting_with(target) == []
     credentials.delete(target)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real Credential Manager")
+def test_the_real_credential_manager_lists_by_prefix():
+    prefix = f"YoupdatedTests/{os.getpid()}"
+    targets = [f"{prefix}/key", f"{prefix}/key/work"]
+    credentials = apptraces._WinCredentials()
+    try:
+        for target in targets:
+            subprocess.run(["cmdkey", f"/generic:{target}", "/user:test", "/pass:test"], check=True, capture_output=True)
+        assert sorted(credentials.starting_with(f"{prefix}/key")) == targets
+    finally:
+        for target in targets:
+            credentials.delete(target)
+    assert credentials.starting_with(prefix) == []

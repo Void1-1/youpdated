@@ -12,6 +12,7 @@ using Windows.Storage.Pickers;
 using Windows.System;
 using Youpdated.App.Views;
 using Youpdated.Core.Engine;
+using Youpdated.Core.Platform;
 using Youpdated.Core.ViewModels;
 
 namespace Youpdated.App;
@@ -32,16 +33,26 @@ public sealed partial class MainWindow : Window, IMainWindow
         ("ExampleYouTube", "https://www.youtube.com/@NASA"),
     ];
 
-    private readonly AppViewModel _app;
+    private readonly ConfigsViewModel _configs;
     private readonly ProblemsFlyout _problems;
+    private AppViewModel _app = null!;
+    private IReadOnlyList<AppViewModel> _shown = [];
+    private bool _combined;
+    private bool _following;
+    private bool _carrying;
+    private AppViewModel? _cliApp;
+    private AppViewModel? _agentApp;
     private bool _settingsOpen;
+
+    private AppViewModel? SettingsApp => (SettingsFrame.Content as SettingsPage)?.Shown;
+
     private bool _checkingShown;
     private double _titleWidth = 64;
     private double _tabsWidth;
 
-    public MainWindow(AppViewModel app)
+    public MainWindow(ConfigsViewModel configs)
     {
-        _app = app;
+        _configs = configs;
         Open = this;
         InitializeComponent();
 
@@ -54,14 +65,24 @@ public sealed partial class MainWindow : Window, IMainWindow
             presenter.PreferredMinimumHeight = MinimumHeight;
         }
 
-        _problems = new ProblemsFlyout(app) { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
+        _problems = new ProblemsFlyout(() => _shown) { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
         ProblemsButton.Flyout = _problems;
-        Feed.Attach(app);
-        Following.Attach(app);
-        FlyoutAdd.Attach(app);
-        WelcomeAdd.Attach(app);
+        Tabs.Attach(configs);
+        Tabs.NewConfigRequested += () => _ = NewConfigAsync();
+        AllLockedTitle.Text = Text.Get("AllLockedTitle");
+        AllLockedBody.Text = Text.Get("AllLockedBody");
+        LockedNote.Text = Text.Get("LockedNote");
+        LockedBarButton.Click += async (_, _) => await UnlockAsync(_configs.LockedConfigs);
         WelcomeAdd.UseLargeField();
-        FlyoutAdd.Done += () => AddFlyout.Hide();
+        FlyoutAdd.Done += () =>
+        {
+            AddFlyout.Hide();
+            if (FlyoutAdd.App is { } target && target != _app)
+            {
+                _configs.Select(target);
+            }
+        };
+        FlyoutAdd.Handover += (target, draft) => _ = CarryAsync(target, draft);
         FlyoutAdd.ImportRequested += () =>
         {
             AddFlyout.Hide();
@@ -77,16 +98,9 @@ public sealed partial class MainWindow : Window, IMainWindow
         AddKeyboardAccelerators();
         CheckIcon.SizeChanged += (_, _) => Motion.CenterPivot(CheckIcon);
 
-        _app.PropertyChanged += OnAppChanged;
-        _app.Problems.PropertyChanged += OnAppChanged;
-        _app.Settings.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(SettingsViewModel.HideSelfWatchSuggestions) && _app.Settings.HideSelfWatchSuggestions)
-            {
-                // closed without declining
-                SelfWatchBar.IsOpen = false;
-            }
-        };
+        configs.Changed += FollowSoon;
+        configs.Preferences.PropertyChanged += OnPreferencesChanged;
+        configs.WindowOpened();
         Root.Loaded += (_, _) =>
         {
             var scale = Root.XamlRoot.RasterizationScale;
@@ -100,7 +114,7 @@ public sealed partial class MainWindow : Window, IMainWindow
         {
             part.SizeChanged += (_, _) => UpdateTitleBarRegions();
         }
-        UpdateAll();
+        Follow();
 
         Closed += (_, _) =>
         {
@@ -108,8 +122,13 @@ public sealed partial class MainWindow : Window, IMainWindow
             {
                 Open = null;
             }
-            _app.PropertyChanged -= OnAppChanged;
-            _app.Problems.PropertyChanged -= OnAppChanged;
+            _configs.Changed -= FollowSoon;
+            _configs.Preferences.PropertyChanged -= OnPreferencesChanged;
+            Listen([]);
+            Feed.Detach();
+            Following.Detach();
+            FlyoutAdd.Attach(null);
+            WelcomeAdd.Attach(null);
             Dismissed?.Invoke();
         };
     }
@@ -125,8 +144,137 @@ public sealed partial class MainWindow : Window, IMainWindow
         remove => Dismissed -= value;
     }
 
+    private void OnPreferencesChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(AppPreferences.HideSelfWatchSuggestions))
+        {
+            if (_configs.Preferences.HideSelfWatchSuggestions)
+            {
+                // closed without declining
+                SelfWatchBar.IsOpen = false;
+            }
+            Following.RefreshSoon();
+        }
+        else if (args.PropertyName == nameof(AppPreferences.GroupsCombinedByConfig))
+        {
+            Feed.RefreshSoon();
+        }
+    }
+
+    private void FollowSoon()
+    {
+        if (!_following)
+        {
+            _following = DispatcherQueue.TryEnqueue(() =>
+            {
+                _following = false;
+                Follow();
+            });
+        }
+    }
+
+    private void Listen(IReadOnlyList<AppViewModel> shown)
+    {
+        foreach (var app in _shown)
+        {
+            app.PropertyChanged -= OnAppChanged;
+            app.Problems.PropertyChanged -= OnAppChanged;
+        }
+        _shown = shown;
+        foreach (var app in _shown)
+        {
+            app.PropertyChanged += OnAppChanged;
+            app.Problems.PropertyChanged += OnAppChanged;
+        }
+    }
+
+    public void Follow()
+    {
+        var (front, shown, combined) = (_configs.Front, _configs.Shown, _configs.IsCombined);
+        if (_combined != combined || _app != front || !_shown.SequenceEqual(shown))
+        {
+            if (_app != front)
+            {
+                PassphraseBox.Password = "";
+                UnlockError.IsOpen = false;
+                RememberBox.IsChecked = front.Unlock.Remember;
+                WelcomeAdd.Attach(front);
+            }
+            _app = front;
+            _combined = combined;
+            Listen(shown);
+            Feed.Show(shown, _configs);
+            Following.Show(shown, _configs);
+        }
+        else
+        {
+            Following.RefreshSoon();
+        }
+        Tabs.Sync();
+        UpdateAll();
+    }
+
+    public async Task NewConfigAsync()
+    {
+        if (Content.XamlRoot is { } root && await ConfigDialogs.NewConfigAsync(root, _configs) is { } made)
+        {
+            CloseSettings();
+            _configs.Select(made);
+        }
+    }
+
+    private async Task UnlockAsync(IReadOnlyList<AppViewModel> apps)
+    {
+        if (Content.XamlRoot is { } root)
+        {
+            await ConfigDialogs.UnlockAsync(root, _configs, apps);
+        }
+    }
+
+    private async Task CarryAsync(AppViewModel? target, AddDraft draft)
+    {
+        if (Content.XamlRoot is not { } root || FlyoutAdd.App is not { } from)
+        {
+            return;
+        }
+        _carrying = true;
+        AddFlyout.Hide();
+        try
+        {
+            if (target is null)
+            {
+                if (await ConfigDialogs.NewConfigAsync(root, _configs, new ConfigDraft.Add(draft)) is { } made)
+                {
+                    from.Sources.Add.Reset();
+                    _configs.Select(made);
+                    Follow();
+                    await made.Sources.Add.RestoreAsync(draft);
+                    await made.Sources.Add.AddAsync();
+                    return;
+                }
+                FlyoutAdd.Attach(from, _configs, forNew: true);
+            }
+            else if (await ConfigDialogs.UnlockAsync(root, _configs, target))
+            {
+                from.Sources.Add.Reset();
+                FlyoutAdd.Attach(target, _configs);
+                _ = target.Sources.Add.RestoreAsync(draft);
+            }
+            else
+            {
+                FlyoutAdd.Attach(from, _configs);
+            }
+            AddFlyout.ShowAt(AddButton);
+        }
+        finally
+        {
+            _carrying = false;
+        }
+    }
+
     public void ShowPage(AppPage page)
     {
+        Follow();
         switch (page)
         {
             case AppPage.Settings:
@@ -134,7 +282,7 @@ public sealed partial class MainWindow : Window, IMainWindow
                 break;
             case AppPage.Problems:
                 CloseSettings();
-                if (_app.Problems.Any)
+                if (_shown.Any(app => app.Problems.Any))
                 {
                     _problems.ShowAt(ProblemsButton);
                 }
@@ -149,13 +297,20 @@ public sealed partial class MainWindow : Window, IMainWindow
         Activate();
     }
 
-    /// <summary>Locked</summary>
-    public void ShowUnlock()
+    /// <summary><paramref name="locked"/> asks for its passphrase</summary>
+    /// <param name="wasOpen">It was unlocked until now. Not when a dialog starts a closed config to unlock it</param>
+    public void ShowUnlock(AppViewModel locked, bool wasOpen = false)
     {
+        var wasShown = _shown.Contains(locked) || (_settingsOpen && locked == SettingsApp) || (AddFlyout.IsOpen && FlyoutAdd.App == locked);
+        Follow();
+        if (!wasShown && locked != _app)
+        {
+            return;
+        }
         // On when a remembered key went stale, so it's offered again
         RememberBox.IsChecked = _app.Unlock.Remember;
         RememberBox.Visibility = _app.Settings.CanRemember ? Visibility.Visible : Visibility.Collapsed;
-        if (_app.IsLocked)
+        if (wasOpen && locked.IsLocked)
         {
             // Locking leaves nothing from the config or history on screen: Settings, the Add flyout, and dialogs close
             _settingsOpen = false;
@@ -205,14 +360,16 @@ public sealed partial class MainWindow : Window, IMainWindow
         (notice == Notice.SelfWatch ? SelfWatchBar : StartMenuBar).IsOpen = true;
 
     /// <summary>+, Ctrl+N, paste, dropped link, or youpdated://add</summary>
-    public void OpenAdd()
+    public void OpenAdd(AppViewModel? into = null)
     {
-        if (_app.IsLocked)
+        Follow();
+        var target = into ?? _app;
+        if (target.IsLocked || !target.IsReady)
         {
             return;
         }
         CloseSettings();
-        if (_app.WindowState == WindowState.Welcome)
+        if (!_combined && _app.WindowState == WindowState.Welcome)
         {
             WelcomeAdd.FocusField();
             return;
@@ -221,7 +378,10 @@ public sealed partial class MainWindow : Window, IMainWindow
         UpdateContent();
         if (!AddFlyout.IsOpen)
         {
+            FlyoutAdd.Attach(target, _configs);
+            _carrying = true;
             AddFlyout.ShowAt(AddButton);
+            _carrying = false;
         }
     }
 
@@ -230,13 +390,47 @@ public sealed partial class MainWindow : Window, IMainWindow
     /// <summary>Preview an import, confirm, apply</summary>
     internal async Task ImportAsync(string path)
     {
-        var import = _app.Sources.Import;
-        await import.PreviewFileAsync(path);
-        if (Content.XamlRoot is { } root && await Dialogs.ImportAsync(root, import))
+        var target = _app;
+        while (Content.XamlRoot is { } root && target.IsReady)
         {
-            await import.ApplyAsync();
+            var import = target.Sources.Import;
+            await import.PreviewFileAsync(path);
+            FollowInBox? into = null;
+            AppViewModel? other = null;
+            var moves = false;
+            if (_configs.IsOn)
+            {
+                into = new FollowInBox();
+                into.Fill(_configs, target);
+                into.Chosen += chosen => (other, moves) = (chosen, true);
+            }
+            var agreed = await Dialogs.ImportAsync(root, import, into);
+            if (agreed && !moves)
+            {
+                await import.ApplyAsync();
+                if (target != _app)
+                {
+                    _configs.Select(target);
+                }
+            }
+            import.Reset();
+            if (!moves)
+            {
+                return;
+            }
+            if (other is not null)
+            {
+                target = other == target || await ConfigDialogs.UnlockAsync(root, _configs, other) ? other : target;
+            }
+            else if (await ConfigDialogs.NewConfigAsync(root, _configs, new ConfigDraft.ImportFile(path)) is { } made)
+            {
+                _configs.Select(made);
+                await made.Sources.Import.PreviewFileAsync(path);
+                await made.Sources.Import.ApplyAsync();
+                made.Sources.Import.Reset();
+                return;
+            }
         }
-        import.Reset();
     }
 
     private void OnAppChanged(object? sender, PropertyChangedEventArgs args) =>
@@ -271,9 +465,19 @@ public sealed partial class MainWindow : Window, IMainWindow
         UpdateProblems();
     }
 
+    private WindowState? State =>
+        !_combined ? _app.WindowState
+        : _shown.Count > 0 ? WindowState.Feed
+        : _configs.Models.Any(app => app.IsRunning && app.WindowState == WindowState.Starting) ? WindowState.Starting
+        : null;
+
     private void UpdateContent()
     {
-        var state = _app.WindowState;
+        var state = State;
+        AllLockedPanel.Visibility = Bind.Show(state is null && !_settingsOpen);
+        LockedTitle.Text = _configs.IsOn ? Text.Format("LockedNamed", _app.ConfigName.Display) : Text.Get("LockedTitle/Text");
+        LockedNote.Visibility = Bind.Show(_configs.HasSeveral);
+        Tabs.Visibility = Bind.Show(_configs.IsOn && !_settingsOpen);
         var following = ViewSwitcher.SelectedItem == FollowingItem;
         StartingRing.IsActive = state == WindowState.Starting;
         StartingRing.Visibility = Bind.Show(state == WindowState.Starting && !_settingsOpen);
@@ -299,25 +503,48 @@ public sealed partial class MainWindow : Window, IMainWindow
 
     private void UpdateChecking()
     {
-        CheckProgress.Visibility = Bind.Show(_app.IsChecking);
-        CheckProgress.IsIndeterminate = _app.ProgressOf == 0;
-        CheckProgress.Value = Bind.Progress(_app.ProgressDone, _app.ProgressOf);
-        if (_checkingShown != _app.IsChecking)
+        var checking = _shown.Where(app => app.IsChecking).ToList();
+        var (done, of) = (checking.Sum(app => app.ProgressDone), checking.Sum(app => app.ProgressOf));
+        CheckProgress.Visibility = Bind.Show(checking.Count > 0);
+        CheckProgress.IsIndeterminate = of == 0;
+        CheckProgress.Value = Bind.Progress(done, of);
+        if (_checkingShown != checking.Count > 0)
         {
-            _checkingShown = _app.IsChecking;
-            Motion.Spin(CheckIcon, _app.IsChecking);
+            _checkingShown = checking.Count > 0;
+            Motion.Spin(CheckIcon, _checkingShown);
         }
     }
 
     private void UpdateBars()
     {
-        CliBar.IsOpen = _app.ShowCliNotice;
-        UserAgentBar.IsOpen = _app.NeedsUserAgentConfirmation;
+        _cliApp = _shown.FirstOrDefault(app => app.ShowCliNotice);
+        _agentApp = _shown.FirstOrDefault(app => app.NeedsUserAgentConfirmation);
+        CliBar.IsOpen = _cliApp is not null;
+        UserAgentBar.IsOpen = _agentApp is not null;
+        CliBar.Title = Named(_cliApp, Text.Get("CliNoticeBar/Title"));
+        UserAgentBar.Title = Named(_agentApp, Text.Get("UserAgentBar/Title"));
+        if (!_configs.OffersSelfWatch)
+        {
+            SelfWatchBar.IsOpen = false;
+        }
+        SelfWatchButton.Content = Text.WatchSelf(_configs, Text.Get("SelfWatchAdd/Content"));
+
+        var locked = _configs.LockedConfigs;
+        LockedBar.IsOpen = _combined && _shown.Count > 0 && locked.Count > 0;
+        LockedBar.Visibility = Bind.Show(LockedBar.IsOpen);
+        if (LockedBar.IsOpen)
+        {
+            LockedBar.Message = Text.Format(locked.Count == 1 ? "LockedBarOne" : "LockedBarMany", Text.List(locked));
+            LockedBarButton.Content = Text.Get("UnlockMore");
+        }
+
+        string Named(AppViewModel? app, string title) => _combined && app is not null ? $"{app.ConfigName.Display}: {title}" : title;
     }
 
     private void UpdateProblems()
     {
-        var count = _app.Problems.Problems.Count;
+        var count = _shown.Sum(app => app.Problems.Problems.Count);
+        _problems.Refresh();
         ProblemsButton.Visibility = Bind.Show(count > 0);
         ProblemsBadge.Value = count;
         UpdateTitleBarRegions();
@@ -359,7 +586,7 @@ public sealed partial class MainWindow : Window, IMainWindow
         {
             _settingsOpen = true;
             NavigationTransitionInfo transition = Motion.Enabled ? new DrillInNavigationTransitionInfo() : new SuppressNavigationTransitionInfo();
-            SettingsFrame.Navigate(typeof(SettingsPage), _app, transition);
+            SettingsFrame.Navigate(typeof(SettingsPage), _configs, transition);
         }
         UpdateContent();
     }
@@ -375,15 +602,28 @@ public sealed partial class MainWindow : Window, IMainWindow
 
     private void OnBack(object sender, RoutedEventArgs e) => CloseSettings();
 
-    private void OnCheck(object sender, RoutedEventArgs e) => _app.CheckNowCommand.Execute(null);
+    private void OnCheck(object sender, RoutedEventArgs e) => CheckNow();
+
+    private void CheckNow()
+    {
+        foreach (var app in _shown)
+        {
+            app.CheckNowCommand.Execute(null);
+        }
+    }
 
     private void OnAddOpening(object? sender, object e)
     {
+        if (_carrying)
+        {
+            return;
+        }
         // A finished or failed add restarts
         if (_app.Sources.Add.Stage is AddStage.Added or AddStage.Failed)
         {
             _app.Sources.Add.Reset();
         }
+        FlyoutAdd.Attach(_app, _configs);
     }
 
     private void OnAddOpened(object? sender, object e) => FlyoutAdd.FocusField();
@@ -392,20 +632,44 @@ public sealed partial class MainWindow : Window, IMainWindow
     private void OnMoreOpening(object? sender, object e)
     {
         var feed = _app.Feed;
+        var preferences = _configs.Preferences;
+        var byConfig = _combined && preferences.GroupsCombinedByConfig;
         MoreMenu.Items.Clear();
 
-        MoreMenu.Items.Add(Choices("MoreGroupBy", "\uE8CB", feed.View.GroupBy,
+        var groupBy = Choices("MoreGroupBy", "\uE8CB", byConfig ? null : feed.View.GroupBy,
             [(GroupBy.Day, "GroupByDay"), (GroupBy.Priority, "GroupByPriority"), (GroupBy.Source, "GroupBySource"), (GroupBy.None, "GroupByNone")],
-            choice => feed.View = feed.View with { GroupBy = choice }));
+            choice =>
+            {
+                if (_combined)
+                {
+                    preferences.GroupsCombinedByConfig = false;
+                }
+                feed.View = feed.View with { GroupBy = choice };
+            });
+        if (_combined)
+        {
+            var config = new RadioMenuFlyoutItem { Text = Text.Get("GroupByConfig"), GroupName = "MoreGroupBy", IsChecked = byConfig };
+            config.Click += (_, _) => preferences.GroupsCombinedByConfig = true;
+            groupBy.Items.Insert(0, config);
+        }
+        MoreMenu.Items.Add(groupBy);
+
+        void FilterBy(string? label)
+        {
+            foreach (var app in _shown)
+            {
+                app.Feed.SourceFilter = label;
+            }
+        }
 
         var filter = new MenuFlyoutSubItem { Text = Text.Get("MoreFilter"), Icon = new FontIcon { Glyph = "\uE71C" } };
         var all = new RadioMenuFlyoutItem { Text = Text.Get("AllSources"), GroupName = "Filter", IsChecked = feed.SourceFilter is null };
-        all.Click += (_, _) => feed.SourceFilter = null;
+        all.Click += (_, _) => FilterBy(null);
         filter.Items.Add(all);
-        foreach (var label in feed.Labels)
+        foreach (var label in _shown.SelectMany(app => app.Feed.Labels).Distinct().Order(StringComparer.CurrentCultureIgnoreCase))
         {
             var item = new RadioMenuFlyoutItem { Text = label, GroupName = "Filter", IsChecked = feed.SourceFilter == label };
-            item.Click += (_, _) => feed.SourceFilter = label;
+            item.Click += (_, _) => FilterBy(label);
             filter.Items.Add(item);
         }
         MoreMenu.Items.Add(filter);
@@ -417,36 +681,44 @@ public sealed partial class MainWindow : Window, IMainWindow
 
         var markAll = new MenuFlyoutItem { Text = Text.Get("MoreMarkAllRead"), Icon = new FontIcon { Glyph = "\uE8FB" } };
         markAll.KeyboardAcceleratorTextOverride = "Ctrl+Alt+U";
-        markAll.Click += async (_, _) => await feed.MarkAllReadAsync();
+        markAll.Click += async (_, _) => await MarkAllReadAsync();
         MoreMenu.Items.Add(markAll);
         var import = new MenuFlyoutItem { Text = Text.Get("MoreImport"), Icon = new FontIcon { Glyph = "\uE8B5" } };
         import.Click += async (_, _) => await PickAndImportAsync();
         MoreMenu.Items.Add(import);
+        if (_configs.IsOn)
+        {
+            var make = new MenuFlyoutItem { Text = Text.Get("NewConfigMore"), Icon = new FontIcon { Glyph = "\uE81E" } };
+            make.Click += async (_, _) => await NewConfigAsync();
+            MoreMenu.Items.Add(make);
+        }
         MoreMenu.Items.Add(new MenuFlyoutSeparator());
         var settings = new MenuFlyoutItem { Text = Text.Get("MoreSettings"), Icon = new FontIcon { Glyph = "\uE713" } };
         settings.Click += (_, _) => OpenSettings();
         MoreMenu.Items.Add(settings);
-        if (_app.OffersLock)
+        if (_configs.OffersLock)
         {
             var lockItem = new MenuFlyoutItem
             {
-                Text = Text.Get("MoreLock"),
+                Text = Text.Get(_configs.IsOn ? "TabLockAll" : "MoreLock"),
                 Icon = new FontIcon { Glyph = "\uE72E" },
                 KeyboardAcceleratorTextOverride = "Ctrl+Shift+L",
-                IsEnabled = _app.CanLock,
+                IsEnabled = _configs.CanLock,
             };
-            lockItem.Click += async (_, _) => await _app.LockAsync();
+            lockItem.Click += async (_, _) => await _configs.LockAllAsync();
             MoreMenu.Items.Add(lockItem);
         }
     }
 
-    private static MenuFlyoutSubItem Choices<T>(string title, string glyph, T current, (T Value, string Key)[] choices, Action<T> pick)
+    private Task MarkAllReadAsync() => Task.WhenAll(_shown.Select(app => app.Feed.MarkAllReadAsync()));
+
+    private static MenuFlyoutSubItem Choices<T>(string title, string glyph, T? current, (T Value, string Key)[] choices, Action<T> pick)
         where T : struct, Enum
     {
         var menu = new MenuFlyoutSubItem { Text = Text.Get(title), Icon = new FontIcon { Glyph = glyph } };
         foreach (var (value, key) in choices)
         {
-            var item = new RadioMenuFlyoutItem { Text = Text.Get(key), GroupName = title, IsChecked = EqualityComparer<T>.Default.Equals(current, value) };
+            var item = new RadioMenuFlyoutItem { Text = Text.Get(key), GroupName = title, IsChecked = current is { } on && EqualityComparer<T>.Default.Equals(on, value) };
             item.Click += (_, _) => pick(value);
             menu.Items.Add(item);
         }
@@ -470,13 +742,18 @@ public sealed partial class MainWindow : Window, IMainWindow
 
     private async void OnUnlock(object sender, RoutedEventArgs e)
     {
+        var app = _app;
         UnlockButton.IsEnabled = false;
-        _app.Unlock.Passphrase = PassphraseBox.Password;
-        _app.Unlock.Remember = RememberBox.IsChecked == true;
-        var unlocked = await _app.Unlock.UnlockAsync();
+        app.Unlock.Passphrase = PassphraseBox.Password;
+        app.Unlock.Remember = RememberBox.IsChecked == true;
+        var unlocked = await app.Unlock.UnlockAsync();
         UnlockButton.IsEnabled = true;
-        UnlockError.Message = _app.Unlock.Error ?? "";
-        UnlockError.IsOpen = !unlocked && _app.Unlock.Error is not null;
+        if (app != _app)
+        {
+            return;
+        }
+        UnlockError.Message = app.Unlock.Error ?? "";
+        UnlockError.IsOpen = !unlocked && app.Unlock.Error is not null;
         PassphraseBox.Password = "";
         if (unlocked)
         {
@@ -497,21 +774,27 @@ public sealed partial class MainWindow : Window, IMainWindow
         }
     }
 
-    private async void OnCliBarClosed(InfoBar sender, InfoBarClosedEventArgs args) => await _app.DismissCliNoticeAsync();
+    private async void OnCliBarClosed(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        if (args.Reason == InfoBarCloseReason.CloseButton && _cliApp is { } app)
+        {
+            await app.DismissCliNoticeAsync();
+        }
+    }
 
     private async void OnSelfWatchAdd(object sender, RoutedEventArgs e)
     {
         SelfWatchBar.IsOpen = false;
-        await _app.AnswerSelfWatchOfferAsync(watch: true);
+        await _configs.Primary.AnswerSelfWatchOfferAsync(watch: true);
     }
 
     private async void OnConfirmUserAgent(object sender, RoutedEventArgs e)
     {
-        if (Content.XamlRoot is not { } root || !await Dialogs.ConfirmUserAgentAsync(root))
+        if (_agentApp is not { } app || Content.XamlRoot is not { } root || !await Dialogs.ConfirmUserAgentAsync(root))
         {
             return;
         }
-        if (await _app.ConfirmUserAgentAsync() is { } problem)
+        if (await app.ConfirmUserAgentAsync() is { } problem)
         {
             UserAgentBar.Message = problem;
         }
@@ -522,7 +805,7 @@ public sealed partial class MainWindow : Window, IMainWindow
     {
         if (args.Reason == InfoBarCloseReason.CloseButton)
         {
-            await _app.AnswerSelfWatchOfferAsync(watch: false);
+            await _configs.Primary.AnswerSelfWatchOfferAsync(watch: false);
         }
     }
 
@@ -536,7 +819,7 @@ public sealed partial class MainWindow : Window, IMainWindow
     {
         if (args.Reason == InfoBarCloseReason.CloseButton)
         {
-            _app.StartMenuOffered();
+            _configs.Primary.StartMenuOffered();
         }
     }
 
@@ -558,8 +841,8 @@ public sealed partial class MainWindow : Window, IMainWindow
         // Or the whole window shows the first one, "Ctrl+R", as its tooltip
         Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
 
-        Add(VirtualKey.R, VirtualKeyModifiers.Control, () => _app.CheckNowCommand.Execute(null));
-        Add(VirtualKey.N, VirtualKeyModifiers.Control, OpenAdd);
+        Add(VirtualKey.R, VirtualKeyModifiers.Control, CheckNow);
+        Add(VirtualKey.N, VirtualKeyModifiers.Control, () => OpenAdd());
         Add(VirtualKey.Number1, VirtualKeyModifiers.Control, () =>
         {
             ShowPage(AppPage.Updates);
@@ -571,8 +854,8 @@ public sealed partial class MainWindow : Window, IMainWindow
             ShowPage(AppPage.Following);
             Following.FocusFilter();
         });
-        Add(VirtualKey.U, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, () => _ = _app.Feed.MarkAllReadAsync());
-        Add(VirtualKey.L, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => _ = _app.LockAsync());
+        Add(VirtualKey.U, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, () => _ = MarkAllReadAsync());
+        Add(VirtualKey.L, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => _ = _configs.LockAllAsync());
         Add(VirtualKey.Escape, VirtualKeyModifiers.None, () =>
         {
             if (_settingsOpen)
@@ -581,7 +864,34 @@ public sealed partial class MainWindow : Window, IMainWindow
             }
             else
             {
-                _app.Feed.Collapse();
+                foreach (var app in _shown)
+                {
+                    app.Feed.Collapse();
+                }
+            }
+        });
+
+        for (var digit = 1; digit <= ConfigsViewModel.Shortcuts; digit++)
+        {
+            var at = digit - 1;
+            AddForConfigs(VirtualKey.Number0 + digit, VirtualKeyModifiers.Menu, () =>
+            {
+                if (_configs.Models.ElementAtOrDefault(at) is { } app)
+                {
+                    _configs.Select(app);
+                }
+            });
+        }
+        AddForConfigs(VirtualKey.Number0, VirtualKeyModifiers.Menu, _configs.Combine);
+        AddForConfigs(VirtualKey.Tab, VirtualKeyModifiers.Control, () => _configs.Step(1));
+        AddForConfigs(VirtualKey.Tab, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, () => _configs.Step(-1));
+        AddForConfigs(VirtualKey.W, VirtualKeyModifiers.Control, () => _ = _configs.CloseFrontAsync());
+
+        void AddForConfigs(VirtualKey key, VirtualKeyModifiers modifiers, Action action) => Add(key, modifiers, () =>
+        {
+            if (_configs.IsOn && !_settingsOpen)
+            {
+                action();
             }
         });
 

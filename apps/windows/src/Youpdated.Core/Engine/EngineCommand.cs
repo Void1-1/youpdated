@@ -1,6 +1,31 @@
 using System.Text;
 
+using Youpdated.Core.Contract;
+using Youpdated.Core.ViewModels;
+
 namespace Youpdated.Core.Engine;
+
+public sealed record EngineFiles(string Config, string History)
+{
+    public EngineFiles(ConfigInfo info) : this(info.ConfigPath, info.HistoryPath)
+    {
+    }
+
+    public EngineFiles Sibling(ConfigName name) => new(
+        Path.Combine(Path.GetDirectoryName(Config)!, $"{name}.yaml"),
+        Path.Combine(Path.GetDirectoryName(History)!, $"{name}-state.sqlite3"));
+}
+
+public sealed class EngineTarget(EngineFiles? files = null)
+{
+    private volatile EngineFiles? _files = files;
+
+    public EngineFiles? Files
+    {
+        get => _files;
+        set => _files = value;
+    }
+}
 
 /// <summary>What to run for <c>youpdated api serve</c></summary>
 public sealed record EngineCommand(string FileName, IReadOnlyList<string> Arguments, string WorkingDirectory)
@@ -17,11 +42,14 @@ public sealed record EngineCommand(string FileName, IReadOnlyList<string> Argume
     public const string BundledRelativePath = @"youpdated-engine\youpdated-engine.exe";
 
     /// <summary>The bundled engine for the app (<c>youpdated-engine\youpdated-engine.exe</c>), or override in <see cref="EngineVariable"/></summary>
-    public static EngineCommand Resolve(string appDirectory, Func<string, string?> environment) =>
-        Resolve(appDirectory, environment, ["api", "serve"]);
+    public static EngineCommand Resolve(string appDirectory, Func<string, string?> environment, EngineFiles? files = null) =>
+        Resolve(appDirectory, environment, ["api", "serve"], files);
+
+    public static bool AllowsMultipleConfigs(Func<string, string?> environment) =>
+        string.IsNullOrEmpty(environment(ConfigVariable)) && string.IsNullOrEmpty(environment(StateVariable));
 
     /// <summary>The engine's CLI running <paramref name="command"/></summary>
-    public static EngineCommand Resolve(string appDirectory, Func<string, string?> environment, IReadOnlyList<string> command)
+    public static EngineCommand Resolve(string appDirectory, Func<string, string?> environment, IReadOnlyList<string> command, EngineFiles? files = null)
     {
         var extra = new List<string>();
         if (environment(ConfigVariable) is { Length: > 0 } config)
@@ -31,6 +59,11 @@ public sealed record EngineCommand(string FileName, IReadOnlyList<string> Argume
         if (environment(StateVariable) is { Length: > 0 } state)
         {
             extra.AddRange(["--state", state]);
+        }
+
+        if (files is not null && AllowsMultipleConfigs(environment))
+        {
+            extra.AddRange(["--config", files.Config, "--state", files.History]);
         }
 
         if (environment(EngineVariable) is { Length: > 0 } custom)

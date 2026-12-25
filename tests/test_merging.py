@@ -306,6 +306,30 @@ def test_an_encrypted_config_into_a_plain_one_needs_confirming(app, fake):
 
 
 @encryption
+def test_a_plain_config_beside_an_encrypted_history_needs_confirming(app, fake, monkeypatch):
+    path = write(app, "default", fast() + "sources: {}\n")
+    history("default").close()
+    dest = lock(app, "default", "one")
+    write(app, "default", fast() + "sources: {}\n")
+    assert dest.encrypted and not crypto.is_encrypted_file(path)
+    write(app, "work", fast() + "sources:\n  fake: [secret]\n")
+    source = lock(app, "work", "pw")
+    [preview] = merging.merge(dest, [source], test=True)
+    assert preview.plaintext
+    with pytest.raises(merging.PlaintextUnconfirmed, match="the config file of `default` isn't"):
+        merging.merge(dest, [source])
+    assert b"secret" not in path.read_bytes()
+
+    monkeypatch.setenv("YOUPDATED_PASSPHRASE", "one")
+    monkeypatch.setenv("YOUPDATED_PASSPHRASE_WORK", "pw")
+    code, out = run("configs", "merge", "work", "--yes")
+    assert code == 1 and "--decrypt" in out and b"secret" not in path.read_bytes()
+
+    merging.merge(dest, [source], allow_plaintext=True)
+    assert entries(path) == ["secret"] and crypto.is_encrypted_file(dest.state)
+
+
+@encryption
 def test_the_cli_asks_twice_before_writing_an_encrypted_config_in_plain_text(app, fake, monkeypatch):
     dest = write(app, "default", fast() + "sources: {}\n")
     write(app, "work", fast() + "sources:\n  fake: [secret]\n")

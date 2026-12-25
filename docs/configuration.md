@@ -62,7 +62,7 @@ A config without a name (`-c ./other.yaml`, or a project's `./youpdated.yaml`) u
 
 ### The default config
 
-The default config is the one used without `-c`, and the one the desktop apps show by default (the Mac app can also [show the others](macos-app.md#multiple-configs)). It's the config named `default` unless you choose another with `youpdated configs set-default NAME`. Go back with `youpdated configs set-default default`. `youpdated configs` displays which it is.
+The default config is the one used without `-c`, and the one the desktop apps show by default (they can also show the others, on [Mac](macos-app.md#multiple-configs) and [Windows](windows-app.md#multiple-configs)). It's the config named `default` unless you choose another with `youpdated configs set-default NAME`. Go back with `youpdated configs set-default default`. `youpdated configs` displays which it is.
 
 `-c`, `$YOUPDATED_CONFIG`, and a `youpdated.yaml` in the current directory all win over it. An app that's already open switches the next time it's launched. The choice is kept in a file named `default-config`, beside the `configs` folder. If the config it names is gone, commands without `-c` will stop with an error until you choose another.
 

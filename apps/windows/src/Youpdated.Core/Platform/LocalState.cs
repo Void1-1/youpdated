@@ -34,7 +34,37 @@ public sealed record LocalState
 
     /// <summary>Settings → Privacy; null for <see cref="ViewModels.AutoLock.Defaults"/></summary>
     public ViewModels.AutoLock? AutoLock { get; init; }
+
+    /// <summary>Settings → Advanced: off unless turned on</summary>
+    public bool UsesMultipleConfigs { get; init; }
+
+    /// <summary>The order of the configs' tabs and shortcuts, by name</summary>
+    public IReadOnlyList<string> ConfigOrder { get; set; } = [];
+
+    /// <summary>Settings → Configs, by name</summary>
+    public IReadOnlyDictionary<string, ConfigOptions> Configs { get; set; } = new Dictionary<string, ConfigOptions>();
+
+    /// <summary>Settings → View, while multiple configs are on</summary>
+    public TabDetail TabDetail { get; init; }
+
+    public bool ShowsCombined { get; set; } = true;
+
+    public bool GroupsCombinedByConfig { get; init; }
+
+    public ConfigOptions For(ViewModels.ConfigName name) => Configs.GetValueOrDefault(name.Value) ?? new ConfigOptions();
+
+    public LocalState With(ViewModels.ConfigName name, Func<ConfigOptions, ConfigOptions> change) =>
+        this with { Configs = new Dictionary<string, ConfigOptions>(Configs) { [name.Value] = change(For(name)) } };
+
+    public LocalState Without(ViewModels.ConfigName name) =>
+        this with { Configs = Configs.Where(entry => entry.Key != name.Value).ToDictionary() };
 }
+
+/// <summary>What the app stores about a config</summary>
+/// <param name="OpensAtLaunch">Null until set: only the default config does</param>
+/// <param name="ChecksWhenClosed">Null until set: only one that isn't encrypted does</param>
+/// <param name="LastDigestAt">The config named <c>default</c> has <see cref="LocalState.LastDigestAt"/></param>
+public sealed record ConfigOptions(bool? OpensAtLaunch = null, bool? ChecksWhenClosed = null, DateTimeOffset? LastDigestAt = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(LocalState))]

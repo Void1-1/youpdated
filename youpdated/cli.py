@@ -2102,11 +2102,14 @@ def cmd_configs_merge(args: argparse.Namespace, console: Console) -> int:
             )
     console.print()
     exposed = [merged.name for merged in found if merged.plaintext]
+    # Its history can be encrypted beside a plain config file
+    plain = f"the config file of `{into}`" if dest.encrypted else f"`{into}`"
     if exposed:
         console.print(
             f"[yellow]warning:[/] {escape(', '.join(f'`{name}`' for name in exposed))} "
-            f"{'is' if len(exposed) == 1 else 'are'} encrypted and `{into}` isn't. Merging writes what "
-            f"{'it follows' if len(exposed) == 1 else 'they follow'} and the history to disk [bold]unencrypted[/]. "
+            f"{'is' if len(exposed) == 1 else 'are'} encrypted and {plain} isn't. Merging writes what "
+            f"{'it follows' if len(exposed) == 1 else 'they follow'}{'' if dest.encrypted else ' and the history'} "
+            f"to disk [bold]unencrypted[/]. "
             f"To keep them encrypted, run `youpdated encrypt -c {into}` first.\n"
         )
     if args.delete:
@@ -2120,7 +2123,7 @@ def cmd_configs_merge(args: argparse.Namespace, console: Console) -> int:
     if not _confirmed(console, args, f"Merge {listed} into `{dest_name}`? [y/N] "):
         return 1
     if exposed and not args.decrypt:
-        console.print(f"[yellow]`{into}` is not encrypted.[/]")
+        console.print(f"[yellow]{plain[0].upper()}{plain[1:]} is not encrypted.[/]")
         if _ask("Type `unencrypted` to write them there anyway: ") != "unencrypted":
             console.print("[dim]Canceled. Nothing was merged.[/]")
             return 1

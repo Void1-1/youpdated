@@ -11,7 +11,9 @@ public sealed partial class FollowingView : UserControl
 {
     private readonly ObservableCollection<object> _rows = [];
     private readonly Dictionary<string, FollowingHeader> _headers = [];
-    private AppViewModel? _app;
+    private IReadOnlyList<AppViewModel> _apps = [];
+    private ConfigsViewModel? _configs;
+    private bool _refreshing;
     private bool _syncing;
 
     public FollowingView()
@@ -20,20 +22,52 @@ public sealed partial class FollowingView : UserControl
         Repeater.ItemsSource = _rows;
     }
 
-    public void Attach(AppViewModel app)
+    /// <summary>What one config follows, or several</summary>
+    public void Show(IReadOnlyList<AppViewModel> apps, ConfigsViewModel configs)
     {
-        _app = app;
-        app.Following.BrowsersLabel = Text.Get("SourceBrowsers");
-        app.Following.PropertyChanged += OnFollowingChanged;
-        app.PropertyChanged += (_, args) =>
+        Detach();
+        _apps = apps;
+        _configs = configs;
+        foreach (var app in apps)
         {
-            if (args.PropertyName == nameof(AppViewModel.Connection))
-            {
-                DispatcherQueue.TryEnqueue(FillPending);
-            }
-        };
+            app.Following.PropertyChanged += OnFollowingChanged;
+            app.PropertyChanged += OnAppChanged;
+        }
+        _rows.Clear();
         PendingTitle.Text = Text.Get("PendingTitle").ToUpper(System.Globalization.CultureInfo.CurrentCulture);
         Refresh();
+    }
+
+    public void Detach()
+    {
+        foreach (var app in _apps)
+        {
+            app.Following.PropertyChanged -= OnFollowingChanged;
+            app.PropertyChanged -= OnAppChanged;
+        }
+        _apps = [];
+    }
+
+    private void OnAppChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(AppViewModel.Connection))
+        {
+            DispatcherQueue.TryEnqueue(FillPending);
+        }
+    }
+
+    /// <summary>Once for several changes in a row</summary>
+    public void RefreshSoon()
+    {
+        if (_refreshing)
+        {
+            return;
+        }
+        _refreshing = DispatcherQueue.TryEnqueue(() =>
+        {
+            _refreshing = false;
+            Refresh();
+        });
     }
 
     /// <summary>Ctrl+F</summary>
@@ -45,9 +79,16 @@ public sealed partial class FollowingView : UserControl
 
     private void OnFollowingChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is nameof(FollowingViewModel.Filter) && sender is FollowingViewModel changed)
+        {
+            foreach (var app in _apps)
+            {
+                app.Following.Filter = changed.Filter;
+            }
+        }
         if (args.PropertyName is nameof(FollowingViewModel.Layout) or nameof(FollowingViewModel.Filter))
         {
-            DispatcherQueue.TryEnqueue(Refresh);
+            RefreshSoon();
         }
         else if (args.PropertyName is nameof(FollowingViewModel.Pending) or nameof(FollowingViewModel.Resolving))
         {
@@ -57,21 +98,20 @@ public sealed partial class FollowingView : UserControl
 
     private void FillPending()
     {
-        if (_app is not { } app)
-        {
-            return;
-        }
         PendingRows.Children.Clear();
-        foreach (var item in app.Following.Pending)
+        foreach (var app in _apps)
         {
-            PendingRows.Children.Add(new PendingRowView(app, item));
+            foreach (var item in app.Following.Pending)
+            {
+                PendingRows.Children.Add(new PendingRowView(app, item));
+            }
         }
-        PendingPanel.Visibility = Bind.Show(app.Following.Pending.Count > 0 && string.IsNullOrWhiteSpace(app.Following.Filter));
+        PendingPanel.Visibility = Bind.Show(PendingRows.Children.Count > 0 && string.IsNullOrWhiteSpace(FilterBox.Text));
     }
 
     private async void OnCancelAll(object sender, RoutedEventArgs e)
     {
-        if (_app is { } app)
+        foreach (var app in _apps)
         {
             await app.Following.CancelPendingAsync(null);
         }
@@ -79,22 +119,33 @@ public sealed partial class FollowingView : UserControl
 
     private void Refresh()
     {
-        if (_app?.Following is not { } following)
+        if (_apps.Count == 0 || _configs is not { } configs)
         {
+            _rows.Clear();
             return;
         }
-        if (FilterBox.Text != following.Filter)
+        var filter = _apps[0].Following.Filter;
+        if (FilterBox.Text != filter)
         {
             _syncing = true;
-            FilterBox.Text = following.Filter;
+            FilterBox.Text = filter;
             _syncing = false;
         }
         FillPending();
-        var layout = following.Layout;
-        StarredRow.Row = layout.Starred;
-        StarredRow.Visibility = Bind.ShowIf(layout.Starred);
+        var layout = CombinedFollowing.Of(_apps);
+        if (!layout.Starred.SequenceEqual(StarredRows.Children.Select(child => ((FollowingRowView)child).Row)))
+        {
+            StarredRows.Children.Clear();
+            foreach (var starred in layout.Starred)
+            {
+                StarredRows.Children.Add(new FollowingRowView { Row = starred });
+            }
+        }
+        // Only the default config is offered it, while none has it
         SelfMissingRow.Visibility = Bind.Show(
-            layout.SelfMissing && string.IsNullOrWhiteSpace(following.Filter) && _app?.Settings.HideSelfWatchSuggestions != true);
+            configs.Primary is { IsReady: true, Following.Layout.SelfMissing: true } && configs.OffersSelfWatch
+            && string.IsNullOrWhiteSpace(filter) && !configs.Preferences.HideSelfWatchSuggestions);
+        WatchSelfButton.Content = Text.WatchSelf(configs, Text.Get("FollowingWatchSelf/Content"));
 
         var wanted = new List<object>();
         foreach (var group in layout.Groups)
@@ -108,22 +159,26 @@ public sealed partial class FollowingView : UserControl
             wanted.AddRange(group);
         }
         Rows.Sync(_rows, wanted);
-        NothingText.Visibility = Bind.Show(wanted.Count == 0 && layout.Starred is null);
+        NothingText.Visibility = Bind.Show(wanted.Count == 0 && layout.Starred.Count == 0);
     }
 
     private void OnFilterChanged(object sender, TextChangedEventArgs e)
     {
-        if (!_syncing && _app?.Following is { } following)
+        if (_syncing)
         {
-            following.Filter = FilterBox.Text;
+            return;
+        }
+        foreach (var app in _apps)
+        {
+            app.Following.Filter = FilterBox.Text;
         }
     }
 
     private async void OnWatchSelf(object sender, RoutedEventArgs e)
     {
-        if (_app is { } app)
+        if (_configs is { } configs)
         {
-            await app.AnswerSelfWatchOfferAsync(watch: true);
+            await configs.Primary.AnswerSelfWatchOfferAsync(watch: true);
         }
     }
 }

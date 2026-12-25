@@ -29,9 +29,8 @@ MAC_APP_NAMES = ("Youpdated.app", "Youpdated Dev.app")
 MAC_KEYCHAIN_SERVICES = ("Youpdated", "Youpdated Dev")
 
 WINDOWS_AUMID = "Void1-1.Youpdated"
-WINDOWS_CREDENTIALS = {
-    "Youpdated/key": "the stored key",
-}
+# The config named `default`'s. Others are `Youpdated/key/NAME`
+WINDOWS_CREDENTIAL = "Youpdated/key"
 WINDOWS_EXE = "Youpdated.exe"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
@@ -181,7 +180,9 @@ class Registry(Protocol):
 
 
 class Credentials(Protocol):
-    def exists(self, target: str) -> bool: ...
+    def starting_with(self, prefix: str) -> list[str]:
+        """The targets that start with ``prefix``"""
+        ...
 
     def delete(self, target: str) -> None: ...
 
@@ -248,22 +249,35 @@ class _WinCredentials:
         from ctypes import wintypes
 
         advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-        advapi.CredReadW.argtypes = [
-            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)
+        advapi.CredEnumerateW.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(ctypes.c_void_p)
         ]
-        advapi.CredReadW.restype = wintypes.BOOL
+        advapi.CredEnumerateW.restype = wintypes.BOOL
         advapi.CredFree.argtypes = [ctypes.c_void_p]
         advapi.CredDeleteW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD]
         advapi.CredDeleteW.restype = wintypes.BOOL
         return ctypes, advapi
 
-    def exists(self, target: str) -> bool:
+    def starting_with(self, prefix: str) -> list[str]:
         ctypes, advapi = self._advapi()
-        pointer = ctypes.c_void_p()
-        if not advapi.CredReadW(target, self._GENERIC, 0, ctypes.byref(pointer)):
-            return False
-        advapi.CredFree(pointer)
-        return True
+        from ctypes import wintypes
+
+        class Credential(ctypes.Structure):
+            # The start of CREDENTIALW, up to what's read here
+            _fields_ = [("Flags", wintypes.DWORD), ("Type", wintypes.DWORD), ("TargetName", wintypes.LPWSTR)]
+
+        count, found = wintypes.DWORD(), ctypes.c_void_p()
+        if not advapi.CredEnumerateW(f"{prefix}*", 0, ctypes.byref(count), ctypes.byref(found)):
+            error = ctypes.get_last_error()
+            if error == self._NOT_FOUND:
+                return []
+            raise ctypes.WinError(error)
+        try:
+            each = ctypes.cast(found, ctypes.POINTER(ctypes.POINTER(Credential)))
+            stored = [each[i].contents for i in range(count.value)]
+            return [str(credential.TargetName) for credential in stored if credential.Type == self._GENERIC]
+        finally:
+            advapi.CredFree(found)
 
     def delete(self, target: str) -> None:
         ctypes, advapi = self._advapi()
@@ -318,16 +332,19 @@ def _windows_traces(roaming: Path | None, local: Path | None = None) -> list[Tra
         if icon.is_file():
             traces.append(_trace(icon, None, "Windows app: notification icon", lambda: _remove_path(icon)))
 
-    for target, what in WINDOWS_CREDENTIALS.items():
-        try:
-            stored = credentials.exists(target)
-        except OSError:
-            stored = False
-        if stored:
-            traces.append(_trace(
-                None, f"Credential Manager: {target}", f"Windows app: {what}",
-                lambda target=target: credentials.delete(target),
-            ))
+    try:
+        stored = credentials.starting_with(WINDOWS_CREDENTIAL)
+    except OSError:
+        stored = []
+    for target in sorted(stored):
+        name = target.removeprefix(f"{WINDOWS_CREDENTIAL}/")
+        if target != WINDOWS_CREDENTIAL and name == target:
+            continue
+        what = "the stored key" if target == WINDOWS_CREDENTIAL else f"the stored key of `{name}`"
+        traces.append(_trace(
+            None, f"Credential Manager: {target}", f"Windows app: {what}",
+            lambda target=target: credentials.delete(target),
+        ))
     return traces
 
 

@@ -40,6 +40,22 @@ Closing the window keeps Youpdated running. Look for the bell in the notificatio
 - With an encrypted setup, choose **Lock Youpdated** (Ctrl+Shift+L, or from **...** or the notification area icon). The window hides your updates and what you follow, checks stop, and the engine forgets the setup's key until you type the passphrase again, even when the key is stored with **Remember on this computer**.
 - It can also lock automatically, in **Settings → Privacy**: after the PC has gone unused for a while (**Lock when unused for**: no keyboard, mouse, or touch input, with time asleep included; off by default), and optionally can lock when Windows does (**Lock when Windows locks**: Windows+L, the screen saver, or switching users).
 
+## Multiple configs
+
+If you use (or want to use) more than one [config](configuration.md#the-default-config), turn on **Settings → Advanced → Use multiple configs**. It's off by default, and the app shows only your default config until then.
+
+- Each config opens in its own tab, with its own updates, follows, history, and passphrase. Close a tab (Ctrl+W) to put a config away, and reopen it from the **⌄** list next to the tabs. Right-click a tab to lock or close it.
+- **Combined** shows Updates and Following from all your configs at once. Locked configs are skipped until unlocked. Click a config's icon to open its tab, and choose **...** → **Group by** → **Config** to order updates by config. **Settings → View → Show Combined** hides it.
+- The **⌄** list marks the open configs and can close them. Drag its rows, or the tabs, to reorder your configs: Alt+1 to Alt+9 open them in that order, and Alt+0 opens **Combined**. Ctrl+Tab goes to the next tab. **Settings → View → Config tabs show** picks what's next to a tab's name.
+- **Follow in**, when you add something or import a file, picks the config it goes to. It can unlock a locked one. **New config** makes one after you've chosen what to follow, then follows it there.
+- In Settings, what's under **Only for** is for the config you pick there, and **For all configs** is for the whole app.
+- **Settings → Configs** creates, renames, merges, and deletes configs, and chooses the default (marked with a star). These are the same configs the command line uses, so a rename there changes `-c NAME` too. The config named `default` can't be renamed.
+- **Open at launch** and **Check while its tab is closed** can be set for each config. An encrypted config checks only while its tab is open and unlocked unless you turn the second option on. Closing its tab locks it and prevents checks.
+- **Merge...**, on a config in **Settings → Configs**, adds its follows and history to any other config. Merging an encrypted config into one that isn't will prompt first, because what's merged can then be read without a passphrase.
+- Turning the setting off with other tabs open asks whether to save and close them, merge them into the default, or choose a new default.
+
+Automatic locking, **Pause**, and how the app looks apply to the whole app.
+
 ## Without a connection
 
 When Windows has no network, checks wait, and run once you're back online if one is due. If there's a network but nothing you follow can be reached, the check doesn't count, and the app tries again after 2 minutes, then less often each time after. Both show beside the last check in Updates and on the notification area icon, not as problems. The app only uses what Windows reports and its own checks to determine its connection.
@@ -80,4 +96,4 @@ The app has no accounts or analytics, and sends requests only to the sites your 
 1. In Settings, choose **Remove Youpdated from this PC**. That stops it starting when you sign in, and removes `youpdated://` links, notifications, the Start menu shortcut, and any stored key. You can have it delete your follows and history too.
 2. Delete the `Youpdated` folder.
 
-Your follows and history, if you kept them, are in `%LOCALAPPDATA%\youpdated`, shared with the command-line tool. Named configs with the CLI also are stored there.
+Your follows and history, if you kept them, are in `%LOCALAPPDATA%\youpdated`, shared with the command-line tool. Named configs are stored there too.

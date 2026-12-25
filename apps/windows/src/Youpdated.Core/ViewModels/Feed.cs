@@ -66,9 +66,10 @@ public enum FeedSectionKind
     Priority,
     Source,
     Unread,
+    Config,
 }
 
-/// <summary>A section: its kind, and for Priority and Source which one</summary>
+/// <summary>A section: its kind, and for Priority, Source, and Config which one</summary>
 public sealed record FeedSectionKey(FeedSectionKind Kind, string? Value = null);
 
 public sealed record FeedCardData(
@@ -326,6 +327,28 @@ public sealed record FeedHeading(
         }
         return new FeedHeading(
             layout.Unread, SinceOf(oldest, now, zone), oldest, lastCheck, zone, now, checking, pausedUntil, connection, pending);
+    }
+
+    /// <summary>One heading for several configs' feeds</summary>
+    public static FeedHeading? Combine(IReadOnlyList<FeedHeading> all)
+    {
+        if (all.Count <= 1)
+        {
+            return all.FirstOrDefault();
+        }
+        var first = all[0];
+        var oldest = all.Min(heading => heading.At);
+        var checking = all.Select(heading => heading.Checking).OfType<CheckProgress>().ToList();
+        return first with
+        {
+            Unread = all.Sum(heading => heading.Unread),
+            At = oldest,
+            Since = oldest is { } at ? SinceOf(at, first.Now, first.Zone) : null,
+            CheckedAt = all.Min(heading => heading.CheckedAt),
+            Checking = checking.Count == 0 ? null : new CheckProgress(checking.Sum(each => each.Done), checking.Sum(each => each.Of)),
+            Connection = all.Any(heading => heading.Connection == Connection.Online) ? Connection.Online : first.Connection,
+            Pending = all.Sum(heading => heading.Pending),
+        };
     }
 
     /// <summary>The "Since ..." phrase for <paramref name="found"/>, as of <paramref name="now"/></summary>

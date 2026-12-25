@@ -269,6 +269,10 @@ public sealed partial class SourcesViewModel : ObservableObject
         [.. targets.OrderByDescending(t => t.Starred).ThenBy(t => t.Display, StringComparer.CurrentCultureIgnoreCase)];
 }
 
+/// <summary>What's being added, on its way to another config</summary>
+/// <param name="Name">What it's called, once it's been looked up</param>
+public sealed record AddDraft(string Value, string? Source, string? Name, Priority Priority, string Installed);
+
 public enum AddStage
 {
     /// <summary>Waiting for a link or name</summary>
@@ -465,6 +469,28 @@ public sealed partial class AddSourceViewModel(EngineClient engine, TimeProvider
         _starting = false;
         return PreviewAsync();
     }
+
+    /// <summary>Continue one that was started in another config</summary>
+    public async Task RestoreAsync(AddDraft draft)
+    {
+        Reset();
+        if (draft.Value.Trim().Length == 0)
+        {
+            Value = draft.Value;
+            return;
+        }
+        // An engine that just started may look this up for the first time
+        ExpectsNoConnection = false;
+        _starting = true;
+        Value = draft.Value;
+        _starting = false;
+        Priority = draft.Priority;
+        Installed = draft.Installed;
+        await PreviewAsync(draft.Source);
+    }
+
+    /// <summary>What's typed and chosen, to continue in another config</summary>
+    public AddDraft Draft => new(Value, Chosen, Preview?.Display, Priority, Installed);
 
     [RelayCommand]
     public void Reset()

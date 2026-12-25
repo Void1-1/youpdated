@@ -37,7 +37,9 @@ public sealed class EngineHost : IEngineChannel, IAsyncDisposable
     private EngineConnection? _connection;
     private CancellationTokenSource? _restart;
     private int _failures;
-    private bool _stopping;
+    private int _stops;
+    private EngineConnection? _starting;
+    private Task _stopped = Task.CompletedTask;
 
     public EngineHost(Func<IEngineTransport> launch, ClientInfo client, TimeProvider time, Action<string>? log = null)
     {
@@ -68,20 +70,32 @@ public sealed class EngineHost : IEngineChannel, IAsyncDisposable
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
+        int before;
+        Task stopped;
         lock (_gate)
         {
-            if (State is EngineState.Starting or EngineState.Running || _stopping)
+            if (State is EngineState.Starting or EngineState.Running)
             {
                 return;
             }
             State = EngineState.Starting;
+            before = _stops;
+            stopped = _stopped;
         }
         StateChanged?.Invoke(EngineState.Starting);
+        await stopped.ConfigureAwait(false);
 
         EngineConnection? connection = null;
         try
         {
-            connection = new EngineConnection(_launch(), _log);
+            lock (_gate)
+            {
+                if (_stops != before)
+                {
+                    return;
+                }
+                connection = _starting = new EngineConnection(_launch(), _log);
+            }
             connection.Progress += OnProgress;
             connection.IconArrived += OnIconArrived;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -96,30 +110,52 @@ public sealed class EngineHost : IEngineChannel, IAsyncDisposable
             var startedAt = _time.GetUtcNow();
             lock (_gate)
             {
+                if (_stops != before)
+                {
+                    return;
+                }
                 _connection = connection;
+                _starting = null;
                 Hello = hello;
+                State = EngineState.Running;
             }
-            _ = WatchAsync(connection, startedAt);
-            SetState(EngineState.Running);
+            _ = WatchAsync(connection, startedAt, before);
+            StateChanged?.Invoke(EngineState.Running);
             Started?.Invoke(hello);
         }
         catch (EngineIncompatibleException exc)
         {
-            if (connection is not null)
+            if (connection is not null && TakeStarting(connection))
             {
                 await ShutdownQuietlyAsync(connection).ConfigureAwait(false);
             }
-            SetState(EngineState.Incompatible);
+            if (!SetState(EngineState.Incompatible, before))
+            {
+                return;
+            }
             Crashed?.Invoke(new Problem(Problem.EngineKind, "engine", "-", exc.Message, null));
         }
         catch (Exception exc) when (exc is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            if (connection is not null)
+            if (connection is not null && TakeStarting(connection))
             {
                 connection.Transport.Kill();
                 await connection.DisposeAsync().ConfigureAwait(false);
             }
-            Failed(exc is OperationCanceledException ? "The Youpdated engine didn't answer." : exc.Message, null);
+            Failed(exc is OperationCanceledException ? "The Youpdated engine didn't answer." : exc.Message, null, before);
+        }
+    }
+
+    private bool TakeStarting(EngineConnection connection)
+    {
+        lock (_gate)
+        {
+            if (_starting != connection)
+            {
+                return false;
+            }
+            _starting = null;
+            return true;
         }
     }
 
@@ -128,7 +164,7 @@ public sealed class EngineHost : IEngineChannel, IAsyncDisposable
     {
         lock (_gate)
         {
-            if (State != EngineState.Restarting || _stopping)
+            if (State != EngineState.Restarting)
             {
                 return Task.CompletedTask;
             }
@@ -139,22 +175,39 @@ public sealed class EngineHost : IEngineChannel, IAsyncDisposable
         return StartAsync(CancellationToken.None);
     }
 
-    /// <summary>Send <c>shutdown</c>, then stop; quitting the app</summary>
-    public async Task StopAsync()
+    /// <summary>Send <c>shutdown</c>, then stop, until the next <see cref="StartAsync"/></summary>
+    public Task StopAsync()
     {
-        EngineConnection? connection;
+        Task stopped;
         lock (_gate)
         {
-            _stopping = true;
+            _stops++;
             _restart?.Cancel();
-            connection = _connection;
+            RestartAt = null;
+            var (connection, starting) = (_connection, _starting);
             _connection = null;
+            _starting = null;
+            Hello = null;
+            State = EngineState.Stopped;
+            stopped = _stopped = EndAsync(_stopped, connection, starting);
+        }
+        StateChanged?.Invoke(EngineState.Stopped);
+        return stopped;
+    }
+
+    private static async Task EndAsync(Task before, EngineConnection? connection, EngineConnection? starting)
+    {
+        await Task.Yield();
+        if (starting is not null)
+        {
+            starting.Transport.Kill();
+            await starting.DisposeAsync().ConfigureAwait(false);
         }
         if (connection is not null)
         {
             await ShutdownQuietlyAsync(connection).ConfigureAwait(false);
         }
-        SetState(EngineState.Stopped);
+        await before.ConfigureAwait(false);
     }
 
     public Task<T> SendAsync<T>(
@@ -183,7 +236,7 @@ public sealed class EngineHost : IEngineChannel, IAsyncDisposable
 
     private void OnIconArrived(TargetKey target) => IconArrived?.Invoke(target);
 
-    private async Task WatchAsync(EngineConnection connection, DateTimeOffset startedAt)
+    private async Task WatchAsync(EngineConnection connection, DateTimeOffset startedAt, int before)
     {
         var exit = await connection.Closed.ConfigureAwait(false);
         connection.Progress -= OnProgress;
@@ -195,10 +248,6 @@ public sealed class EngineHost : IEngineChannel, IAsyncDisposable
                 return;
             }
             _connection = null;
-            if (_stopping)
-            {
-                return;
-            }
             if (_time.GetUtcNow() - startedAt >= Healthy)
             {
                 _failures = 0;
@@ -208,16 +257,16 @@ public sealed class EngineHost : IEngineChannel, IAsyncDisposable
         var message = exit.ExitCode is { } code
             ? $"The Youpdated engine stopped unexpectedly (exit code {code})."
             : "The Youpdated engine stopped unexpectedly.";
-        Failed(message, exit.StderrTail);
+        Failed(message, exit.StderrTail, before);
     }
 
-    private void Failed(string message, string? stderr)
+    private void Failed(string message, string? stderr, int before)
     {
         TimeSpan delay;
         CancellationTokenSource restart;
         lock (_gate)
         {
-            if (_stopping)
+            if (_stops != before)
             {
                 return;
             }
@@ -229,12 +278,15 @@ public sealed class EngineHost : IEngineChannel, IAsyncDisposable
         }
         var detail = string.IsNullOrWhiteSpace(stderr) ? message : $"{message}\n{LastLines(stderr, 5)}";
         _log?.Invoke($"{message} Restarting in {delay.TotalSeconds:0}s.");
-        SetState(EngineState.Restarting);
+        if (!SetState(EngineState.Restarting, before))
+        {
+            return;
+        }
         Crashed?.Invoke(new Problem(Problem.EngineKind, "engine", "-", detail, null));
-        _ = RestartAfterAsync(delay, restart.Token);
+        _ = RestartAfterAsync(delay, before, restart.Token);
     }
 
-    private async Task RestartAfterAsync(TimeSpan delay, CancellationToken cancellationToken)
+    private async Task RestartAfterAsync(TimeSpan delay, int before, CancellationToken cancellationToken)
     {
         try
         {
@@ -246,11 +298,11 @@ public sealed class EngineHost : IEngineChannel, IAsyncDisposable
         }
         lock (_gate)
         {
-            RestartAt = null;
-            if (_stopping)
+            if (_stops != before)
             {
                 return;
             }
+            RestartAt = null;
             State = EngineState.Stopped;
         }
         await StartAsync(CancellationToken.None).ConfigureAwait(false);
@@ -270,17 +322,18 @@ public sealed class EngineHost : IEngineChannel, IAsyncDisposable
         await connection.DisposeAsync().ConfigureAwait(false);
     }
 
-    private void SetState(EngineState state)
+    private bool SetState(EngineState state, int before)
     {
         lock (_gate)
         {
-            if (State == state)
+            if (_stops != before)
             {
-                return;
+                return false;
             }
             State = state;
         }
         StateChanged?.Invoke(state);
+        return true;
     }
 
     private static string LastLines(string text, int count)
