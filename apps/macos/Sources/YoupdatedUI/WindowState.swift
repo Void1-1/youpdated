@@ -11,8 +11,12 @@ public final class WindowState {
     public var showsAdd = false
     public var showsProblems = false
     public var choosesImport = false
+    public var showsNewConfig = false
+    public var draft: Draft?
+    var addsTo: AppModel.ID?
     /// A file to preview for import
     public var importFile: URL?
+    var importsToNew = false
     /// Set by cmd+F; the filter field takes focus and clears it
     public var focusesFilter = false
     public var removing: Target?
@@ -32,6 +36,12 @@ public final class WindowState {
         guard !model.isLocked else { return }
         if let value, !value.isEmpty { model.add.fill(value) }
         showsAdd = true
+    }
+
+    /// Reads the file, and shows what it would add
+    func beginImport(_ url: URL, model: AppModel) {
+        importFile = url
+        Task { await model.sources.previewImport(ImportInputs.input(for: url)) }
     }
 
     public func showInFollowing(_ key: TargetKey, model: AppModel) {

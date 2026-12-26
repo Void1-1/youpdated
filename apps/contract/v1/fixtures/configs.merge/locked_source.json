@@ -1,0 +1,21 @@
+{
+  "description": "An encrypted config without its passphrase",
+  "request": {
+    "id": 211,
+    "op": "configs.merge",
+    "from": [
+      {
+        "name": "games"
+      }
+    ]
+  },
+  "events": [],
+  "reply": {
+    "id": 211,
+    "ok": false,
+    "error": {
+      "code": "config_locked",
+      "message": "`games` is encrypted: its passphrase is needed to merge it"
+    }
+  }
+}

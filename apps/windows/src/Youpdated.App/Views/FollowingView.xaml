@@ -37,7 +37,7 @@
                 </StackPanel>
 
                 <!-- Youpdated's entry -->
-                <local:FollowingRowView x:Name="StarredRow" Visibility="Collapsed" />
+                <StackPanel x:Name="StarredRows" />
                 <Grid x:Name="SelfMissingRow" Visibility="Collapsed" Padding="12,8" ColumnSpacing="10"
                       CornerRadius="{StaticResource ControlCornerRadius}" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                     <Grid.ColumnDefinitions>
@@ -47,7 +47,7 @@
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE734;" FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                     <TextBlock Grid.Column="1" x:Uid="FollowingSelfMissing" VerticalAlignment="Center" TextWrapping="Wrap" />
-                    <Button Grid.Column="2" x:Uid="FollowingWatchSelf" Click="OnWatchSelf" />
+                    <Button x:Name="WatchSelfButton" Grid.Column="2" x:Uid="FollowingWatchSelf" Click="OnWatchSelf" />
                 </Grid>
 
                 <ItemsRepeater x:Name="Repeater"

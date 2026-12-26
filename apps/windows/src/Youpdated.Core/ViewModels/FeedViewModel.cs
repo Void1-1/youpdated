@@ -9,13 +9,20 @@ namespace Youpdated.Core.ViewModels;
 
 public sealed partial class FeedCard : ObservableObject
 {
-    internal FeedCard(FeedCardData data)
+    internal FeedCard(FeedCardData data, AppViewModel? app = null)
     {
         Data = data;
+        App = app;
         ShowsUnread = data.ShowsUnread;
     }
 
     public FeedCardData Data { get; private set; }
+
+    /// <summary>The config it's from</summary>
+    public AppViewModel? App { get; }
+
+    [ObservableProperty]
+    public partial bool ShowsConfig { get; set; }
 
     public TargetKey Target => Data.Target;
 
@@ -99,6 +106,9 @@ public sealed partial class FeedCard : ObservableObject
 public sealed class FeedSection(FeedSectionKey key, IList<FeedCard> cards) : ReadOnlyCollection<FeedCard>(cards)
 {
     public FeedSectionKey Key => key;
+
+    /// <summary>For a config's section in the combined view</summary>
+    public AppViewModel? App { get; init; }
 }
 
 /// <summary>Updates feed</summary>
@@ -134,6 +144,14 @@ public sealed partial class FeedViewModel : ObservableObject
         _appVersion = appVersion;
         _inbox.ItemsChanged += OnItemsChanged;
     }
+
+    internal AppViewModel? App { get; init; }
+
+    /// <summary>The combined view groups by config instead of by <see cref="View"/>'s</summary>
+    [ObservableProperty]
+    internal partial bool Ungrouped { get; set; }
+
+    private ViewOptions Shown => Ungrouped ? View with { GroupBy = GroupBy.None } : View;
 
     [ObservableProperty]
     public partial IReadOnlyList<FeedSection> Sections { get; private set; } = [];
@@ -360,6 +378,8 @@ public sealed partial class FeedViewModel : ObservableObject
 
     partial void OnViewChanged(ViewOptions value) => Rebuild();
 
+    partial void OnUngroupedChanged(bool value) => Rebuild();
+
     partial void OnCheckingChanged(CheckProgress? value) => UpdateHeading(Layout());
 
     partial void OnPausedUntilChanged(DateTimeOffset? value) => UpdateHeading(Layout());
@@ -443,7 +463,7 @@ public sealed partial class FeedViewModel : ObservableObject
     private FeedLayout Layout() =>
         FeedBuilder.Build(
             _inbox.Items,
-            new FeedOptions(View, SourceFilter, TargetFilter?.AsKey()),
+            new FeedOptions(Shown, SourceFilter, TargetFilter?.AsKey()),
             _time.GetUtcNow(),
             _time.LocalTimeZone,
             _appVersion,
@@ -469,7 +489,7 @@ public sealed partial class FeedViewModel : ObservableObject
                 }
                 else
                 {
-                    card = _cards[data.Key] = new FeedCard(data);
+                    card = _cards[data.Key] = new FeedCard(data, App);
                 }
                 card.FadeDelay = TimeSpan.Zero;
                 seen.Add(data.Key);
@@ -488,7 +508,7 @@ public sealed partial class FeedViewModel : ObservableObject
         }
         NewCards = markNew ? seen.Where(key => !before.Contains(key)).ToHashSet() : new HashSet<string>();
         SelfUpdate = layout.SelfUpdate;
-        Upcoming = FeedBuilder.Upcoming(_inbox.Upcoming, new FeedOptions(View, SourceFilter, TargetFilter?.AsKey()));
+        Upcoming = FeedBuilder.Upcoming(_inbox.Upcoming, new FeedOptions(Shown, SourceFilter, TargetFilter?.AsKey()));
         Sections = sections;
         UpdateHeading(layout);
     }

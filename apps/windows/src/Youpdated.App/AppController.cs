@@ -18,13 +18,13 @@ public interface IMainWindow
     /// <summary>Show and bring forward, on <paramref name="page"/></summary>
     void ShowPage(AppPage page);
 
-    /// <summary>Locked: focus passphrase field</summary>
-    void ShowUnlock();
+    /// <summary>A config is locked: focus the passphrase field if it's on screen</summary>
+    void ShowUnlock(AppViewModel locked, bool wasOpen = false);
 
     void ShowNotice(Notice notice);
 
-    /// <summary>Open + flyout</summary>
-    void OpenAdd();
+    /// <summary>Open + flyout, for a config or the one on screen</summary>
+    void OpenAdd(AppViewModel? into = null);
 
     Task<XamlRoot?> DialogRootAsync();
 
@@ -42,9 +42,9 @@ public enum Notice
 
 internal sealed class AppController
 {
-    private readonly Func<AppViewModel, IMainWindow> _createWindow;
+    private readonly Func<ConfigsViewModel, IMainWindow> _createWindow;
     private readonly HashSet<Notice> _pending = [];
-    private AppViewModel? _app;
+    private ConfigsViewModel? _configs;
     private TrayIcon? _tray;
     private ToastPresenter? _toasts;
     private PowerEvents? _power;
@@ -54,14 +54,16 @@ internal sealed class AppController
     private DispatcherQueue? _queue;
     private bool _quitting;
 
-    public AppController(Func<AppViewModel, IMainWindow> createWindow)
+    public AppController(Func<ConfigsViewModel, IMainWindow> createWindow)
     {
         _createWindow = createWindow;
     }
 
     public static AppController? Current { get; private set; }
 
-    public AppViewModel App => _app ?? throw new InvalidOperationException("not launched");
+    public ConfigsViewModel Configs => _configs ?? throw new InvalidOperationException("not launched");
+
+    public AppViewModel App => Configs.Primary;
 
     public string Exe { get; } = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Youpdated.exe");
 
@@ -83,24 +85,21 @@ internal sealed class AppController
         var services = new AppServices(
             ui, TimeProvider.System, new CredentialStore(), startup, new UrlSchemeRegistration(Exe), _toasts,
             new Shell(), AppLog.State, new IdleClock(), new EngineDataRemover(directory), new HttpClient(), AppVersion);
-        var host = new EngineHost(
-            () => ProcessTransport.Start(EngineCommand.Resolve(directory, Environment.GetEnvironmentVariable), Log),
+        EngineHost Host(EngineTarget target) => new(
+            () => ProcessTransport.Start(EngineCommand.Resolve(directory, Environment.GetEnvironmentVariable, target.Files), Log),
             new ClientInfo("Youpdated", AppVersion.Display, "windows"),
             TimeProvider.System,
             Log);
-        var app = _app = new AppViewModel(host, services);
-
-        app.ShowRequested += Show;
-        app.UnlockNeeded += () => _window?.ShowUnlock();
-        app.SelfWatchOfferNeeded += () => Notify(Notice.SelfWatch);
-        // checks wait for it
-        app.UserAgentConfirmationNeeded += () => Show(AppPage.Updates);
-        app.AddRequested += _ =>
-        {
-            Show(AppPage.Updates);
-            _window?.OpenAdd();
-        };
-        app.UpdateRequested += update => _ = ShowDialogAsync(root => UpdateDialogs.ShowUpdateAsync(root, app, update, QuitAsync));
+        var preferences = new AppPreferences(services.LocalState);
+        var configs = _configs = new ConfigsViewModel(
+            (target, name) => new AppViewModel(Host(target), services, preferences, target, name),
+            files => Host(new EngineTarget(files)),
+            services, preferences, EngineCommand.AllowsMultipleConfigs(Environment.GetEnvironmentVariable));
+        configs.Added += Follow;
+        configs.ShowRequested += app => Show(AppPage.Updates, app);
+        configs.CloseWindowRequested += () => _window?.Close();
+        var app = configs.Primary;
+        Follow(app);
         app.WhatsNewNeeded += () => _ = ShowDialogAsync(root => UpdateDialogs.ShowWhatsNewAsync(root, app));
         app.UpdateFailed += version => _ = ShowDialogAsync(root => UpdateDialogs.ShowUpdateFailedAsync(root, app, version));
         app.WelcomeNeeded += () => _ = ShowDialogAsync(async root =>
@@ -119,7 +118,7 @@ internal sealed class AppController
         };
 
         // Clicks first, then the registration for delivery
-        _toasts.Register((action, ids) => ui.Post(() => _ = OnNotificationAsync(action, ids)));
+        _toasts.Register((action, ids, config) => ui.Post(() => _ = configs.RespondAsync(action, ids, config)));
         AppInstance.GetCurrent().Activated += (_, redirected) => ui.Post(() => _ = OnActivatedAsync(redirected, launch: false));
 
         if (startup.IsEnabled)
@@ -128,11 +127,11 @@ internal sealed class AppController
         }
         TryPlatform(() => JumpList.Update(Exe, Program.AppUserModelId));
 
-        _tray = new TrayIcon(app, Show, () => _ = QuitAsync());
-        _power = new PowerEvents(() => ui.Post(app.SystemResumed), () => ui.Post(app.SystemSuspending));
-        _session = new SessionEvents(() => _ = app.ScreenLockedAsync(), Log);
+        _tray = new TrayIcon(configs, Show, () => _ = QuitAsync());
+        _power = new PowerEvents(() => ui.Post(configs.SystemResumed), () => ui.Post(configs.SystemSuspending));
+        _session = new SessionEvents(() => _ = configs.ScreenLockedAsync(), Log);
         // Before the launch's check, which waits when there's no network
-        _network = new NetworkEvents(available => ui.Post(() => app.NetworkChanged(available)));
+        _network = new NetworkEvents(available => ui.Post(() => configs.NetworkChanged(available)));
 
         var background = Environment.GetCommandLineArgs().Contains(StartupRegistration.BackgroundArgument);
         if (!background && activation.Kind != ExtendedActivationKind.AppNotification)
@@ -140,7 +139,7 @@ internal sealed class AppController
             Show(AppPage.Updates);
         }
 
-        await app.StartAsync();
+        await configs.LaunchAsync();
         if (app.LaunchOutcome is not LaunchHistory.Outcome.Nothing)
         {
             TryPlatform(() =>
@@ -152,6 +151,23 @@ internal sealed class AppController
             });
         }
         await OnActivatedAsync(activation, launch: true);
+    }
+
+    /// <summary>What a config asks the app to show</summary>
+    private void Follow(AppViewModel app)
+    {
+        app.Feed.Text = Views.FeedView.FeedWords();
+        app.Following.BrowsersLabel = Text.Get("SourceBrowsers");
+        app.ShowRequested += page => Show(page, app);
+        app.UnlockNeeded += wasOpen => _window?.ShowUnlock(app, wasOpen);
+        app.SelfWatchOfferNeeded += () => Notify(Notice.SelfWatch);
+        app.UserAgentConfirmationNeeded += () => Show(AppPage.Updates, app);
+        app.AddRequested += _ =>
+        {
+            Show(AppPage.Updates, app);
+            _window?.OpenAdd(app);
+        };
+        app.UpdateRequested += update => _ = ShowDialogAsync(root => UpdateDialogs.ShowUpdateAsync(root, app, update, QuitAsync));
     }
 
     /// <summary>The window up, then <paramref name="show"/> in it</summary>
@@ -171,20 +187,28 @@ internal sealed class AppController
         _window?.OpenAdd();
     }
 
-    public void Show(AppPage page)
+    public void Show(AppPage page) => Show(page, null);
+
+    /// <param name="app">Its tab, unless the combined view already shows it</param>
+    public void Show(AppPage page, AppViewModel? app)
     {
-        if (_quitting || _app is null)
+        if (_quitting || _configs is not { } configs)
         {
             return;
         }
+        if (app is not null && configs.IsOn && !(configs.IsCombined && configs.Shown.Contains(app)))
+        {
+            configs.Select(app);
+        }
         if (_window is null)
         {
-            var window = _window = _createWindow(_app);
+            var window = _window = _createWindow(configs);
             window.Closed += () =>
             {
                 if (_window == window)
                 {
                     _window = null;
+                    _ = configs.WindowClosedAsync();
                 }
             };
         }
@@ -194,9 +218,9 @@ internal sealed class AppController
             _window.ShowNotice(notice);
         }
         _pending.Clear();
-        if (_app.IsLocked)
+        if (configs.Front is { IsLocked: true } front)
         {
-            _window.ShowUnlock();
+            _window.ShowUnlock(front);
         }
     }
 
@@ -209,7 +233,7 @@ internal sealed class AppController
     /// <summary>Settings → Remove Youpdated from this PC</summary>
     public async Task<bool> RemoveFromThisPcAsync(bool alsoData)
     {
-        var removed = await App.RemoveFromThisPcAsync(alsoData);
+        var removed = await Configs.RemoveFromThisPcAsync(alsoData);
         TryPlatform(() => JumpList.Remove(Program.AppUserModelId));
         TryPlatform(StartMenuShortcut.Remove);
         AppLog.Delete();
@@ -229,9 +253,9 @@ internal sealed class AppController
         _session?.Dispose();
         _tray?.Dispose();
         _window?.Close();
-        if (_app is not null)
+        if (_configs is not null)
         {
-            await _app.DisposeAsync();
+            await _configs.DisposeAsync();
         }
         Application.Current.Exit();
     }
@@ -255,7 +279,7 @@ internal sealed class AppController
             case ExtendedActivationKind.AppNotification when activation.Data is AppNotificationActivatedEventArgs clicked:
                 if (ToastPresenter.Parse(clicked.Argument) is { } parsed)
                 {
-                    await OnNotificationAsync(parsed.Action, parsed.Ids);
+                    await RespondAtLaunchAsync(parsed.Action, parsed.Ids, parsed.Config);
                 }
                 break;
             case ExtendedActivationKind.Protocol when activation.Data is Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs protocol:
@@ -277,26 +301,26 @@ internal sealed class AppController
 
     private async Task OnLinkAsync(YoupdatedLink? link)
     {
-        if (link is null || _app is null)
+        if (link is null || _configs is not { } configs)
         {
             return;
         }
         if (link is YoupdatedLink.Open)
         {
             Show(AppPage.Updates);
-        }
-        await _app.Ready;
-        await _app.HandleLinkAsync(link);
-    }
-
-    private async Task OnNotificationAsync(NotificationAction action, IReadOnlyList<string> ids)
-    {
-        if (_app is null)
-        {
             return;
         }
-        await _app.Ready;
-        await _app.HandleNotificationAsync(action, ids);
+        await configs.HandleLinkAsync(link);
+    }
+
+    private async Task RespondAtLaunchAsync(NotificationAction action, IReadOnlyList<string> ids, ConfigName config)
+    {
+        if (_configs is { } configs)
+        {
+            // The other configs are only known once the first is loaded
+            await configs.Primary.Settled;
+            await configs.RespondAsync(action, ids, config);
+        }
     }
 
     private static void TryPlatform(Action action)

@@ -17,9 +17,9 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
 
     private let center = UNUserNotificationCenter.current()
     /// The app answers buttons; `download` is nil for an ordinary item
-    var respond: ((AppModel.NotificationAction, [String], URL?) async -> Date?)?
+    var respond: ((AppModel.NotificationAction, [String], URL?, ConfigName) async -> Date?)?
     var download: (() -> Void)?
-    var showInbox: (() -> Void)?
+    var showInbox: ((ConfigName) -> Void)?
 
     func start() {
         center.delegate = self
@@ -68,16 +68,21 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    func withdraw(itemIds: [String]) {
+    func withdraw(itemIds: [String], config: ConfigName) {
         let ids = Set(itemIds)
         Task {
             let delivered = await center.deliveredNotifications()
             let matching = delivered.filter { notification in
-                let shown = notification.request.content.userInfo["ids"] as? [String] ?? []
-                return !ids.isDisjoint(with: shown)
+                let info = notification.request.content.userInfo
+                let shown = info["ids"] as? [String] ?? []
+                return Self.config(info) == config && !ids.isDisjoint(with: shown)
             }
             center.removeDeliveredNotifications(withIdentifiers: matching.map(\.request.identifier))
         }
+    }
+
+    private nonisolated static func config(_ info: [AnyHashable: Any]) -> ConfigName {
+        (info["config"] as? String).flatMap { ConfigName($0) } ?? .default
     }
 
     private func request(for content: NotificationContent, at date: Date?) -> UNNotificationRequest {
@@ -88,7 +93,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         body.threadIdentifier = content.threadIdentifier
         body.categoryIdentifier = content.isAppUpdate ? Self.appUpdateCategory : Self.category
         body.sound = .default
-        var info: [String: Any] = ["ids": content.itemIds, "appUpdate": content.isAppUpdate]
+        var info: [String: Any] = ["ids": content.itemIds, "appUpdate": content.isAppUpdate, "config": content.config.value]
         if let url = content.url { info["url"] = url.absoluteString }
         body.userInfo = info
         let trigger = date.map {
@@ -117,7 +122,8 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         let again = NotificationContent(
             identifier: "snoozed-\(request.identifier)", title: shown.title,
             subtitle: shown.subtitle.isEmpty ? nil : shown.subtitle, body: shown.body,
-            threadIdentifier: shown.threadIdentifier, itemIds: ids, url: url, isAppUpdate: isAppUpdate)
+            threadIdentifier: shown.threadIdentifier, itemIds: ids, url: url, isAppUpdate: isAppUpdate,
+            config: Self.config(info))
         await MainActor.run {
             self.handle(action: action, ids: ids, url: url, isAppUpdate: isAppUpdate, content: again)
         }
@@ -129,9 +135,9 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
             case Action.download.rawValue:
                 download?()
             case Action.markRead.rawValue:
-                _ = await respond?(.markRead, ids, url)
+                _ = await respond?(.markRead, ids, url, content.config)
             case Action.snooze.rawValue:
-                if let until = await respond?(.snooze, ids, url) {
+                if let until = await respond?(.snooze, ids, url, content.config) {
                     post([content], at: until)
                 }
             case UNNotificationDismissActionIdentifier:
@@ -141,9 +147,9 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
                 if isAppUpdate {
                     download?()
                 } else if url == nil {
-                    showInbox?()
+                    showInbox?(content.config)
                 } else {
-                    _ = await respond?(.open, ids, url)
+                    _ = await respond?(.open, ids, url, content.config)
                 }
             }
         }

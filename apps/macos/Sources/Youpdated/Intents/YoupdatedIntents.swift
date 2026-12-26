@@ -22,17 +22,21 @@ enum IntentError: Error, CustomLocalizedStringResourceConvertible {
 
 @MainActor
 enum IntentSupport {
-    /// The model once the engine is up and unlocked
-    static func model() async throws -> AppModel {
-        for _ in 0..<200 {
-            if let model = AppDelegate.shared?.model {
-                if model.needsPassphrase { throw IntentError.locked }
-                if case .failed(let message) = model.engineState { throw IntentError.message(message) }
-                if model.engineState == .ready, model.inbox.loaded { return model }
-            }
+    /// Runs `body` with the default config's model once its engine is up and unlocked
+    static func run<T>(_ body: @MainActor (AppModel) async throws -> T) async throws -> T {
+        for _ in 0..<200 where AppDelegate.shared?.configs.hasStarted != true {
             try await Task.sleep(for: .milliseconds(100))
         }
-        throw IntentError.notReady
+        guard let configs = AppDelegate.shared?.configs, configs.hasStarted else { throw IntentError.notReady }
+        do {
+            return try await configs.awake(configs.primary, body)
+        } catch let error as ConfigsModel.WakeError {
+            switch error {
+            case .locked: throw IntentError.locked
+            case .failed(let message): throw IntentError.message(message)
+            case .notReady: throw IntentError.notReady
+            }
+        }
     }
 }
 
@@ -42,10 +46,11 @@ struct CheckForUpdatesIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
-        let model = try await IntentSupport.model()
-        let before = model.unread
-        await model.checkNow()
-        let found = max(0, model.unread - before)
+        let found = try await IntentSupport.run { model in
+            let before = model.unread
+            await model.checkNow()
+            return max(0, model.unread - before)
+        }
         return .result(value: found, dialog: "\(Wording.newUpdates(found))")
     }
 }
@@ -66,28 +71,28 @@ struct AddSourceIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let model = try await IntentSupport.model()
-        guard let engine = model.engine else { throw IntentError.notReady }
-        let preview: PreviewReply
-        do {
-            preview = try await engine.preview(value: value, source: source)
-        } catch let error as EngineError where error.code == .ambiguous {
-            let choices = (error.choices ?? []).formatted(.list(type: .or))
-            throw IntentError.message(String(localized: "“\(value)” could be \(choices). Set Source to one of them."))
-        } catch {
-            throw IntentError.message(error.localizedDescription)
+        let (name, already) = try await IntentSupport.run { model in
+            guard let engine = model.engine else { throw IntentError.notReady }
+            let preview: PreviewReply
+            do {
+                preview = try await engine.preview(value: value, source: source)
+            } catch let error as EngineError where error.code == .ambiguous {
+                let choices = (error.choices ?? []).formatted(.list(type: .or))
+                throw IntentError.message(String(localized: "“\(value)” could be \(choices). Set Source to one of them."))
+            } catch {
+                throw IntentError.message(error.localizedDescription)
+            }
+            if preview.alreadyWatching { return (preview.display, true) }
+            do {
+                let added = try await engine.add(source: preview.source, entries: [preview.entry])
+                await model.sources.reload()
+                await model.checkNow(targets: added.targets.map(\.targetKey))
+            } catch {
+                throw IntentError.message(error.localizedDescription)
+            }
+            return (preview.display, false)
         }
-        if preview.alreadyWatching {
-            return .result(value: preview.display, dialog: "Already watching \(preview.display).")
-        }
-        do {
-            let added = try await engine.add(source: preview.source, entries: [preview.entry])
-            await model.sources.reload()
-            await model.checkNow(targets: added.targets.map(\.targetKey))
-        } catch {
-            throw IntentError.message(error.localizedDescription)
-        }
-        return .result(value: preview.display, dialog: "Watching \(preview.display).")
+        return .result(value: name, dialog: already ? "Already watching \(name)." : "Watching \(name).")
     }
 }
 
@@ -117,15 +122,17 @@ struct UpdateEntity: AppEntity {
 struct UpdateQuery: EntityQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [UpdateEntity] {
-        let model = try await IntentSupport.model()
-        let wanted = Set(identifiers)
-        return model.inbox.items.filter { wanted.contains($0.id) }.map(UpdateEntity.init)
+        try await IntentSupport.run { model in
+            let wanted = Set(identifiers)
+            return model.inbox.items.filter { wanted.contains($0.id) }.map(UpdateEntity.init)
+        }
     }
 
     @MainActor
     func suggestedEntities() async throws -> [UpdateEntity] {
-        let model = try await IntentSupport.model()
-        return model.inbox.items.filter { !$0.read }.prefix(20).map(UpdateEntity.init)
+        try await IntentSupport.run { model in
+            model.inbox.items.filter { !$0.read }.prefix(20).map(UpdateEntity.init)
+        }
     }
 }
 
@@ -135,8 +142,9 @@ struct GetUnreadUpdatesIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<[UpdateEntity]> {
-        let model = try await IntentSupport.model()
-        let unread = model.inbox.items.filter { !$0.read }.sorted { $0.date > $1.date }
+        let unread = try await IntentSupport.run { model in
+            model.inbox.items.filter { !$0.read }.sorted { $0.date > $1.date }
+        }
         return .result(value: unread.map(UpdateEntity.init))
     }
 }
@@ -147,9 +155,10 @@ struct MarkAllReadIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let model = try await IntentSupport.model()
-        model.inbox.sourceFilter = nil
-        await model.inbox.markAllRead()
+        try await IntentSupport.run { model in
+            model.inbox.sourceFilter = nil
+            await model.inbox.markAllRead()
+        }
         return .result(dialog: "Marked everything as read.")
     }
 }
@@ -161,12 +170,12 @@ struct LockIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard let model = AppDelegate.shared?.model else { throw IntentError.notReady }
-        guard model.canLock else {
-            if model.needsPassphrase { return .result() }
+        guard let configs = AppDelegate.shared?.configs else { throw IntentError.notReady }
+        guard configs.canLock else {
+            if configs.models.contains(where: { configs.isLocked($0) }) { return .result() }
             throw IntentError.message(String(localized: "Youpdated can only lock when its config or history is encrypted."))
         }
-        await model.lock()
+        await configs.lockAll()
         return .result()
     }
 }

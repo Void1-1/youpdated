@@ -8,6 +8,9 @@ namespace Youpdated.Core.ViewModels;
 /// <summary>A Following row: target, latest version, or date of latest post from <c>targets.list</c></summary>
 public sealed record FollowingRow(Target Target, string? AppVersion = null)
 {
+    /// <summary>The config it's in</summary>
+    public AppViewModel? App { get; init; }
+
     public string Display => Target.Display;
 
     /// <summary>The newest version for the app update</summary>
@@ -49,7 +52,8 @@ public sealed record FollowingLayout(FollowingRow? Starred, bool SelfMissing, IR
 public static class FollowingBuilder
 {
     public static FollowingLayout Build(
-        IEnumerable<Target> targets, string? filter, InstalledVersion appVersion, string browsers = "Browsers")
+        IEnumerable<Target> targets, string? filter, InstalledVersion appVersion, string browsers = "Browsers",
+        AppViewModel? app = null)
     {
         var all = targets.ToList();
         var starred = all.FirstOrDefault(target => target.Starred);
@@ -60,13 +64,13 @@ public static class FollowingBuilder
             .Select(group => new FollowingGroup(group.Key,
             [
                 .. group.OrderBy(target => target.Display, StringComparer.CurrentCultureIgnoreCase)
-                    .Select(target => new FollowingRow(target)),
+                    .Select(target => new FollowingRow(target) { App = app }),
             ]))
             .ToList();
 
         // The starred row shows the version that's running
         var starredRow = starred is not null && Matches(starred, filter, browsers)
-            ? new FollowingRow(starred, appVersion.Display)
+            ? new FollowingRow(starred, appVersion.Display) { App = app }
             : null;
         return new FollowingLayout(starredRow, starred is null, groups);
     }
@@ -125,6 +129,8 @@ public sealed partial class FollowingViewModel : ObservableObject
         };
     }
 
+    internal AppViewModel? App { get; init; }
+
     public string BrowsersLabel { get; set; } = "Browsers";
 
     public event Action<Target>? ShowInUpdates;
@@ -164,7 +170,7 @@ public sealed partial class FollowingViewModel : ObservableObject
 
     private void Rebuild()
     {
-        Layout = FollowingBuilder.Build(_sources.Targets, Filter, _appVersion, BrowsersLabel);
+        Layout = FollowingBuilder.Build(_sources.Targets, Filter, _appVersion, BrowsersLabel, App);
         OnPropertyChanged(nameof(NothingFollowed));
     }
 }

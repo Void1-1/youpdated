@@ -1,0 +1,44 @@
+{
+  "description": "Merge a config and delete it",
+  "request": {
+    "id": 209,
+    "op": "configs.merge",
+    "from": [
+      {
+        "name": "work"
+      }
+    ],
+    "delete": true
+  },
+  "events": [],
+  "reply": {
+    "id": 209,
+    "ok": true,
+    "merged": [
+      {
+        "name": "work",
+        "added": [
+          {
+            "source": "npm",
+            "entry": "react"
+          },
+          {
+            "source": "git",
+            "entry": "{repo: python/cpython, ignore: [prerelease]}"
+          }
+        ],
+        "skipped": [
+          {
+            "source": "pypi",
+            "entry": "rich"
+          }
+        ],
+        "settings": [],
+        "plaintext": false,
+        "proxy": false,
+        "deleted": true,
+        "delete_error": null
+      }
+    ]
+  }
+}

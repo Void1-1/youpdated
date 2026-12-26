@@ -57,7 +57,7 @@
             "io_error",
             "unreachable",
             "proxy_unreachable",
-            "user_agent_unconfirmed",
+            "user_agent_unconfirmed", "config_locked", "plaintext_unconfirmed",
             "notify_failed",
             "internal"
           ]
@@ -303,7 +303,7 @@
         "contributor_icons": {
           "type": "boolean",
           "default": false,
-          "description": "`avatar.get` fetches the apps' contributors' GitHub pictures while this and `show_icons` are on. Turning it off forgets them. Missing from older engines"
+          "description": "`avatar.get` fetches the apps' contributors' GitHub pictures while this is on. Setting `show_icons` sets it to the same, unless the patch sets it too. Turning it off forgets them. Missing from older engines"
         }
       }
     },
@@ -1268,7 +1268,7 @@
       "required": ["icon"],
       "properties": {
         "icon": {
-          "description": "null if `show_icons` or `contributor_icons` is off, or if it couldn't be fetched",
+          "description": "null if `contributor_icons` is off, or if it couldn't be fetched",
           "oneOf": [{ "$ref": "#/$defs/Icon" }, { "type": "null" }]
         }
       }
@@ -1338,6 +1338,154 @@
         "config_path": { "type": "string" },
         "created": { "type": "boolean" },
         "self_watch_added": { "type": "boolean" }
+      }
+    },
+
+    "ConfigInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "exists", "encrypted", "default", "config_path", "history_path", "error"],
+      "properties": {
+        "name": { "type": "string", "description": "Lowercase, as the CLI's `-c` takes it" },
+        "exists": { "type": "boolean", "description": "False only for `default`, before it's created" },
+        "encrypted": { "type": "boolean" },
+        "default": { "type": "boolean", "description": "It's the one used by default. Not the same as being named `default`" },
+        "config_path": { "type": "string" },
+        "history_path": { "type": "string" },
+        "error": { "type": ["string", "null"], "description": "Why it doesn't load" }
+      }
+    },
+
+    "configs.list.request": { "type": "object", "additionalProperties": false, "required": [], "properties": {} },
+    "configs.list.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["configs", "default", "default_error"],
+      "properties": {
+        "configs": { "type": "array", "items": { "$ref": "#/$defs/ConfigInfo" }, "description": "`default` first, then by name" },
+        "default": {
+          "type": ["string", "null"],
+          "description": "The default config's name"
+        },
+        "default_error": { "type": ["string", "null"], "description": "Why the default can't be used" }
+      }
+    },
+
+    "configs.set_default.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": { "name": { "type": "string", "description": "A config's name, like `work`" } }
+    },
+    "configs.set_default.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["default"],
+      "properties": { "default": { "type": "string", "description": "A config's name, like `work`" } }
+    },
+
+    "configs.rename.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "type": "string", "description": "A config's name, like `work`" },
+        "to": { "type": "string", "description": "Saved lowercase" }
+      }
+    },
+    "configs.rename.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": { "name": { "type": "string", "description": "A config's name, like `work`" } }
+    },
+
+    "configs.remove.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": { "name": { "type": "string", "description": "A config's name, like `work`" } }
+    },
+    "configs.remove.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["removed"],
+      "properties": { "removed": { "type": "string", "description": "A config's name, like `work`" } }
+    },
+
+    "configs.merge.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Merge other configs into this engine's",
+      "required": ["from"],
+      "properties": {
+        "from": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "`passphrase` or `key` for an encrypted one",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "description": "A config's name" },
+              "passphrase": { "type": "string", "minLength": 1 },
+              "key": { "type": "string", "description": "From `key.get`, instead of `passphrase`" }
+            }
+          }
+        },
+        "delete": { "type": "boolean", "default": false, "description": "Delete each merged config and its history afterward" },
+        "test": { "type": "boolean", "default": false, "description": "Reply with what would be merged without editing" },
+        "allow_plaintext": {
+          "type": "boolean",
+          "default": false,
+          "description": "The user confirmed writing an encrypted config into this unencrypted one"
+        }
+      }
+    },
+    "configs.merge.reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["merged"],
+      "properties": { "merged": { "type": "array", "items": { "$ref": "#/$defs/MergedConfig" } } }
+    },
+
+    "MergedEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "entry"],
+      "properties": {
+        "source": { "type": "string" },
+        "entry": { "type": "string", "description": "A value, or a mapping on one line" }
+      }
+    },
+    "MergedConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "added", "skipped", "settings", "plaintext", "proxy", "deleted", "delete_error"],
+      "properties": {
+        "name": { "type": "string", "description": "A config's name" },
+        "added": { "type": "array", "items": { "$ref": "#/$defs/MergedEntry" } },
+        "skipped": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/MergedEntry" },
+          "description": "Already followed: the rules it has here are kept"
+        },
+        "settings": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Names of its settings that differ and aren't merged, like `privacy.proxy`"
+        },
+        "plaintext": { "type": "boolean", "description": "It's encrypted and this engine's config isn't" },
+        "proxy": {
+          "type": "boolean",
+          "description": "It uses a proxy this engine's config doesn't, so what it follows is checked differently afterwards"
+        },
+        "deleted": { "type": "boolean" },
+        "delete_error": {
+          "type": ["string", "null"],
+          "description": "Why some of its files are still there. It was still merged"
+        }
       }
     },
 

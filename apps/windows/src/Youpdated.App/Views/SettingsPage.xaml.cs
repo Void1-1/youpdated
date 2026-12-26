@@ -7,6 +7,8 @@ using Windows.System;
 using CommunityToolkit.WinUI.Controls;
 using Youpdated.App.Platform;
 using Youpdated.Core.Contract;
+using Youpdated.Core.Engine;
+using Youpdated.Core.Platform;
 using Youpdated.Core.ViewModels;
 
 namespace Youpdated.App.Views;
@@ -19,6 +21,36 @@ public sealed partial class SettingsPage : Page
     {
         InitializeComponent();
         SourceCard.HeaderIcon = UpdateDialogs.GitHubIcon(16);
+        _oneHeading.Children.Add(Heading("OnlyFor"));
+        _oneHeading.Children.Add(_configPicker);
+        _allHeading.Margin = new Thickness(1, 24, 0, 0);
+        _closedCard.Content = _openButton;
+        _openButton.Click += (_, _) =>
+        {
+            if (_app is { } app)
+            {
+                AppController.Current?.Show(AppPage.Updates, app);
+            }
+        };
+        _configPicker.SelectionChanged += (_, _) =>
+        {
+            if (!_filling && _configPicker.SelectedItem is ComboBoxItem { Tag: AppViewModel app })
+            {
+                Attach(app);
+            }
+        };
+        _configList.NewConfigRequested += async () =>
+        {
+            if (XamlRoot is { } root && await ConfigDialogs.NewConfigAsync(root, _configs) is { } made)
+            {
+                Attach(made);
+            }
+        };
+        _configList.SettingsRequested += app =>
+        {
+            Attach(app);
+            _oneHeading.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
+        };
     }
 
     private void FillMadeBy()
@@ -35,6 +67,32 @@ public sealed partial class SettingsPage : Page
     private FeedViewModel? _feed;
 
     private AppViewModel? _app;
+
+    private ConfigsViewModel _configs = null!;
+
+    private readonly ConfigSettings _configList = new();
+    private readonly ComboBox _configPicker = new() { MinWidth = 160 };
+    private readonly StackPanel _oneHeading = new() { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(1, 24, 0, 0) };
+    private readonly TextBlock _allHeading = Heading("ForAllConfigs");
+    private readonly SettingsCard _closedCard = new();
+    private readonly Button _openButton = new();
+    private IconCache? _icons;
+    private bool? _arranged;
+    private List<(AppViewModel, ConfigName)> _picks = [];
+    private bool _refreshing;
+    private bool _turning;
+
+    public AppViewModel? Shown => _app;
+
+    private static TextBlock Heading(string key) => new()
+    {
+        Text = Text.Get(key),
+        Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
+    public static Visibility ShowsAutoLock(bool offered) =>
+        Bind.Show(AppController.Current?.Configs is { IsOn: true } configs ? configs.OffersLock : offered);
 
     public static string AppVersion(InstalledVersion version) => Text.Format("SettingsVersion", version.Display);
 
@@ -53,14 +111,36 @@ public sealed partial class SettingsPage : Page
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
-        var app = (AppViewModel)e.Parameter;
+        _configs = (ConfigsViewModel)e.Parameter;
+        _configs.Changed += RefreshSoon;
+        _configList.Attach(_configs);
+        Attach(_configs.Front);
+        _ = _configs.RefreshAsync();
+    }
+
+    private void Detach()
+    {
+        if (_app is not { } app)
+        {
+            return;
+        }
+        Settings.PropertyChanged -= OnSettingsChanged;
+        Settings.AskToConfirmUserAgent = null;
+        _icons!.Changed -= FillMadeBy;
+        _app = null;
+    }
+
+    private void Attach(AppViewModel app)
+    {
+        Detach();
         Settings = app.Settings;
         Settings.PropertyChanged += OnSettingsChanged;
         Settings.AskToConfirmUserAgent = () =>
             XamlRoot is { } root ? Dialogs.ConfirmUserAgentAsync(root) : Task.FromResult(false);
         _app = app;
         _feed = app.Feed;
-        app.Icons.Changed += FillMadeBy;
+        _icons = _configs.Primary.Icons;
+        _icons.Changed += FillMadeBy;
         FillMadeBy();
         Bindings.Update();
         _filling = true;
@@ -90,19 +170,228 @@ public sealed partial class SettingsPage : Page
         SyncNotify();
         ErrorBar.Show(NotifyErrorBar, Settings.NotifyError);
         SyncEncryptionExtra();
-        LoadNotify();
+        SyncConfigs();
+        if (app.IsReady)
+        {
+            LoadNotify();
+        }
+    }
+
+    private void RefreshSoon()
+    {
+        if (!_refreshing)
+        {
+            _refreshing = DispatcherQueue.TryEnqueue(() =>
+            {
+                _refreshing = false;
+                if (_app is not { } app)
+                {
+                    return;
+                }
+                if (!_configs.Models.Contains(app))
+                {
+                    Attach(_configs.Front);
+                }
+                else
+                {
+                    SyncConfigs();
+                }
+            });
+        }
+    }
+
+    private void Arrange(bool several)
+    {
+        if (_arranged == several)
+        {
+            return;
+        }
+        _arranged = several;
+        Body.Children.Clear();
+        foreach (var part in several
+            ? new UIElement[] { PageTitle, _configList, _oneHeading, _closedCard, ConfigPart, _allHeading, ViewPart, AppPart }
+            : [PageTitle, ViewPart, ConfigPart, AppPart])
+        {
+            Body.Children.Add(part);
+        }
+        ConfigCards.Children.Remove(WindowsNotificationsCard);
+        AppPart.Children.Remove(WindowsNotificationsCard);
+        PrivacyCards.Children.Remove(LockCards);
+        AppPart.Children.Remove(LockCards);
+        if (several)
+        {
+            AppPart.Children.Insert(0, WindowsNotificationsCard);
+            AppPart.Children.Insert(1, LockCards);
+        }
+        else
+        {
+            ConfigCards.Children.Insert(ConfigCards.Children.IndexOf(NotificationsCard) + 1, WindowsNotificationsCard);
+            PrivacyCards.Children.Insert(PrivacyCards.Children.IndexOf(RememberCard) + 1, LockCards);
+        }
+        IconsCard.Visibility = Bind.Show(several);
+        IconsExpander.Visibility = Bind.Hide(several);
+        CombinedCards.Visibility = Bind.Show(several);
+        ConfigLine.Visibility = Bind.Show(several);
+        ConfigCards.Margin = new Thickness(several ? 16 : 0, 0, 0, 0);
+        if (!several)
+        {
+            ConfigPart.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void SyncConfigs()
+    {
+        if (_app is not { } app)
+        {
+            return;
+        }
+        var on = _configs.IsOn;
+        Arrange(on);
+        _filling = true;
+        MultipleConfigsCard.Visibility = Bind.Show(_configs.IsAvailable);
+        if (!_turning)
+        {
+            MultipleConfigsSwitch.IsOn = on;
+        }
+        var others = _configs.Configs.Where(info => info is { Exists: true, Default: false })
+            .Select(info => ConfigName.Parse(info.Name)?.Display ?? info.Name).ToList();
+        MultipleConfigsCard.Description = on ? Text.Get("MultipleConfigsOn")
+            : others.Count == 0 ? Text.Get("MultipleConfigsNone")
+            : Text.Format("MultipleConfigsOthers", Text.List(others));
+        DefaultConfigCard.Visibility = Bind.Show(!on && _configs.DefaultError is not null);
+        DefaultConfigCard.Description = _configs.DefaultError ?? "";
+        var names = _configs.Configs.Where(info => info.Exists).Select(info => ConfigName.Parse(info.Name)).OfType<ConfigName>()
+            .Append(ConfigName.Default).Distinct().Order().ToList();
+        if (!names.SequenceEqual(DefaultConfigBox.Items.Select(item => (ConfigName)((ComboBoxItem)item).Tag)))
+        {
+            DefaultConfigBox.Items.Clear();
+            foreach (var name in names)
+            {
+                DefaultConfigBox.Items.Add(new ComboBoxItem { Content = name.Display, Tag = name });
+            }
+        }
+
+        var watching = _configs.Models.Any(model => model is { IsReady: true, Settings.WatchingSelf: true });
+        UpdatesCard.Description = UpdateStatus(watching);
+        WatchSelfButton.Visibility = Bind.Show(!watching && _configs.Primary is { IsReady: true, Settings.OffersWatchSelf: true });
+        WatchSelfButton.Content = on
+            ? Text.Format(_configs.Primary.ConfigName == ConfigName.Default ? "SelfWatchIn" : "SelfWatchInDefault", _configs.DefaultTitle)
+            : Text.Get("SettingsWatchSelf/Content");
+        LockCards.Visibility = ShowsAutoLock(Settings.OffersAutoLock);
+        if (on)
+        {
+            _configList.Sync();
+            var picks = _configs.Models.Select(model => (model, model.ConfigName)).ToList();
+            if (!picks.SequenceEqual(_picks))
+            {
+                _configPicker.Items.Clear();
+            }
+            foreach (var model in _configPicker.Items.Count > 0 ? [] : _configs.Models)
+            {
+                _configPicker.Items.Add(new ComboBoxItem
+                {
+                    Tag = model,
+                    Content = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 8,
+                        Children = { new ConfigBadge(model.ConfigName, 18), new TextBlock { Text = model.ConfigName.Display } },
+                    },
+                });
+            }
+            _picks = picks;
+            _configPicker.SelectedIndex = _configs.Models.ToList().IndexOf(app);
+            var title = app.ConfigName.Display;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_configPicker, Text.Format("SettingsForNamed", title));
+            ConfigLine.Background = ConfigBadge.Brush(app.ConfigName);
+            var open = app.IsReady;
+            ConfigPart.Visibility = Bind.Show(open);
+            _closedCard.Visibility = Bind.Hide(open);
+            _closedCard.Header = Text.Format(_configs.IsLocked(app) ? "ConfigLockedSettings" : "ConfigClosedSettings", title);
+            _openButton.Content = Text.Format("ConfigOpenMore", title);
+            Fill(TabDetailBox, _configs.Preferences.TabDetail,
+                [(TabDetail.Updates, "TabDetailUpdates"), (TabDetail.Count, "TabDetailCount"),
+                    (TabDetail.Shortcut, "TabDetailShortcut"), (TabDetail.None, "TabDetailNone")]);
+            ShowCombinedSwitch.IsOn = _configs.Preferences.ShowsCombined;
+            ContributorsAllSwitch.IsOn = _configs.FetchesContributorPictures;
+            ContributorsAllCard.IsEnabled = _configs.Primary.IsReady;
+        }
+        _filling = false;
+    }
+
+    private void OnTabDetailChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_filling && TabDetailBox.SelectedItem is ComboBoxItem { Tag: TabDetail detail })
+        {
+            _configs.Preferences.TabDetail = detail;
+        }
+    }
+
+    private void OnShowCombinedToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_filling)
+        {
+            _configs.Preferences.ShowsCombined = ShowCombinedSwitch.IsOn;
+        }
+    }
+
+    private async void OnContributorsAllToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_filling)
+        {
+            await _configs.SetFetchesContributorPicturesAsync(ContributorsAllSwitch.IsOn);
+        }
+    }
+
+    private async void OnMultipleConfigsToggled(object sender, RoutedEventArgs e)
+    {
+        if (_filling || _turning || MultipleConfigsSwitch.IsOn == _configs.IsOn)
+        {
+            return;
+        }
+        _turning = true;
+        MultipleConfigsSwitch.IsEnabled = false;
+        try
+        {
+            if (MultipleConfigsSwitch.IsOn)
+            {
+                await _configs.TurnOnAsync();
+            }
+            else if (XamlRoot is { } root)
+            {
+                await ConfigDialogs.TurnOffAsync(root, _configs);
+            }
+        }
+        finally
+        {
+            _turning = false;
+            MultipleConfigsSwitch.IsEnabled = true;
+        }
+        SyncConfigs();
+    }
+
+    private async void OnDefaultChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (_filling || DefaultConfigBox.SelectedItem is not ComboBoxItem { Tag: ConfigName name })
+        {
+            return;
+        }
+        try
+        {
+            await _configs.MakeDefaultAsync(name);
+        }
+        catch (Exception exc) when (exc is ConfigChangeException or EngineException or EngineUnavailableException or EngineExitedException)
+        {
+            DefaultConfigCard.Description = exc.Message;
+        }
     }
 
     private async void LoadNotify() => await Settings.LoadNotifyAsync();
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
-        Settings.PropertyChanged -= OnSettingsChanged;
-        Settings.AskToConfirmUserAgent = null;
-        if (_app is { } app)
-        {
-            app.Icons.Changed -= FillMadeBy;
-        }
+        _configs.Changed -= RefreshSoon;
+        Detach();
         base.OnNavigatedFrom(e);
     }
 
@@ -123,6 +412,10 @@ public sealed partial class SettingsPage : Page
         if (e.PropertyName is nameof(SettingsViewModel.NeedsEncryptionExtra))
         {
             SyncEncryptionExtra();
+        }
+        if (e.PropertyName is nameof(SettingsViewModel.WatchingSelf) or nameof(SettingsViewModel.OffersWatchSelf) or nameof(SettingsViewModel.OffersAutoLock))
+        {
+            RefreshSoon();
         }
         if (e.PropertyName is nameof(SettingsViewModel.HideSelfWatchSuggestions))
         {
@@ -419,13 +712,13 @@ public sealed partial class SettingsPage : Page
     private void OnSourceCode(object sender, RoutedEventArgs e) =>
         new Shell().OpenUrl("https://github.com/" + AppUpdate.Repository);
 
-    private async void OnWatchSelf(object sender, RoutedEventArgs e) => await Settings.WatchSelfAsync();
+    private async void OnWatchSelf(object sender, RoutedEventArgs e) => await _configs.Primary.Settings.WatchSelfAsync();
 
     /// <summary>Clears the Run key, youpdated://, notifications, and the passphrase; optionally data too</summary>
     private async void OnRemoveFromPc(object sender, RoutedEventArgs e)
     {
         if (XamlRoot is not { } root || AppController.Current is not { } controller
-            || await Dialogs.RemoveFromThisPcAsync(root) is not { } alsoData)
+            || await Dialogs.RemoveFromThisPcAsync(root, _configs.HasSeveral) is not { } alsoData)
         {
             return;
         }

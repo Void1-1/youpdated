@@ -10,14 +10,14 @@ public sealed partial class InboxViewModel : ObservableObject
 {
     private readonly EngineClient _engine;
     private readonly IShell _shell;
-    private readonly INotificationPresenter _notifications;
+    private readonly Action<IReadOnlyCollection<string>> _withdraw;
     private List<InboxItem> _items = [];
 
-    public InboxViewModel(EngineClient engine, IShell shell, INotificationPresenter notifications)
+    public InboxViewModel(EngineClient engine, IShell shell, Action<IReadOnlyCollection<string>> withdraw)
     {
         _engine = engine;
         _shell = shell;
-        _notifications = notifications;
+        _withdraw = withdraw;
     }
 
     public event Action<int>? UnreadChanged;
@@ -139,7 +139,7 @@ public sealed partial class InboxViewModel : ObservableObject
         {
             var reply = await _engine.InboxMarkAllAsync(read: true, source);
             var changed = _items.Where(item => !item.Read && (source is null || item.Source == source)).ToList();
-            _notifications.Remove([.. changed.Select(item => item.Id)]);
+            _withdraw([.. changed.Select(item => item.Id)]);
             _items = [.. _items.Select(item => source is null || item.Source == source ? item with { Read = true } : item)];
             SetUnread(reply.Unread);
             Changed(refreshed: false);
@@ -163,7 +163,7 @@ public sealed partial class InboxViewModel : ObservableObject
             var reply = await _engine.InboxMarkAsync(ids, read);
             if (read)
             {
-                _notifications.Remove(ids);
+                _withdraw(ids);
             }
             var marked = ids.ToHashSet();
             _items = [.. _items.Select(item => marked.Contains(item.Id) ? item with { Read = read } : item)];
@@ -188,7 +188,7 @@ public sealed partial class InboxViewModel : ObservableObject
         try
         {
             var reply = await _engine.InboxDeleteAsync(ids);
-            _notifications.Remove(ids);
+            _withdraw(ids);
             var deleted = ids.ToHashSet();
             _items = [.. _items.Where(item => !deleted.Contains(item.Id))];
             SetUnread(reply.Unread);
@@ -226,7 +226,7 @@ public sealed partial class InboxViewModel : ObservableObject
             var reply = await _engine.InboxSnoozeAsync(ids, minutes);
             var snoozed = ids.ToHashSet();
             _items = [.. _items.Select(item => snoozed.Contains(item.Id) ? item with { SnoozedUntil = reply.Until } : item)];
-            _notifications.Remove(ids);
+            _withdraw(ids);
             Changed(refreshed: false);
             return true;
         }

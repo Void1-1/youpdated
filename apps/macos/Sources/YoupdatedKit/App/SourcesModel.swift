@@ -276,6 +276,15 @@ public final class SourcesModel {
         }
     }
 
+    public func importAll(_ input: ImportInput) async -> Bool {
+        await previewImport(input)
+        guard case .ready(_, let preview) = importing, preview.count > 0 else { return false }
+        await confirmImport()
+        guard case .done = importing else { return false }
+        resetImport()
+        return true
+    }
+
     public func resetImport() {
         importing = .idle
     }

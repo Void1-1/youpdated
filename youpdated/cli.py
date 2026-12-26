@@ -11,7 +11,7 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,9 +32,9 @@ from rich.progress import (
 from rich.segment import ControlType, Segment
 from rich.table import Column
 
-from . import __version__, apptraces, crypto, extras, keystore, notify, preview
+from . import __version__, apptraces, configs, crypto, extras, keystore, merging, notify, preview
 from .cleanup import Trace, find_package, find_traces, forget_keys, remove_package, remove_traces, setup_keys
-from .configs import CONFIG_ENV, Selected, check_name, chosen, named, select
+from .configs import CONFIG_ENV, check_name, chosen, looks_like_name, named, select, without_name
 from .config import (
     INIT_CONFIG,
     FAST_MODE_WARNING,
@@ -47,7 +47,7 @@ from .config import (
     ConfigError,
     DEFAULT_NAME,
     default_config_path,
-    default_state_path,
+    default_name,
     find_config,
     named_config_path,
     named_state_path,
@@ -55,6 +55,7 @@ from .config import (
     names_itself_privately,
     parse_config_text,
     parse_installed,
+    project_config,
     read_config_text,
     require_config,
     split_command,
@@ -85,7 +86,7 @@ from .render import json_out, rss_out, terminal
 from .render import targets as targets_out
 from .runner import WORKER_PREFIX, build_targets, parse_since, record, rule_warnings, run
 from .sources.base import ConfigEntryError
-from .state import LAST_RUN_CLIENT, State, StateError, lock_path, stamp, state_lock
+from .state import LAST_RUN_CLIENT, State, StateError, stamp, state_lock
 from .versions import newer_than, release
 
 
@@ -361,7 +362,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     configs = sub.add_parser(
         "configs",
-        help="list or remove configs",
+        help="list, rename, merge, or remove configs, or choose the default",
         description="With no action, list every config. Pick one on any command with -c NAME.",
     )
     configs.add_argument("--json", action="store_true", help="emit JSON to stdout")
@@ -374,6 +375,29 @@ def build_parser() -> argparse.ArgumentParser:
     remove_config.add_argument(
         "--test", action="store_true", help="list what would be deleted without deleting"
     )
+    set_default = actions.add_parser(
+        "set-default", help="choose the default config, here and in the desktop apps",
+    )
+    set_default.add_argument("name", metavar="NAME", help="the config to use")
+    rename_config = actions.add_parser("rename", help="rename a config and its history")
+    rename_config.add_argument("old", metavar="OLD", help="the config to rename")
+    rename_config.add_argument("new", metavar="NEW", help="its new name")
+    rename_config.add_argument("-y", "--yes", action="store_true", help="skip confirmation")
+    rename_config.add_argument("--test", action="store_true", help="show what would be renamed without renaming")
+    merge_configs = actions.add_parser(
+        "merge",
+        help="add what configs follow, and their histories, to another",
+        description="Adds what each config follows, with its rules and history, to another config. That config's settings and rules are kept.",
+    )
+    merge_configs.add_argument("names", nargs="+", metavar="NAME", help="a config to merge")
+    merge_configs.add_argument("--into", metavar="NAME", help="the config to add to (default: the default config)")
+    merge_configs.add_argument("--delete", action="store_true", help="delete the merged configs afterward")
+    merge_configs.add_argument(
+        "--decrypt", action="store_true",
+        help="allow merging an encrypted config into one that isn't encrypted",
+    )
+    merge_configs.add_argument("-y", "--yes", action="store_true", help="skip confirmation")
+    merge_configs.add_argument("--test", action="store_true", help="show what would be merged without merging")
 
     uninstall = sub.add_parser(
         "uninstall",
@@ -1499,11 +1523,15 @@ def cmd_init(args: argparse.Namespace, console: Console) -> int:
     # NAME is only ever a name, where -c can be a path
     selected = select(check_name(args.name) if args.name else args.config, create=True)
     path = selected.config or default_config_path()
+    try:
+        plain = default_name()
+    except ConfigError:
+        plain = DEFAULT_NAME
     if path.exists() and not args.force:
         console.print(f"[yellow]{escape(str(path))} already exists.[/] Use --force to overwrite.")
         return 1
     # `-c NAME` on the next steps, unless it's the default
-    flag = f" -c {selected.name}" if selected.name not in (None, DEFAULT_NAME) else ""
+    flag = f" -c {selected.name}" if selected.name not in (None, plain) else ""
     if flag:
         console.print(
             f"[dim]`{escape(selected.name or '')}` has its own sources, settings, and history. "
@@ -1812,10 +1840,11 @@ def cmd_keystore(args: argparse.Namespace, console: Console) -> int:
     return 0
 
 
-def _config_row(name: str, path: Path | None, state_path: Path, selected: str | None) -> dict[str, Any]:
+def _config_row(name: str, selected: str | None) -> dict[str, Any]:
     """One config for `youpdated configs`. An encrypted config is counted only once unlocked"""
-    exists = path is not None and path.is_file()
-    encrypted = path is not None and exists and crypto.is_encrypted_file(path)
+    path = named_config_path(name)
+    exists = path.is_file()
+    encrypted = exists and crypto.is_encrypted_file(path)
     targets = error = None
     if exists and not encrypted:
         try:
@@ -1824,37 +1853,41 @@ def _config_row(name: str, path: Path | None, state_path: Path, selected: str | 
             error = str(exc)
     return {
         "name": name,
-        "config": str(path) if path is not None else None,
-        "history": str(state_path),
+        "config": str(path),
+        "history": str(named_state_path(name)),
         "exists": exists,
         "encrypted": encrypted,
         "targets": targets,
         "error": error,
         "selected": name == selected,
+        "default": configs.is_default(name),
     }
 
 
 def _selected_name() -> tuple[str | None, str | None]:
-    """The config $YOUPDATED_CONFIG picks"""
+    """The named config a command without `-c` uses"""
     value = chosen()
-    if value is None:
-        return DEFAULT_NAME, None
+    if value is None and project_config() is not None:
+        return None, None
     try:
         return select(value).name, None
     except ConfigError as exc:
-        return None, str(exc)
+        # The default always exists or can be created, but `$YOUPDATED_CONFIG=default` needs it to
+        return None, str(exc) if value is None else f"${CONFIG_ENV}: {exc}"
 
 
 def cmd_configs(args: argparse.Namespace, console: Console) -> int:
     if args.action in ("remove", "rm"):
         return cmd_configs_remove(args, console)
+    if args.action == "set-default":
+        return cmd_configs_set_default(args, console)
+    if args.action == "rename":
+        return cmd_configs_rename(args, console)
+    if args.action == "merge":
+        return cmd_configs_merge(args, console)
 
     selected, unusable = _selected_name()
-    rows = [_config_row(DEFAULT_NAME, find_config() or default_config_path(), default_state_path(), selected)]
-    rows += [
-        _config_row(name, named_config_path(name), named_state_path(name), selected)
-        for name in named()
-    ]
+    rows = [_config_row(name, selected) for name in (DEFAULT_NAME, *named())]
     if args.json:
         print(json.dumps({"configs": rows}, indent=2, ensure_ascii=False))
         return 0
@@ -1871,16 +1904,23 @@ def cmd_configs(args: argparse.Namespace, console: Console) -> int:
         else:
             detail = f"{row['targets']} target{'s' if row['targets'] != 1 else ''}"
         name = escape(row["name"].ljust(width))
-        console.print(f"{mark} [cyan]{name}[/]  {detail}")
-        console.print(f"    [dim]{escape(row['config'] or '')}[/]")
+        default = "  [dim]default config[/]" if row["default"] and len(rows) > 1 else ""
+        console.print(f"{mark} [cyan]{name}[/]  {detail}{default}")
+        console.print(f"    [dim]{escape(row['config'])}[/]")
         if row["error"] is not None:
             console.print(f"    [red]{escape(row['error'])}[/]")
     console.print()
     if unusable is not None:
-        console.print(f"[yellow]warning:[/] ${CONFIG_ENV}: {escape(unusable)}")
+        console.print(f"[yellow]warning:[/] {escape(unusable)}")
+    project = project_config()
+    if project is not None and chosen() is None:
+        console.print(
+            f"Commands run here use [bold]{escape(str(project))}[/] instead, with the history of `default`."
+        )
     console.print(
         f"[dim]Use one with -c NAME, or set ${CONFIG_ENV}. "
-        "Create one with `youpdated init NAME`.[/]"
+        "Create one with `youpdated init NAME`, and choose the default with "
+        "`youpdated configs set-default NAME`.[/]"
     )
     return 0
 
@@ -1955,46 +1995,152 @@ def cmd_extras_install(args: argparse.Namespace, console: Console) -> int:
 
 
 def cmd_configs_remove(args: argparse.Namespace, console: Console) -> int:
-    name = check_name(args.name)
-    if name == DEFAULT_NAME:
-        raise ConfigError(
-            "the default config is not removed here. Use `youpdated uninstall` to remove everything"
-        )
-    path = named_config_path(name)
-    if not path.is_file():
-        raise ConfigError(f"no config named `{name}`. See `youpdated configs`")
-    state_path = named_state_path(name)
-    traces = [
-        Trace(path, "config", "config file"),
-        Trace(state_path, "state", "history database"),
-        Trace(lock_path(state_path), "state", "history database lock"),
-    ]
-    traces = [trace for trace in traces if trace.exists]
+    name = configs.check_remove(args.name)
     console.print(f"[bold]This deletes config `{escape(name)}`:[/]\n")
-    for trace in traces:
+    for trace in configs.traces(name):
         console.print(f"  [yellow]{escape(str(trace.path))}[/] [dim]{trace.note}[/]")
     console.print()
+    was_default = configs.is_default(name)
+    if was_default:
+        console.print("[dim]It was the default config. The `default` config will be the default again.[/]")
     if args.test:
         console.print("[dim]--test: nothing was deleted.[/]")
         return 0
     if not _confirmed(console, args, f"Delete `{name}` and its history? [y/N] "):
         return 1
 
-    lock = lock_path(state_path)
-    key_ids = setup_keys(traces)
-    # A running check would write its history back
-    with state_lock(state_path) if state_path.is_file() else nullcontext():
-        removed, failed = remove_traces([t for t in traces if t.path != lock])
-    forget_keys(removed, failed, key_ids)
-    # Once released: the lock is taken again as it's deleted
-    _, failed_lock = remove_traces([Trace(lock, "state", "history database lock")])
-    failed += failed_lock
+    failed = configs.remove(name)
     for trace, why in failed:
         console.print(f"[red]could not delete[/] {escape(str(trace.path))}: {escape(why)}")
     if failed:
         return 1
     console.print(f"[green]Deleted[/] config `{escape(name)}` and its history.")
     return 0
+
+
+def _env_config_name() -> str | None:
+    """The name in $YOUPDATED_CONFIG, or None for a path or nothing"""
+    value = chosen()
+    if value is None or not looks_like_name(value):
+        return None
+    return value.strip().lower()
+
+
+def cmd_configs_set_default(args: argparse.Namespace, console: Console) -> int:
+    name = configs.set_default(args.name)
+    console.print(f"The [green]Default[/] config is now `{escape(name)}`.")
+    if chosen() is not None and _env_config_name() != name:
+        console.print(
+            f"[yellow]warning:[/] ${CONFIG_ENV} is set to {escape(chosen() or '')}, which wins over the default"
+        )
+    project = project_config()
+    if project is not None:
+        console.print(f"[yellow]warning:[/] {escape(str(project))} wins over the default here")
+    return 0
+
+
+def cmd_configs_rename(args: argparse.Namespace, console: Console) -> int:
+    old, new = configs.check_rename(args.old, args.new)
+    console.print(f"[bold]This renames config `{escape(old)}` to `{escape(new)}`:[/]\n")
+    paths = [(named_config_path(old), named_config_path(new)), (named_state_path(old), named_state_path(new))]
+    encrypted = any(crypto.is_encrypted_file(path) for path, _ in paths)
+    for before, after in paths:
+        if before.exists():
+            console.print(f"  [yellow]{escape(str(before))}[/]\n    [dim]to[/] {escape(str(after))}")
+    console.print()
+    if args.test:
+        console.print("[dim]--test: nothing was renamed.[/]")
+        return 0
+    if not _confirmed(console, args, f"Rename `{old}` to `{new}`? [y/N] "):
+        return 1
+    configs.rename(old, new)
+    console.print(f"[green]Renamed[/] `{escape(old)}` to `{escape(new)}`. Use it with -c {escape(new)}.")
+
+    if _env_config_name() == old:
+        console.print(f"[yellow]warning:[/] ${CONFIG_ENV} is still {escape(old)}, which no longer exists")
+    for variable in (crypto.passphrase_env, keystore.keyfile_env):
+        before, after = variable(old), variable(new)
+        if before != after and (os.environ.get(before) or (encrypted and variable is crypto.passphrase_env)):
+            console.print(
+                f"[yellow]warning:[/] ${before} no longer unlocks it. If you set it anywhere, rename it to ${after}"
+            )
+    return 0
+
+
+def cmd_configs_merge(args: argparse.Namespace, console: Console) -> int:
+    dest_name = configs.require(args.into) if args.into else default_name()
+    if not configs.exists(dest_name):
+        create = "youpdated init" if dest_name == DEFAULT_NAME else f"youpdated init {dest_name}"
+        raise ConfigError(f"no config named `{dest_name}` to merge into. Create it with `{create}`")
+    names = list(dict.fromkeys(configs.require(name) for name in args.names))
+    if dest_name in names:
+        raise ConfigError(f"`{dest_name}` can't be merged into itself. Pick another with --into NAME")
+    dest = merging.named_setup(dest_name)
+    sources = [merging.named_setup(name) for name in names]
+    for setup in (dest, *sources):
+        if setup.encrypted:
+            setup.unlocked = _unlock(setup.name, setup.config, setup.state)
+
+    found = merging.merge(dest, sources, delete=args.delete, test=True)
+    into = escape(dest_name)
+    for merged in found:
+        name = escape(merged.name)
+        console.print(
+            f"[bold]`{name}` into `{into}`:[/] {len(merged.added)} to add, "
+            f"{len(merged.skipped)} already followed, and its history"
+        )
+        for source, entry in merged.added:
+            console.print(f"  [green]+[/] [cyan]{escape(source)}[/] {escape(entry)}")
+        if merged.skipped:
+            console.print(f"  [dim]`{into}` keeps its own rules for the what it already follows.[/]")
+        if merged.settings:
+            console.print(f"  [dim]Not merged, as `{into}` has its own: {escape(', '.join(merged.settings))}[/]")
+        if merged.proxy:
+            console.print(
+                f"  [yellow]warning:[/] `{name}` uses a proxy that `{into}` doesn't. What it follows will be "
+                f"checked with `{into}`'s connection settings instead"
+            )
+    console.print()
+    exposed = [merged.name for merged in found if merged.plaintext]
+    # Its history can be encrypted beside a plain config file
+    plain = f"the config file of `{into}`" if dest.encrypted else f"`{into}`"
+    if exposed:
+        console.print(
+            f"[yellow]warning:[/] {escape(', '.join(f'`{name}`' for name in exposed))} "
+            f"{'is' if len(exposed) == 1 else 'are'} encrypted and {plain} isn't. Merging writes what "
+            f"{'it follows' if len(exposed) == 1 else 'they follow'}{'' if dest.encrypted else ' and the history'} "
+            f"to disk [bold]unencrypted[/]. "
+            f"To keep them encrypted, run `youpdated encrypt -c {into}` first.\n"
+        )
+    if args.delete:
+        console.print(f"Then it deletes {escape(', '.join(f'`{name}`' for name in names))}, with the history.\n")
+    if args.test:
+        console.print("[dim]--test: nothing was merged.[/]")
+        return 0
+    if exposed and args.yes and not args.decrypt:
+        raise ConfigError("--yes alone doesn't write an encrypted config unencrypted. Add --decrypt if that's intended")
+    listed = ", ".join(f"`{name}`" for name in names)
+    if not _confirmed(console, args, f"Merge {listed} into `{dest_name}`? [y/N] "):
+        return 1
+    if exposed and not args.decrypt:
+        console.print(f"[yellow]{plain[0].upper()}{plain[1:]} is not encrypted.[/]")
+        if _ask("Type `unencrypted` to write them there anyway: ") != "unencrypted":
+            console.print("[dim]Canceled. Nothing was merged.[/]")
+            return 1
+
+    done = merging.merge(dest, sources, allow_plaintext=bool(exposed), delete=args.delete)
+    added = sum(len(merged.added) for merged in done)
+    console.print(f"[green]Merged[/] {escape(listed)} into `{into}`: {added} added.")
+    code = 0
+    for merged in done:
+        for path, why in merged.failed:
+            console.print(f"[red]could not delete[/] {escape(path)}: {escape(why)}")
+            code = 1
+        if merged.deleted:
+            console.print(f"[green]Deleted[/] config `{escape(merged.name)}` and its history.")
+    if not args.delete:
+        console.print("[dim]The merged configs were kept. Delete one with `youpdated configs rm NAME`.[/]")
+    return code
 
 
 def _error_line(exc: Exception) -> str | None:
@@ -2021,10 +2167,10 @@ def cmd_check_all(args: argparse.Namespace, console: Console) -> int:
                 f"--all-configs can't take {flag}: it runs every config in turn. "
                 "Pick one with -c NAME for that"
             )
-    runs: list[Selected] = []
-    if find_config() is not None:
-        runs.append(Selected(None, default_state_path(), DEFAULT_NAME))
-    runs += [select(name) for name in named()]
+    first = without_name()
+    runs = [first] if find_config(first.config) is not None else []
+    names = [name for name in (DEFAULT_NAME, *named()) if name != first.name and configs.exists(name)]
+    runs += [select(name) for name in names]
     if not runs:
         raise ConfigError(
             "no config file found. Run `youpdated init` to create one at "

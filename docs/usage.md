@@ -82,6 +82,10 @@ youpdated init --force                 # rewrite the starter config
 youpdated init --encrypt               # starter config written encrypted from the start
 youpdated init work                    # a new named config
 youpdated configs                      # list configs, with what each watches
+youpdated configs set-default work     # use this config without -c, and in the desktop apps
+youpdated configs rename work office   # rename a config and its history
+youpdated configs merge office         # add what it follows, and its history, to the default config
+youpdated configs merge office --into other # merge into another named config
 youpdated configs rm work              # delete a named config and its history
 youpdated encrypt                      # lock the config and history behind a passphrase
 youpdated decrypt                      # convert them back to plain files
@@ -202,7 +206,7 @@ youpdated api status --json
 youpdated api inbox.list --json --params '{"unread": true}'
 ```
 
-Exits `0` when `ok`, `1` otherwise. An encrypted setup asks for the passphrase, or reads `$YOUPDATED_PASSPHRASE`. `--config` and `--state` pick other files by path. Named configs and `$YOUPDATED_CONFIG` don't apply to `api`.
+Exits `0` when `ok`, `1` otherwise. An encrypted setup asks for the passphrase, or reads `$YOUPDATED_PASSPHRASE`. `--config` and `--state` pick other files by path. Without them, it uses the [default config](configuration.md#the-default-config). `-c NAME` and `$YOUPDATED_CONFIG` don't apply to `api`.
 
 A scheduled CLI check and the app shouldn't both check: whichever runs first records items as seen, so anything a cron job finds never reaches the app's inbox.
 

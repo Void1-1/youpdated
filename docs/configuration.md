@@ -33,7 +33,7 @@ Four locations are checked when running, in the following order, and the first o
 1. `--config PATH` (or a config's name, see [below](#multiple-configs)), if you pass it
 2. `./youpdated.yaml` or `./youpdated.yml` in the current directory
 3. `youpdated.yaml` or `youpdated.yml` beside the tool: the root of a checkout you run from source, so its config works from any directory
-4. the per-user path in the table above
+4. the default config: the per-user path in the table above, unless you've [chosen another](#the-default-config)
 
 Use `youpdated init -c ./youpdated.yaml` if you'd rather keep the config in a project folder. Add `--force` to overwrite an existing file.
 
@@ -48,16 +48,38 @@ youpdated check -c work
 YOUPDATED_CONFIG=work youpdated check # or pick it for a shell or a scheduled job
 youpdated configs                   # list them
 youpdated check --all-configs       # the default, then every named config, in turn
+youpdated configs set-default work  # use it without -c, here and in the desktop apps
+youpdated configs rename work office
+youpdated configs merge office      # add what it follows, and its history, to the default config, use --into NAME for another config
 youpdated configs rm work           # delete it and its history
 ```
 
-Names are up to 32 lowercase letters, digits, `-`, and `_`. `-c` takes a name when the value has no `/`, `\`, or `.`, and a path otherwise. A name with no config of that name falls back to a file of that name. `-c` wins over `$YOUPDATED_CONFIG`, and `-c default` picks the default config, found as described above, even when the variable is set.
+Names are up to 32 lowercase letters, digits, `-`, and `_`. `-c` takes a name when the value has no `/`, `\`, or `.`, and a path otherwise. A name with no config of that name falls back to a file of that name. `-c` wins over `$YOUPDATED_CONFIG`, and `-c default` always means the config named `default`, even in a folder with its own `youpdated.yaml`.
 
-A config given by path (`-c ./other.yaml`) uses the default history. Pass `--state` to give it its own.
+A config without a name (`-c ./other.yaml`, or a project's `./youpdated.yaml`) uses the history of the config named `default`, whichever config is the default. Pass `--state` to give it its own.
 
 `check --all-configs` runs the default config, if there is one, and then each named config, each with its own settings and history. A config that fails to load or unlock is reported, and the rest still run. It can't be combined with `-c`, `--state`, `--json`, or `--rss`. To unlock several encrypted configs without a terminal, see [Encryption](encryption.md).
 
-The desktop apps use only the default config for now.
+### The default config
+
+The default config is the one used without `-c`, and the one the desktop apps show by default (they can also show the others, on [Mac](macos-app.md#multiple-configs) and [Windows](windows-app.md#multiple-configs)). It's the config named `default` unless you choose another with `youpdated configs set-default NAME`. Go back with `youpdated configs set-default default`. `youpdated configs` displays which it is.
+
+`-c`, `$YOUPDATED_CONFIG`, and a `youpdated.yaml` in the current directory all win over it. An app that's already open switches the next time it's launched. The choice is kept in a file named `default-config`, beside the `configs` folder. If the config it names is gone, commands without `-c` will stop with an error until you choose another.
+
+### Renaming a config
+
+`youpdated configs rename OLD NEW` renames the config's file and its history. The config named `default` can't be renamed, but another one can be made the default instead.
+
+A renamed config's variables will change with it: `YOUPDATED_PASSPHRASE_WORK` and `YOUPDATED_KEYFILE_WORK` become `YOUPDATED_PASSPHRASE_OFFICE` and `YOUPDATED_KEYFILE_OFFICE`, so update any scheduled job that sets them, or that uses `-c work`. A key saved in the OS keystore will keep working.
+
+### Merging configs
+
+`youpdated configs merge NAME...` adds what each config follows, and its history, to the default config, or to another with `--into NAME`. `--test` shows what it would do without making changes. The merged configs are kept unless you add `--delete`.
+
+- **Rules:** entries keep their `ignore:`, `versions:`, `titles:`, and `installed:`. Top-level `ignore:` and `versions:` rules that covered them are written onto each entry. The config merged into applies its own top-level rules to them too. If it already follows something, its rules and priority for that are kept.
+- **Settings** aren't merged, and the ones that differ are listed. If a merged config used a proxy, what it followed is checked with the other config's connection settings from then on.
+- **History:** anything unread in either config stays unread. Merging sends no notifications, and the next check doesn't report the same updates again.
+- **Encryption:** each config is unlocked with its own passphrase. Merging an encrypted config into an unencrypted one writes what it follows and its history **unencrypted**. That needs a second confirmation, or `--decrypt` with `--yes`. To keep them encrypted, run `youpdated encrypt` on the config you're merging into first.
 
 `youpdated edit` opens whichever one is used in your editor, so you don't need its path. See [`edit`](usage.md). To choose the editor, set `settings.editor` to a command (`code`, `vim -n`), a program's path, or (on macOS) an app's name or path (`TextEdit`, `/Applications/Zed.app`). It's used over `$VISUAL` and `$EDITOR`.
 

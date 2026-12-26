@@ -8,9 +8,13 @@
 
     <UserControl.Resources>
         <DataTemplate x:Key="HeaderTemplate" x:DataType="local:FeedHeader">
-            <TextBlock Text="{x:Bind Title}" Margin="4,16,0,8" CharacterSpacing="60"
-                       Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Grid>
+                <TextBlock Text="{x:Bind Title}" Margin="4,16,0,8" CharacterSpacing="60"
+                           Visibility="{x:Bind local:Bind.HideIf(App)}"
+                           Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <local:ConfigBadgeButton Titled="True" Size="20" App="{x:Bind App}" Margin="1,14,0,6" HorizontalAlignment="Left" />
+            </Grid>
         </DataTemplate>
         <DataTemplate x:Key="CardTemplate" x:DataType="vm:FeedCard">
             <local:FeedCardView Card="{x:Bind}" />

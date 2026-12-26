@@ -59,6 +59,11 @@
       "snapshot.write",
       "app.release",
       "config.init",
+      "configs.list",
+      "configs.set_default",
+      "configs.rename",
+      "configs.remove",
+      "configs.merge",
       "shutdown"
     ],
     "commit": null,

@@ -420,7 +420,7 @@ def avatar(engine, login: str = "Void1-1") -> dict | None:
 
 
 @respx.mock
-def test_contributor_pictures_wait_for_icons(engine):
+def test_contributor_pictures_wait_for_their_setting(engine):
     route = respx.get(AVATAR_URL).mock(return_value=httpx.Response(200, content=IMAGE))
     assert engine("settings.get")["settings"]["contributor_icons"] is False
     assert avatar(engine) is None
@@ -453,6 +453,17 @@ def test_a_contributor_picture_is_fetched_once_and_kept(engine, tmp_path):
         db.execute("UPDATE icons SET fetched_at=?", (stamp(datetime.now(timezone.utc) - timedelta(days=31)),))
     assert avatar(engine) == first
     assert route.call_count == 2
+
+
+@respx.mock
+def test_contributor_pictures_dont_need_show_icons(engine):
+    respx.get(AVATAR_URL).mock(return_value=httpx.Response(200, content=IMAGE))
+    engine("settings.set", settings={"contributor_icons": True})
+    assert avatar(engine) is not None
+
+    off = engine("settings.set", settings={"show_icons": False, "contributor_icons": True})["settings"]
+    assert off["contributor_icons"] is True
+    assert avatar(engine) is not None
 
 
 @respx.mock

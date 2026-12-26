@@ -15,6 +15,25 @@ internal static class Text
     public static string Format(string key, params object?[] args) =>
         string.Format(CultureInfo.CurrentCulture, Get(key), args);
 
+    /// <summary>"Games", "Games and Work", "Games, Home, and Work"</summary>
+    public static string List(IReadOnlyList<string> names) => names.Count switch
+    {
+        0 => "",
+        1 => names[0],
+        2 => Format("ListTwo", names[0], names[1]),
+        _ => Format("ListLast", string.Join(", ", names.SkipLast(1)), names[^1]),
+    };
+
+    public static string List(IEnumerable<AppViewModel> configs) => List([.. configs.Select(config => config.ConfigName.Display)]);
+
+    /// <summary>A button to watch Youpdated: says which config that's in, unless it's the one on screen</summary>
+    public static string WatchSelf(ConfigsViewModel configs, string plain)
+    {
+        var (primary, name) = (configs.Primary, configs.Primary.ConfigName);
+        return !configs.IsOn || (!configs.IsCombined && configs.Selected == primary) ? plain
+            : Format(name == ConfigName.Default ? "SelfWatchIn" : "SelfWatchInDefault", name.Display);
+    }
+
     /// <summary>"3 new updates", "1 new update"</summary>
     public static string NewUpdates(int count) =>
         count == 1 ? Get("NewUpdatesOne") : Format("NewUpdatesMany", count);
@@ -94,7 +113,7 @@ internal static class Text
         }
         if (preview.FetchError is { } error)
         {
-            return AppController.Current?.App.Connection == Core.Scheduling.Connection.Offline
+            return AppController.Current?.Configs.Front.Connection == Core.Scheduling.Connection.Offline
                 ? Get("FiltersOffline")
                 : Format("FiltersFetchFailed", error);
         }

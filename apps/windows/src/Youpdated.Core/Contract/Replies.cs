@@ -12,6 +12,17 @@ public sealed record KeyReply(string? Key, string? KeyId = null);
 /// <summary><c>encryption.enable</c>, <c>.change</c>, and <c>.disable</c></summary>
 public sealed record EncryptionReply(Encrypted Encrypted);
 
+/// <param name="Default">Also set when there's no config with that name, see <paramref name="DefaultError"/></param>
+public sealed record ConfigsReply(IReadOnlyList<ConfigInfo> Configs, string? Default, string? DefaultError);
+
+public sealed record DefaultConfigReply(string Default);
+
+public sealed record RenameConfigReply(string Name);
+
+public sealed record RemoveConfigReply(string Removed);
+
+public sealed record MergeReply(IReadOnlyList<MergedConfig> Merged);
+
 /// <param name="Locked">false when nothing is encrypted</param>
 public sealed record LockReply(bool Locked);
 

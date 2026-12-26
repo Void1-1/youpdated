@@ -56,7 +56,7 @@ Two rules: a directory is removed only if it is named `youpdated` and is empty o
 
 From the desktop apps, it removes:
 
-- **Mac:** the app's settings (`~/Library/Preferences/io.github.void1-1.Youpdated.plist`), its saved window positions and caches, the diagnostic log in `~/Library/Logs/Youpdated/`, and the passphrase saved in your keychain.
+- **Mac:** the app's settings (`~/Library/Preferences/io.github.void1-1.Youpdated.plist`), its saved window positions and caches, the diagnostic log in `~/Library/Logs/Youpdated/`, and the keys saved in your keychain, one for each encrypted config it remembers.
 - **Windows:** the app's settings and diagnostic log in `%LOCALAPPDATA%\youpdated\app\`, the Start menu shortcut, starting at sign-in, `youpdated://` links, the notification registration and its icon, and the passphrase saved in Credential Manager.
 
 Quit the app first. The app itself stays where you installed it, and `uninstall` prints that path after: drag `Youpdated.app` to the Trash, or delete the Windows app's folder. In the apps, **Settings → Advanced → Remove Youpdated from this Mac** and **Settings → Remove Youpdated from this PC** do the same, and also turn off starting at login. The Mac app can optionally move itself to the Trash when it's done.

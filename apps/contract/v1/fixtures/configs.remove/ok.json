@@ -1,0 +1,14 @@
+{
+  "description": "Delete a config and its history",
+  "request": {
+    "id": 207,
+    "op": "configs.remove",
+    "name": "work"
+  },
+  "events": [],
+  "reply": {
+    "id": 207,
+    "ok": true,
+    "removed": "work"
+  }
+}

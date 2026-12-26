@@ -61,7 +61,7 @@ public sealed partial class FeedCardView : UserControl
         set => SetValue(CardProperty, value);
     }
 
-    private static FeedViewModel? Feed => AppController.Current?.App.Feed;
+    private FeedViewModel? Feed => Card?.App?.Feed;
 
     protected override AutomationPeer OnCreateAutomationPeer() => new FeedCardPeer(this);
 
@@ -127,6 +127,8 @@ public sealed partial class FeedCardView : UserControl
         ToolTipService.SetToolTip(HighBell, Text.PriorityMeans(card.Priority));
         AutomationName(card);
 
+        ConfigButton.App = CompactConfigButton.App = card.ShowsConfig ? card.App : null;
+        CardIcon.App = CompactIcon.App = card.App;
         CardIcon.Target = card.Target;
         CardIcon.Display = card.Display;
         NameText.Text = card.Display;
@@ -153,10 +155,10 @@ public sealed partial class FeedCardView : UserControl
         }
     }
 
-    private static TimeStyle Times => Feed?.View.Times ?? TimeStyle.Relative;
+    private TimeStyle Times => Feed?.View.Times ?? TimeStyle.Relative;
 
     /// <summary>"GitHub · 2 hr ago · +2 more"; expanded, the full date and time</summary>
-    private static string Footer(FeedCard card, bool expanded)
+    private string Footer(FeedCard card, bool expanded)
     {
         var when = expanded ? Text.DateAndTime(card.When) : Text.When(card.When, Times);
         var footer = $"{Text.Label(card.Source, card.Target.Key)} · {when}";
@@ -172,7 +174,7 @@ public sealed partial class FeedCardView : UserControl
         FullNotesButton.Visibility = Bind.Show(notes.Clipped);
 
         AddLinksPanel.Children.Clear();
-        var followed = AppController.Current?.App.Sources.Targets ?? [];
+        var followed = card.App?.Sources.Targets ?? [];
         foreach (var link in card.Adds(Feed?.ShowsAddButtons == true))
         {
             AddLinksPanel.Children.Add(AddLinkRow(link, AddLinks.IsFollowed(link, followed)));
@@ -203,10 +205,10 @@ public sealed partial class FeedCardView : UserControl
     }
 
     /// <summary>An Add to Youpdated link in the notes: what it follows, and a Follow button</summary>
-    private static Grid AddLinkRow(AddLink link, bool followed)
+    private Grid AddLinkRow(AddLink link, bool followed)
     {
         FrameworkElement icon = link.Target is { } target
-            ? new IconView { Target = target, Display = link.Name, Size = 28 }
+            ? new IconView { App = Card?.App, Target = target, Display = link.Name, Size = 28 }
             : new AddToYoupdatedIcon { Width = 28, Height = 28 };
         icon.VerticalAlignment = VerticalAlignment.Center;
         var name = new TextBlock
@@ -246,7 +248,7 @@ public sealed partial class FeedCardView : UserControl
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(follow, Text.Format("CardFollowName", link.Name));
             follow.Click += async (_, _) =>
             {
-                if (AppController.Current?.App is { } app)
+                if (Card?.App is { } app)
                 {
                     await app.AddAsync(link.Value);
                 }
@@ -392,7 +394,7 @@ public sealed partial class FeedCardView : UserControl
     /// <summary>Open, Mark read / unread, Priority, Filters, Snooze 1 hour, Copy link, Show in Following, Delete, Stop following</summary>
     private void OnMenuOpening(object? sender, object e)
     {
-        if (sender is not MenuFlyout menu || Card is not { } card || Feed is not { } feed || AppController.Current?.App is not { } app)
+        if (sender is not MenuFlyout menu || Card is not { } card || Feed is not { } feed || card.App is not { } app)
         {
             return;
         }

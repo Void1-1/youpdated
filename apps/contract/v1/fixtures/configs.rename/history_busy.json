@@ -1,0 +1,18 @@
+{
+  "description": "A check is running on the config being renamed",
+  "request": {
+    "id": 206,
+    "op": "configs.rename",
+    "from": "work",
+    "to": "office"
+  },
+  "events": [],
+  "reply": {
+    "id": 206,
+    "ok": false,
+    "error": {
+      "code": "history_busy",
+      "message": "/Users/me/Library/Application Support/youpdated/history/work-state.sqlite3 is in use by another Youpdated run; try again once it finishes"
+    }
+  }
+}

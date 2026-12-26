@@ -333,19 +333,17 @@ public class IconTests
     }
 
     [Fact]
-    public async Task ContributorsPicturesComeWithIconsAndHaveTheirOwnSwitch()
+    public async Task ContributorsPicturesHaveTheirOwnSwitch()
     {
         var engine = new FakeEngine();
         await using var connection = new EngineConnection(engine);
         var cache = new IconCache(new EngineClient(connection));
 
-        cache.Configure(showIcons: false, contributorIcons: true);
-        Assert.Null(await cache.AvatarAsync("Void1-1"));
         cache.Configure(showIcons: true, contributorIcons: false);
         Assert.Null(await cache.AvatarAsync("Void1-1"));
         Assert.Empty(engine.RequestsFor("avatar.get"));
 
-        cache.Configure(showIcons: true, contributorIcons: true);
+        cache.Configure(showIcons: false, contributorIcons: true);
         Assert.NotNull(await cache.AvatarAsync("Void1-1"));
         await cache.AvatarAsync("Void1-1");
         Assert.Equal("Void1-1", engine.RequestsFor("avatar.get").Single()["github"]!.GetValue<string>());

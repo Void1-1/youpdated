@@ -228,6 +228,29 @@ public sealed record PendingItem(
     DateTimeOffset AddedAt,
     string? Error);
 
+/// <summary>A named config, from <c>configs.list</c></summary>
+public sealed record ConfigInfo(
+    string Name,
+    bool Exists,
+    bool Encrypted,
+    bool Default,
+    string ConfigPath,
+    string HistoryPath,
+    string? Error);
+
+public sealed record MergedEntry(string Source, string Entry);
+
+/// <summary>What <c>configs.merge</c> did with one config, or would do with <c>test</c></summary>
+public sealed record MergedConfig(
+    string Name,
+    IReadOnlyList<MergedEntry> Added,
+    IReadOnlyList<MergedEntry> Skipped,
+    IReadOnlyList<string> Settings,
+    bool Plaintext,
+    bool Proxy,
+    bool Deleted,
+    string? DeleteError);
+
 public sealed record Counts(int Targets, int Unread, int Problems);
 
 public sealed record SourceEntries(string Source, IReadOnlyList<string> Entries);
@@ -264,6 +287,8 @@ public static class ErrorCodes
     public const string Unreachable = "unreachable";
     public const string ProxyUnreachable = "proxy_unreachable";
     public const string UserAgentUnconfirmed = "user_agent_unconfirmed";
+    public const string ConfigLocked = "config_locked";
+    public const string PlaintextUnconfirmed = "plaintext_unconfirmed";
     public const string NotifyFailed = "notify_failed";
     public const string Internal = "internal";
 }

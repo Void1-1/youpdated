@@ -5,19 +5,21 @@ using Microsoft.UI.Dispatching;
 using Microsoft.Win32;
 using Youpdated.Core.Engine;
 using Youpdated.Core.Platform;
+using Youpdated.Core.ViewModels;
 
 namespace Youpdated.App.Platform;
 
-/// <summary>The setup's key in Credential Manager, as a generic credential for only this user</summary>
+/// <summary>Each config's key in Credential Manager, as a generic credential for only this user</summary>
 internal sealed class CredentialStore : ICredentialStore
 {
-    private const string KeyTarget = "Youpdated/key";
+    private static string KeyTarget(ConfigName config) =>
+        config == ConfigName.Default ? "Youpdated/key" : $"Youpdated/key/{config}";
 
-    public string? Read() => Read(KeyTarget);
+    public string? Read(ConfigName config) => Read(KeyTarget(config));
 
-    public void Write(string key) => Write(KeyTarget, key);
+    public void Write(string key, ConfigName config) => Write(KeyTarget(config), key);
 
-    public void Delete() => Delete(KeyTarget);
+    public void Delete(ConfigName config) => Delete(KeyTarget(config));
 
     private static string? Read(string target)
     {

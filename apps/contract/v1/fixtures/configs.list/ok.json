@@ -1,0 +1,43 @@
+{
+  "description": "Three configs, with `work` as the default",
+  "request": {
+    "id": 200,
+    "op": "configs.list"
+  },
+  "events": [],
+  "reply": {
+    "id": 200,
+    "ok": true,
+    "configs": [
+      {
+        "name": "default",
+        "exists": true,
+        "encrypted": false,
+        "default": false,
+        "config_path": "/Users/me/Library/Application Support/youpdated/configs/default.yaml",
+        "history_path": "/Users/me/Library/Application Support/youpdated/history/default-state.sqlite3",
+        "error": null
+      },
+      {
+        "name": "games",
+        "exists": true,
+        "encrypted": true,
+        "default": false,
+        "config_path": "/Users/me/Library/Application Support/youpdated/configs/games.yaml",
+        "history_path": "/Users/me/Library/Application Support/youpdated/history/games-state.sqlite3",
+        "error": null
+      },
+      {
+        "name": "work",
+        "exists": true,
+        "encrypted": false,
+        "default": true,
+        "config_path": "/Users/me/Library/Application Support/youpdated/configs/work.yaml",
+        "history_path": "/Users/me/Library/Application Support/youpdated/history/work-state.sqlite3",
+        "error": null
+      }
+    ],
+    "default": "work",
+    "default_error": null
+  }
+}

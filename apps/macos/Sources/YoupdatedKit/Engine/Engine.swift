@@ -16,6 +16,19 @@ public struct ClientInfo: Codable, Sendable {
     }
 }
 
+/// A config to merge
+public struct MergeSource: Encodable, Sendable, Hashable {
+    public var name: ConfigName
+    public var passphrase: String?
+    public var key: String?
+
+    public init(name: ConfigName, passphrase: String? = nil, key: String? = nil) {
+        self.name = name
+        self.passphrase = passphrase
+        self.key = key
+    }
+}
+
 /// Where `import.preview` and `import.apply` read
 public enum ImportInput: Sendable, Hashable {
     case path(String)
@@ -272,6 +285,31 @@ public struct Engine: Sendable {
         try await client.call("config.init", Params.ConfigInit(selfWatch: selfWatch))
     }
 
+    /// Every named config. Like the other `configs.*` ops, only when `hello.ops` has it
+    public func configs() async throws -> ConfigsReply {
+        try await client.call("configs.list")
+    }
+
+    public func setDefaultConfig(_ name: ConfigName) async throws -> DefaultConfigReply {
+        try await client.call("configs.set_default", Params.ConfigNamed(name: name))
+    }
+
+    public func renameConfig(_ old: ConfigName, to new: ConfigName) async throws -> RenameConfigReply {
+        try await client.call("configs.rename", Params.RenameConfig(from: old, to: new))
+    }
+
+    public func removeConfig(_ name: ConfigName) async throws -> RemoveConfigReply {
+        try await client.call("configs.remove", Params.ConfigNamed(name: name))
+    }
+
+    public func mergeConfigs(
+        _ sources: [MergeSource], delete: Bool = false, test: Bool = false, allowPlaintext: Bool = false
+    ) async throws -> MergeReply {
+        try await client.call(
+            "configs.merge",
+            Params.MergeConfigs(from: sources, delete: delete, test: test, allowPlaintext: allowPlaintext))
+    }
+
     /// Only when `hello.ops` has `icon.get`
     public func icon(source: String, key: String) async throws -> IconReply.Image? {
         let reply: IconReply = try await client.call("icon.get", Params.Icon(source: source, key: key))
@@ -446,4 +484,15 @@ enum Params {
     }
     struct Avatar: Encodable, Sendable { let github: String }
     struct ConfigInit: Encodable, Sendable { let selfWatch: Bool? }
+    struct ConfigNamed: Encodable, Sendable { let name: ConfigName }
+    struct RenameConfig: Encodable, Sendable {
+        let from: ConfigName
+        let to: ConfigName
+    }
+    struct MergeConfigs: Encodable, Sendable {
+        let from: [MergeSource]
+        let delete: Bool
+        let test: Bool
+        let allowPlaintext: Bool
+    }
 }

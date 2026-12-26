@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Youpdated.Core.Contract;
+using Youpdated.Core.ViewModels;
 
 namespace Youpdated.Core.Engine;
 
@@ -23,6 +24,25 @@ public sealed record InboxQuery(
     InboxSort Sort = InboxSort.Newest,
     int Limit = 100,
     string? Cursor = null);
+
+public sealed record MergeSource(ConfigName Name, string? Passphrase = null, string? Key = null)
+{
+    internal JsonObject ToJson()
+    {
+        var source = new JsonObject { ["name"] = Name.Value };
+        if (Passphrase is not null)
+        {
+            source["passphrase"] = Passphrase;
+        }
+        if (Key is not null)
+        {
+            source["key"] = Key;
+        }
+        return source;
+    }
+
+    public override string ToString() => Name.Value;
+}
 
 public abstract record ImportSource
 {
@@ -426,6 +446,32 @@ public sealed class EngineClient(IEngineChannel channel)
     public Task<ConfigInitReply> ConfigInitAsync(bool selfWatch = true, CancellationToken cancellationToken = default) =>
         channel.SendAsync("config.init", selfWatch ? null : new JsonObject { ["self_watch"] = false },
             ContractJson.Default.ConfigInitReply, cancellationToken);
+
+    public Task<ConfigsReply> ConfigsListAsync(CancellationToken cancellationToken = default) =>
+        channel.SendAsync("configs.list", null, ContractJson.Default.ConfigsReply, cancellationToken);
+
+    public Task<DefaultConfigReply> ConfigsSetDefaultAsync(ConfigName name, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("configs.set_default", new JsonObject { ["name"] = name.Value },
+            ContractJson.Default.DefaultConfigReply, cancellationToken);
+
+    public Task<RenameConfigReply> ConfigsRenameAsync(ConfigName from, ConfigName to, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("configs.rename", new JsonObject { ["from"] = from.Value, ["to"] = to.Value },
+            ContractJson.Default.RenameConfigReply, cancellationToken);
+
+    public Task<RemoveConfigReply> ConfigsRemoveAsync(ConfigName name, CancellationToken cancellationToken = default) =>
+        channel.SendAsync("configs.remove", new JsonObject { ["name"] = name.Value },
+            ContractJson.Default.RemoveConfigReply, cancellationToken);
+
+    public Task<MergeReply> ConfigsMergeAsync(
+        IReadOnlyList<MergeSource> from, bool delete = false, bool test = false, bool allowPlaintext = false,
+        CancellationToken cancellationToken = default) =>
+        channel.SendAsync("configs.merge", new JsonObject
+        {
+            ["from"] = new JsonArray([.. from.Select(source => (JsonNode?)source.ToJson())]),
+            ["delete"] = delete,
+            ["test"] = test,
+            ["allow_plaintext"] = allowPlaintext,
+        }, ContractJson.Default.MergeReply, cancellationToken);
 
     public Task<IconReply> IconGetAsync(TargetKey target, CancellationToken cancellationToken = default) =>
         channel.SendAsync("icon.get", new JsonObject { ["source"] = target.Source, ["key"] = target.Key },

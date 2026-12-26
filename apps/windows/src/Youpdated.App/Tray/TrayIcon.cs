@@ -1,9 +1,9 @@
-using System.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using H.NotifyIcon;
 using H.NotifyIcon.Core;
 using Microsoft.UI.Xaml.Controls;
 using Windows.UI.ViewManagement;
+using Youpdated.Core.Contract;
 using Youpdated.Core.Scheduling;
 using Youpdated.Core.ViewModels;
 
@@ -12,25 +12,29 @@ namespace Youpdated.App.Tray;
 /// <summary>Notification-area icon and menu</summary>
 internal sealed class TrayIcon : IDisposable
 {
-    private readonly AppViewModel _app;
-    private readonly Action<AppPage> _show;
+    private const int RowsEach = 3;
+
+    private readonly ConfigsViewModel _configs;
+    private readonly Action<AppPage, AppViewModel?> _show;
     private readonly Action _quit;
     private readonly TaskbarIcon _icon;
     private readonly UISettings _ui = new();
     private System.Drawing.Icon? _drawn;
+    private bool _refreshing;
+    private bool _disposed;
 
-    public TrayIcon(AppViewModel app, Action<AppPage> show, Action quit)
+    public TrayIcon(ConfigsViewModel configs, Action<AppPage, AppViewModel?> show, Action quit)
     {
-        _app = app;
+        _configs = configs;
         _show = show;
         _quit = quit;
         _icon = new TaskbarIcon
         {
             ContextMenuMode = ContextMenuMode.PopupMenu,
             NoLeftClickDelay = true,
-            LeftClickCommand = new RelayCommand(() => _show(AppPage.Updates)),
+            LeftClickCommand = new RelayCommand(() => _show(AppPage.Updates, null)),
         };
-        _app.PropertyChanged += OnChanged;
+        _configs.Changed += OnChanged;
         // Accent and theme changes redraw the icon
         _ui.ColorValuesChanged += (_, _) => _icon.DispatcherQueue.TryEnqueue(() =>
         {
@@ -44,47 +48,48 @@ internal sealed class TrayIcon : IDisposable
 
     public void Dispose()
     {
-        _app.PropertyChanged -= OnChanged;
+        _disposed = true;
+        _configs.Changed -= OnChanged;
         _icon.Dispose();
         _drawn?.Dispose();
     }
 
-    private void OnChanged(object? sender, PropertyChangedEventArgs args)
+    private AppViewModel App => _configs.Primary;
+
+    private void OnChanged()
     {
-        switch (args.PropertyName)
+        if (_refreshing)
         {
-            case nameof(AppViewModel.TrayState):
-            case nameof(AppViewModel.Unread):
-            case nameof(AppViewModel.IsLocked):
-            case nameof(AppViewModel.Connection):
+            return;
+        }
+        _refreshing = _icon.DispatcherQueue.TryEnqueue(() =>
+        {
+            _refreshing = false;
+            if (!_disposed)
+            {
                 Redraw();
                 RebuildMenu();
-                break;
-            case nameof(AppViewModel.RecentUnread):
-            case nameof(AppViewModel.AvailableUpdate):
-            case nameof(AppViewModel.OffersLock):
-                RebuildMenu();
-                break;
-        }
+            }
+        });
     }
 
     private void Redraw()
     {
         var accent = _ui.GetColorValue(UIColorType.Accent);
-        var icon = TrayIconRenderer.Render(
-            _app.TrayState, _app.Unread, System.Drawing.Color.FromArgb(accent.A, accent.R, accent.G, accent.B));
+        var (state, unread) = (_configs.TrayState, _configs.Unread);
+        var icon = TrayIconRenderer.Render(state, unread, System.Drawing.Color.FromArgb(accent.A, accent.R, accent.G, accent.B));
         _icon.UpdateIcon(icon);
         _drawn?.Dispose();
         _drawn = icon;
-        _icon.ToolTipText = _app.TrayState switch
+        _icon.ToolTipText = state switch
         {
             TrayState.Checking => Text.Get("TrayChecking"),
             TrayState.Locked => Text.Get("TrayLocked"),
             TrayState.Paused => Text.Get("TrayPaused"),
-            TrayState.Offline => Text.Get(_app.Connection == Connection.Offline ? "TrayOffline" : "TrayNoConnection"),
-            TrayState.Problems when _app.NeedsUserAgentConfirmation => Text.Get("TrayUserAgent"),
+            TrayState.Offline => Text.Get(_configs.Models.Any(app => app.Connection == Connection.Offline) ? "TrayOffline" : "TrayNoConnection"),
+            TrayState.Problems when _configs.Models.Any(app => app.NeedsUserAgentConfirmation) => Text.Get("TrayUserAgent"),
             TrayState.Problems => Text.Get("TrayProblems"),
-            _ when _app.Unread > 0 => Text.NewUpdates(_app.Unread),
+            _ when unread > 0 => Text.NewUpdates(unread),
             _ => "Youpdated",
         };
     }
@@ -93,75 +98,120 @@ internal sealed class TrayIcon : IDisposable
     private void RebuildMenu()
     {
         var menu = new MenuFlyout();
-        if (!_app.IsLocked && _app.Feed.Text.ConnectionText(_app.Connection) is { } connection)
+        if (_configs.IsOn)
+        {
+            foreach (var app in _configs.Models)
+            {
+                AddConfig(menu, app);
+            }
+        }
+        else
+        {
+            AddOnly(menu);
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
+
+        menu.Items.Add(Item(Text.Get("TrayOpen"), () => _show(AppPage.Updates, null)));
+        if (_configs.IsOn ? _configs.CanLock : App.OffersLock && !App.IsLocked)
+        {
+            var lockItem = Item(Text.Get(_configs.IsOn ? "TrayLockAll" : "TrayLock"), async () => await _configs.LockAllAsync());
+            lockItem.Icon = new FontIcon { Glyph = "\uE72E" };
+            lockItem.KeyboardAcceleratorTextOverride = "Ctrl+Shift+L";
+            menu.Items.Add(lockItem);
+        }
+        var unlocked = _configs.Models.Where(app => app.IsRunning && !app.IsLocked).ToList();
+        var check = Item(Text.Get(_configs.IsOn ? "TrayCheckAll" : "TrayCheckNow"), async () => await _configs.CheckAllAsync());
+        check.IsEnabled = unlocked.Any(app => !app.IsChecking);
+        menu.Items.Add(check);
+        if (_configs.Models.Any(app => app.IsRunning && app.Scheduler.IsPaused))
+        {
+            menu.Items.Add(Item(Text.Get("TrayResume"), () => _configs.Pause(scheduler => scheduler.Resume())));
+        }
+        else
+        {
+            var pause = new MenuFlyoutSubItem { Text = Text.Get("TrayPause"), IsEnabled = unlocked.Count > 0 };
+            pause.Items.Add(Item(Text.Get("TrayPauseHour"), () => _configs.Pause(scheduler => scheduler.PauseFor(TimeSpan.FromHours(1)))));
+            pause.Items.Add(Item(Text.Get("TrayPauseTomorrow"), () => _configs.Pause(scheduler => scheduler.PauseUntilTomorrow())));
+            pause.Items.Add(Item(Text.Get("TrayPauseResumed"), () => _configs.Pause(scheduler => scheduler.PauseUntilResumed())));
+            menu.Items.Add(pause);
+        }
+        menu.Items.Add(new MenuFlyoutSeparator());
+
+        if (_configs.AvailableUpdate is { } found)
+        {
+            menu.Items.Add(Item(Text.UpdateAvailable(found.Update) + "…", () => found.Model.RequestUpdate(found.Update)));
+        }
+        menu.Items.Add(Item(Text.Get("TraySettings"), () => _show(AppPage.Settings, null)));
+        menu.Items.Add(Item(Text.Get("TrayQuit"), _quit));
+        _icon.ContextFlyout = menu;
+    }
+
+    private void AddOnly(MenuFlyout menu)
+    {
+        if (!App.IsLocked && App.Feed.Text.ConnectionText(App.Connection) is { } connection)
         {
             menu.Items.Add(new MenuFlyoutItem { Text = connection, IsEnabled = false });
         }
-        if (_app.IsLocked)
+        if (App.IsLocked)
         {
             menu.Items.Add(new MenuFlyoutItem { Text = Text.Get("TrayLocked"), IsEnabled = false });
-            menu.Items.Add(Item(Text.Get("TrayUnlock"), () => _show(AppPage.Updates)));
+            menu.Items.Add(Item(Text.Get("TrayUnlock"), () => _show(AppPage.Updates, null)));
         }
-        else if (_app.Unread > 0)
+        else if (App.Unread > 0)
         {
-            menu.Items.Add(new MenuFlyoutItem { Text = Text.NewUpdates(_app.Unread), IsEnabled = false });
-            foreach (var item in _app.RecentUnread)
-            {
-                var entry = new MenuFlyoutItem { Text = $"{item.Display}\t{item.Title}" };
-                entry.Click += async (_, _) => await _app.Inbox.OpenItemAsync(item);
-                menu.Items.Add(entry);
-            }
+            menu.Items.Add(new MenuFlyoutItem { Text = Text.NewUpdates(App.Unread), IsEnabled = false });
+            AddItems(menu, App, App.RecentUnread);
         }
         else
         {
             menu.Items.Add(new MenuFlyoutItem { Text = Text.Get("TrayNothingNew"), IsEnabled = false });
         }
-        menu.Items.Add(new MenuFlyoutSeparator());
+    }
 
-        menu.Items.Add(Item(Text.Get("TrayOpen"), () => _show(AppPage.Updates)));
-        if (_app.OffersLock && !_app.IsLocked)
+    private void AddConfig(MenuFlyout menu, AppViewModel app)
+    {
+        var name = app.ConfigName.Display;
+        if (_configs.IsLocked(app))
         {
-            menu.Items.Add(new MenuFlyoutItem
-            {
-                Text = Text.Get("TrayLock"),
-                Icon = new FontIcon { Glyph = "\uE72E" },
-                Command = _app.LockCommand,
-                KeyboardAcceleratorTextOverride = "Ctrl+Shift+L",
-            });
+            menu.Items.Add(new MenuFlyoutItem { Text = $"{name} · {Text.Get("TrayStateLocked")}", IsEnabled = false });
+            menu.Items.Add(Item(Text.Format("TrayUnlockNamed", name), () => _show(AppPage.Updates, app)));
         }
-        menu.Items.Add(new MenuFlyoutItem
+        else if (!app.IsRunning)
         {
-            Text = Text.Get("TrayCheckNow"),
-            Command = _app.CheckNowCommand,
-            IsEnabled = !_app.IsLocked && !_app.IsChecking,
-        });
-        if (_app.Scheduler.IsPaused)
-        {
-            menu.Items.Add(new MenuFlyoutItem { Text = Text.Get("TrayResume"), Command = _app.ResumeCommand });
+            menu.Items.Add(Item(Text.Format("ConfigOpenMore", name), () => _show(AppPage.Updates, app)));
         }
         else
         {
-            var pause = new MenuFlyoutSubItem { Text = Text.Get("TrayPause"), IsEnabled = !_app.IsLocked };
-            pause.Items.Add(new MenuFlyoutItem { Text = Text.Get("TrayPauseHour"), Command = _app.PauseForHourCommand });
-            pause.Items.Add(new MenuFlyoutItem { Text = Text.Get("TrayPauseTomorrow"), Command = _app.PauseUntilTomorrowCommand });
-            pause.Items.Add(new MenuFlyoutItem { Text = Text.Get("TrayPauseResumed"), Command = _app.PauseUntilResumedCommand });
-            menu.Items.Add(pause);
+            var state = app.TrayState switch
+            {
+                TrayState.Checking => Text.Get("TrayStateChecking"),
+                TrayState.Paused => Text.Get("TrayStatePaused"),
+                TrayState.Offline => Text.Get(app.Connection == Connection.Offline ? "TrayStateOffline" : "TrayStateNoConnection"),
+                TrayState.Problems => Text.Get("TrayStateProblems"),
+                _ when app.Unread > 0 => Text.NewUpdates(app.Unread),
+                _ => Text.Get("TrayStateNothing"),
+            };
+            menu.Items.Add(new MenuFlyoutItem { Text = $"{name} · {state}", IsEnabled = false });
+            AddItems(menu, app, app.RecentUnread.Take(RowsEach));
+            if (app.Problems.Any)
+            {
+                menu.Items.Add(Item(Text.Get("TrayShowProblems"), () => _show(AppPage.Problems, app)));
+            }
+            if (!_configs.HasTab(app))
+            {
+                menu.Items.Add(Item(Text.Format("ConfigOpenMore", name), () => _show(AppPage.Updates, app)));
+            }
         }
         menu.Items.Add(new MenuFlyoutSeparator());
-
-        if (_app.AvailableUpdate is { } update)
-        {
-            menu.Items.Add(Item(Text.UpdateAvailable(update) + "…", () => _app.RequestUpdate(update)));
-        }
-        menu.Items.Add(Item(Text.Get("TraySettings"), () => _show(AppPage.Settings)));
-        menu.Items.Add(Item(Text.Get("TrayQuit"), _quit));
-        _icon.ContextFlyout = menu;
     }
 
-    private static MenuFlyoutItem Item(string text, Action click)
+    private static void AddItems(MenuFlyout menu, AppViewModel app, IEnumerable<InboxItem> items)
     {
-        var item = new MenuFlyoutItem { Text = text };
-        item.Click += (_, _) => click();
-        return item;
+        foreach (var item in items)
+        {
+            menu.Items.Add(Item($"{item.Display}\t{item.Title}", async () => await app.Inbox.OpenItemAsync(item)));
+        }
     }
+
+    private static MenuFlyoutItem Item(string text, Action click) => new() { Text = text, Command = new RelayCommand(click) };
 }

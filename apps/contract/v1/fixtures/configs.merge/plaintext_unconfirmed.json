@@ -1,0 +1,22 @@
+{
+  "description": "An encrypted config into an unencrypted one, without `allow_plaintext`",
+  "request": {
+    "id": 213,
+    "op": "configs.merge",
+    "from": [
+      {
+        "name": "games",
+        "passphrase": "correct horse"
+      }
+    ]
+  },
+  "events": [],
+  "reply": {
+    "id": 213,
+    "ok": false,
+    "error": {
+      "code": "plaintext_unconfirmed",
+      "message": "`games` is encrypted and `default` isn't, so merging would write what it follows and the history unencrypted. Nothing was merged"
+    }
+  }
+}

@@ -162,7 +162,7 @@ public final class InboxModel {
             let reply = try await engine.markRead(read, ids: ids)
             app?.unread = reply.unread
             await app?.writeSnapshot()
-            if read { app?.platform.withdraw(itemIds: ids) }
+            if read { app?.withdraw(ids) }
         } catch {
             app?.report(error, doing: String(localized: "Couldn't change what's read."))
             await reload()
@@ -179,7 +179,7 @@ public final class InboxModel {
             let reply = try await engine.deleteItems(ids: ids)
             app?.unread = reply.unread
             await app?.writeSnapshot()
-            app?.platform.withdraw(itemIds: ids)
+            app?.withdraw(ids)
         } catch {
             app?.report(error, doing: String(localized: "Couldn't delete the update."))
             await reload()
@@ -200,7 +200,7 @@ public final class InboxModel {
             let reply = try await engine.markAll(read: true)
             app?.unread = reply.unread
             await app?.writeSnapshot()
-            app?.platform.withdraw(itemIds: ids)
+            app?.withdraw(ids)
         } catch {
             app?.report(error, doing: String(localized: "Couldn't mark everything read."))
             await reload()

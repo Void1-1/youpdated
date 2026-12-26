@@ -17,6 +17,7 @@ public sealed class PendingRowView : UserControl
         var icon = new IconView
         {
             Size = 24,
+            App = app,
             Target = new TargetKey(item.Source ?? "", item.Value),
             Display = item.Display,
             Opacity = 0.6,

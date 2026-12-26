@@ -18,6 +18,7 @@ let package = Package(
         .executableTarget(name: "YoupdatedDev", dependencies: ["YoupdatedKit", "YoupdatedUI"], path: "Sources/Youpdated"),
         .executableTarget(name: "YoupdatedScreens", dependencies: ["YoupdatedKit", "YoupdatedUI"], path: "Tools/YoupdatedScreens"),
         .testTarget(name: "YoupdatedKitTests", dependencies: ["YoupdatedKit"]),
+        .testTarget(name: "YoupdatedUITests", dependencies: ["YoupdatedKit", "YoupdatedUI"]),
     ],
     swiftLanguageModes: [.v6]
 )

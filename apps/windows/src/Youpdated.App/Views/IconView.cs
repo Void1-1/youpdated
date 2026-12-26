@@ -53,21 +53,46 @@ public sealed class IconView : Grid
         Layout();
         Loaded += (_, _) =>
         {
-            if (AppController.Current?.App.Icons is { } icons)
-            {
-                icons.Changed += Refresh;
-                icons.TargetChanged += OnTargetChanged;
-            }
+            Follow(App);
             Refresh();
         };
-        Unloaded += (_, _) =>
+        Unloaded += (_, _) => Follow(null);
+    }
+
+    private AppViewModel? _app;
+    private AppViewModel? _followed;
+
+    /// <summary>The config whose engine gets the icon. Set before <see cref="Target"/></summary>
+    public AppViewModel? App
+    {
+        get => _app ?? AppController.Current?.Configs.Front;
+        set
         {
-            if (AppController.Current?.App.Icons is { } icons)
+            _app = value;
+            if (_followed is not null)
             {
-                icons.Changed -= Refresh;
-                icons.TargetChanged -= OnTargetChanged;
+                Follow(value);
             }
-        };
+        }
+    }
+
+    private void Follow(AppViewModel? app)
+    {
+        if (_followed == app)
+        {
+            return;
+        }
+        if (_followed is { Icons: var before })
+        {
+            before.Changed -= Refresh;
+            before.TargetChanged -= OnTargetChanged;
+        }
+        _followed = app;
+        if (app is { Icons: var icons })
+        {
+            icons.Changed += Refresh;
+            icons.TargetChanged += OnTargetChanged;
+        }
     }
 
     public TargetKey? Target
@@ -137,7 +162,7 @@ public sealed class IconView : Grid
         _badgeGlyph.Glyph = Bind.SourceGlyph(target.Source);
         AutomationProperties.SetName(this, Display);
 
-        if (AppController.Current?.App.Icons is not { Enabled: true } icons)
+        if (App?.Icons is not { Enabled: true } icons)
         {
             return;
         }

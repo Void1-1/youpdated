@@ -2,53 +2,77 @@ import AppKit
 import SwiftUI
 import YoupdatedKit
 
-/// Updates: what changed, top to bottom
+/// Updates: what changed, top to bottom. From every unlocked config in the combined view
 struct FeedView: View {
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
+    @Environment(ConfigWindows.self) private var windows: ConfigWindows?
+    @Environment(\.combined) private var combined
+    @Environment(\.combinedWindow) private var combinedWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var atTop = true
     @FocusState private var focused: Bool
 
+    private var models: [AppModel] { combined ?? [model] }
+
+    private var feed: CombinedFeed {
+        CombinedFeed(models, byConfig: combined != nil && model.preferences.groupsCombinedByConfig)
+    }
+
+    private func state(_ config: AppModel) -> WindowState {
+        config === model ? window : windows?.state(config, in: combinedWindow) ?? window
+    }
+
     var body: some View {
-        let feed = model.feed
-        let layout = feed.layout
+        let layout = feed
+        let filter = model.feed.filter
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     FeedHeadingView(heading: layout.heading)
-                    if let target = feed.targetFilter {
+                    if let filtered = layout.filtered, let target = filtered.feed.targetFilter {
                         FilterChip(title: target.display) {
-                            withAnimation(Motion.cards(reduceMotion)) { feed.showOnly(nil) }
+                            withAnimation(Motion.cards(reduceMotion)) { filtered.feed.showOnly(nil) }
                         }
                     }
-                    if model.offersSelfWatch {
-                        SelfWatchOffer()
-                    }
+                    SelfWatchOffer()
                     if let update = layout.update {
                         SelfUpdateCard(update: update)
+                            .environment(layout.updateModel ?? model)
                             .transition(Motion.arrival(reduceMotion))
                     }
                     if !layout.upcoming.isEmpty {
                         SectionTitle(text: String(localized: "Upcoming"))
                         VStack(spacing: 2) {
-                            ForEach(layout.upcoming) { item in
-                                UpcomingRow(item: item)
+                            ForEach(layout.upcoming) { entry in
+                                UpcomingRow(item: entry.item)
+                                    .environment(entry.model)
+                                    .environment(state(entry.model))
                             }
                         }
                     }
                     ForEach(layout.sections) { section in
-                        if !section.title.isEmpty {
+                        if let config = section.config {
+                            ConfigBadgeButton(size: 18, titled: true)
+                                .environment(config)
+                                .padding(.top, 10)
+                                .padding(.leading, 4)
+                                .accessibilityAddTraits(.isHeader)
+                        } else if !section.title.isEmpty {
                             SectionTitle(text: section.title)
                         }
-                        ForEach(Array(section.cards.enumerated()), id: \.element.id) { index, card in
-                            FeedCardView(card: card, cascade: index)
-                                .id(card.id)
+                        ForEach(Array(section.entries.enumerated()), id: \.element.id) { index, entry in
+                            FeedCardView(card: entry.card, cascade: index)
+                                .environment(entry.model)
+                                .environment(state(entry.model))
+                                .environment(\.combined, section.config == nil ? combined : nil)
+                                .id(entry.id)
                                 .transition(Motion.arrival(reduceMotion))
                         }
                     }
-                    if layout.isEmpty && !feed.filter.isEmpty {
-                        ContentUnavailableView.search(text: feed.filter)
+                    if layout.isEmpty && !filter.isEmpty {
+                        ContentUnavailableView.search(text: filter)
                     } else if layout.isEmpty && !model.isFirstRun && !layout.heading.upToDate {
                         ContentUnavailableView(String(localized: "Nothing yet"), systemImage: "tray")
                             .padding(.top, 40)
@@ -59,7 +83,7 @@ struct FeedView: View {
                 .frame(maxWidth: 640, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 // new cards slide in once per check
-                .animation(atTop ? Motion.cards(reduceMotion) : nil, value: layout.cards.map(\.id))
+                .animation(atTop ? Motion.cards(reduceMotion) : nil, value: layout.entries.map(\.id))
             }
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y < 60 } action: { _, top in atTop = top }
             .focusable()
@@ -70,8 +94,8 @@ struct FeedView: View {
             .onKeyPress(.space) { toggleSelected() }
             .onKeyPress(.return) { toggleSelected() }
             .onKeyPress(.escape) {
-                guard feed.expandedID != nil else { return .ignored }
-                withAnimation(Motion.expand(reduceMotion)) { feed.collapse() }
+                guard models.contains(where: { $0.feed.expandedID != nil }) else { return .ignored }
+                withAnimation(Motion.expand(reduceMotion)) { for model in models { model.feed.collapse() } }
                 return .handled
             }
             .onPasteCommand(of: [.url, .plainText]) { _ in
@@ -81,28 +105,32 @@ struct FeedView: View {
                 }
             }
             .onAppear { focused = true }
-            .onChange(of: feed.revealing, initial: true) { _, id in
+            .onChange(of: models.map(\.feed.expandedID)) { before, now in
+                guard before.count == now.count, let index = now.indices.first(where: { now[$0] != nil && now[$0] != before[$0] })
+                else { return }
+                for (other, model) in models.enumerated() where other != index { model.feed.deselect() }
+            }
+            .onChange(of: model.feed.revealing, initial: true) { _, id in
                 guard id != nil else { return }
                 Task { @MainActor in
                     await Task.yield()
-                    guard let card = withAnimation(Motion.expand(reduceMotion), { feed.finishRevealing() }) else { return }
-                    withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(card.id, anchor: .top) }
+                    guard let card = withAnimation(Motion.expand(reduceMotion), { model.feed.finishRevealing() }) else { return }
+                    withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo("\(model.id)|\(card.id)", anchor: .top) }
                 }
             }
         }
     }
 
     private func select(_ offset: Int, _ proxy: ScrollViewProxy) -> KeyPress.Result {
-        model.feed.move(by: offset)
-        if let id = model.feed.selectedID {
-            withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(id, anchor: .center) }
+        if let entry = feed.move(by: offset) {
+            withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(entry.id, anchor: .center) }
         }
         return .handled
     }
 
     private func toggleSelected() -> KeyPress.Result {
-        guard let card = model.feed.selectedCard else { return .ignored }
-        withAnimation(Motion.expand(reduceMotion)) { model.feed.toggle(card) }
+        guard let entry = feed.selected else { return .ignored }
+        withAnimation(Motion.expand(reduceMotion)) { entry.model.feed.toggle(entry.card) }
         return .handled
     }
 }
@@ -112,6 +140,7 @@ struct FeedHeadingView: View {
     let heading: FeedHeading
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
 
     private var connectionHelp: String {
         guard model.connection == .unreachable else {
@@ -120,7 +149,7 @@ struct FeedHeadingView: View {
         guard let next = model.nextCheck, next > model.currentDate else {
             return String(localized: "Nothing you follow could be reached.")
         }
-        return String(localized: "Nothing you follow could be reached. Trying again at \(next.formatted(date: .omitted, time: .shortened)).")
+        return String(localized: "Nothing you follow could be reached. Retrying at \(next.formatted(date: .omitted, time: .shortened)).")
     }
 
     var body: some View {
@@ -136,7 +165,7 @@ struct FeedHeadingView: View {
                         case .text(let text):
                             Text(text).contentTransition(.numericText())
                         case .paused(let text):
-                            Button(text) { Task { await model.resume() } }
+                            Button(text) { Task { if let configs { await configs.resume() } else { await model.resume() } } }
                                 .buttonStyle(.hoverLink)
                                 .help(String(localized: "Resume Checks"))
                         case .connection(let text):
@@ -245,10 +274,13 @@ struct FeedCardView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                     }
-                    Text(footer)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 1)
+                    HStack(spacing: 5) {
+                        CombinedBadge()
+                        Text(footer)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 1)
                 }
             }
             .cardButton(expanded: expanded, toggle: toggle)
@@ -283,6 +315,7 @@ struct FeedCardView: View {
                 .lineLimit(1)
                 .contentTransition(.numericText())
             Spacer(minLength: 8)
+            CombinedBadge()
             Text("\(card.label) · \(time(card.date))")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -363,6 +396,7 @@ struct UpcomingRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 8)
+            CombinedBadge()
             Text(Feed.due(item.due, now: model.currentDate, calendar: model.calendar))
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -660,18 +694,31 @@ struct SelfUpdateCard: View {
     }
 }
 
+/// In every config's Updates while none watches Youpdated. It's added to the default config
 struct SelfWatchOffer: View {
     @Environment(AppModel.self) private var model
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
+    @Environment(\.combined) private var combined
 
     var body: some View {
+        if let target = configs.map(\.selfWatchOffer) ?? (model.offersSelfWatch ? model : nil) { offer(target) }
+    }
+
+    static func title(_ target: AppModel, shown: AppModel?, _ configs: ConfigsModel?) -> String {
+        guard configs?.isOn == true, target !== shown else { return String(localized: "Watch") }
+        return target.configName == .default
+            ? String(localized: "Watch in Default") : String(localized: "Watch in \(target.configName.display) (Default)")
+    }
+
+    private func offer(_ target: AppModel) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "star.circle.fill")
                 .font(.system(size: 24))
                 .foregroundStyle(Color.accentColor)
             Text(String(localized: "Watch Youpdated for app updates?")).font(.headline)
             Spacer(minLength: 8)
-            Button(String(localized: "Not Now")) { Task { await model.declineSelfWatch() } }
-            Button(String(localized: "Watch")) { Task { await model.watchSelf() } }
+            Button(String(localized: "Not Now")) { Task { await target.declineSelfWatch() } }
+            Button(Self.title(target, shown: combined == nil ? model : nil, configs)) { Task { await target.watchSelf() } }
                 .buttonStyle(.borderedProminent)
                 .clickable()
         }
@@ -696,6 +743,7 @@ struct FirstLaunchView: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
+                    SelfWatchOffer()
                     if let update = model.appUpdate {
                         SelfUpdateCard(update: update)
                     }

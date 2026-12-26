@@ -20,19 +20,19 @@ final class MacPlatform: AppPlatform {
         self.notifications.post(notifications, at: date)
     }
 
-    func withdraw(itemIds: [String]) {
-        notifications.withdraw(itemIds: itemIds)
+    func withdraw(itemIds: [String], config: ConfigName) {
+        notifications.withdraw(itemIds: itemIds, config: config)
     }
 
-    func storedKey() -> String? {
-        Keychain.read(.key)
+    func storedKey(for config: ConfigName) -> String? {
+        Keychain.read(.key(config))
     }
 
-    func storeKey(_ key: String?) {
+    func storeKey(_ key: String?, for config: ConfigName) {
         if let key {
-            Keychain.write(key, as: .key)
+            Keychain.write(key, as: .key(config))
         } else {
-            Keychain.delete(.key)
+            Keychain.delete(.key(config))
         }
     }
 
@@ -68,39 +68,58 @@ final class MacPlatform: AppPlatform {
     }
 }
 
-/// Tells the model when the config changes
+/// Tells the models when their configs change, and the list when one is added, renamed, or removed
 @MainActor
 final class ConfigWatcher {
-    private var source: DispatchSourceFileSystemObject?
-    private var path: String?
-    private var modified: Date?
-    var changed: (() -> Void)?
+    private var sources: [String: DispatchSourceFileSystemObject] = [:]
+    /// Each open config's file, and when it was last changed
+    private var files: [String: Date?] = [:]
+    private var pending: Task<Void, Never>?
+    var changed: ((_ path: String) -> Void)?
+    var listChanged: (() -> Void)?
 
-    func watch(_ path: String?) {
-        guard path != self.path else { return }
-        source?.cancel()
-        source = nil
-        self.path = path
-        guard let path else { return }
-        modified = Self.modification(path)
-        let folder = (path as NSString).deletingLastPathComponent
-        let descriptor = open(folder, O_EVTONLY)
-        guard descriptor >= 0 else { return }
+    func watch(_ paths: [String]) {
+        let wanted = Set(paths)
+        files = files.filter { wanted.contains($0.key) }
+        for path in wanted where files[path] == nil {
+            files[path] = .some(Self.modification(path))
+        }
+        var folders = Set(paths.map { ($0 as NSString).deletingLastPathComponent })
+        for folder in folders where (folder as NSString).lastPathComponent == "configs" {
+            folders.insert((folder as NSString).deletingLastPathComponent)
+        }
+        for (folder, source) in sources where !folders.contains(folder) {
+            source.cancel()
+            sources[folder] = nil
+        }
+        for folder in folders where sources[folder] == nil { sources[folder] = open(folder) }
+    }
+
+    private func open(_ folder: String) -> DispatchSourceFileSystemObject? {
+        let descriptor = Darwin.open(folder, O_EVTONLY)
+        guard descriptor >= 0 else { return nil }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .rename, .delete], queue: .main)
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.check() }
         }
         source.setCancelHandler { close(descriptor) }
         source.resume()
-        self.source = source
+        return source
     }
 
     private func check() {
-        guard let path else { return }
-        let now = Self.modification(path)
-        if now != modified {
-            modified = now
-            changed?()
+        for (path, before) in files {
+            let now = Self.modification(path)
+            if now != before {
+                files[path] = .some(now)
+                changed?(path)
+            }
+        }
+        // A save is several events
+        pending?.cancel()
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { self?.listChanged?() }
         }
     }
 

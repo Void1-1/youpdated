@@ -24,7 +24,7 @@ internal sealed class ToastPresenter : INotificationPresenter
     }
 
     /// <summary>Handle clicks, then register</summary>
-    public void Register(Action<NotificationAction, IReadOnlyList<string>> invoked)
+    public void Register(Action<NotificationAction, IReadOnlyList<string>, ConfigName> invoked)
     {
         _registered = Try("register", () =>
         {
@@ -32,7 +32,7 @@ internal sealed class ToastPresenter : INotificationPresenter
             {
                 if (Parse(args.Argument) is { } parsed)
                 {
-                    invoked(parsed.Action, parsed.Ids);
+                    invoked(parsed.Action, parsed.Ids, parsed.Config);
                 }
             };
             AppNotificationManager.Default.Register();
@@ -49,10 +49,11 @@ internal sealed class ToastPresenter : INotificationPresenter
         }
         var ids = request.ItemIds;
         var tag = Tag(ids);
+        var group = Prefix(request.Config) + request.Group;
         var notification = new AppNotification(Payload(request))
         {
             Tag = tag,
-            Group = request.Group,
+            Group = group,
         };
         if (!Try("show", () => AppNotificationManager.Default.Show(notification)))
         {
@@ -64,18 +65,21 @@ internal sealed class ToastPresenter : INotificationPresenter
             : $"Notifications: shown for {ids.Count} item(s)");
         foreach (var id in ids)
         {
-            _shown[id] = (tag, request.Group);
+            _shown[Prefix(request.Config) + id] = (tag, group);
         }
     }
 
-    public void Remove(IReadOnlyCollection<string> itemIds)
+    /// <summary>Item ids and groups repeat between configs</summary>
+    private static string Prefix(ConfigName config) => config == ConfigName.Default ? "" : $"{config}/";
+
+    public void Remove(IReadOnlyCollection<string> itemIds, ConfigName config)
     {
         if (!_registered)
         {
             return;
         }
         var toasts = itemIds
-            .Select(id => _shown.TryRemove(id, out var toast) ? toast : default((string, string)?))
+            .Select(id => _shown.TryRemove(Prefix(config) + id, out var toast) ? toast : default((string, string)?))
             .OfType<(string Tag, string Group)>()
             .Distinct();
         foreach (var (tag, group) in toasts)
@@ -107,11 +111,12 @@ internal sealed class ToastPresenter : INotificationPresenter
         }
     }
 
-    /// <summary>A click or button's arguments: <c>action=open&amp;ids=a,b</c></summary>
-    public static (NotificationAction Action, IReadOnlyList<string> Ids)? Parse(string argument)
+    /// <summary>A click or button's arguments: <c>action=open&amp;ids=a,b</c>, with <c>config=work</c> unless it's <c>default</c></summary>
+    public static (NotificationAction Action, IReadOnlyList<string> Ids, ConfigName Config)? Parse(string argument)
     {
         NotificationAction? action = null;
         IReadOnlyList<string> ids = [];
+        var config = ConfigName.Default;
         foreach (var pair in argument.Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
             var at = pair.IndexOf('=');
@@ -132,18 +137,26 @@ internal sealed class ToastPresenter : INotificationPresenter
                         _ => null,
                     };
                     break;
+                case "config":
+                    config = ConfigName.Parse(value) ?? config;
+                    break;
                 case "ids":
                     ids = value.Split(',', StringSplitOptions.RemoveEmptyEntries);
                     break;
             }
         }
-        return action is { } found ? (found, ids) : null;
+        return action is { } found ? (found, ids, config) : null;
     }
 
     private string Payload(NotificationRequest request)
     {
         var ids = Uri.EscapeDataString(string.Join(',', request.ItemIds));
-        string Arguments(string action) => $"action={action}&ids={ids}";
+        var named = request.Config != ConfigName.Default;
+        var config = named ? $"&config={request.Config}" : "";
+        string Arguments(string action) => $"action={action}&ids={ids}{config}";
+        var source = request.Group == NotificationRequest.MixedGroup
+            ? Text.Source(request.Group)
+            : Text.Label(request.Items[0].Source, request.Items[0].Target);
 
         var (title, lines) = Describe(request);
         var update = request.IsAppUpdate ? AppUpdate.Newest(request.Items, _appVersion) : null;
@@ -172,11 +185,9 @@ internal sealed class ToastPresenter : INotificationPresenter
             new XAttribute("launch", Arguments("open")),
             new XAttribute("displayTimestamp", newest.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ")),
             new XElement("header",
-                new XAttribute("id", request.Group),
-                new XAttribute("title", request.Group == NotificationRequest.MixedGroup
-                    ? Text.Source(request.Group)
-                    : Text.Label(request.Items[0].Source, request.Items[0].Target)),
-                new XAttribute("arguments", "action=open")),
+                new XAttribute("id", Prefix(request.Config) + request.Group),
+                new XAttribute("title", named ? $"{request.Config.Display} · {source}" : source),
+                new XAttribute("arguments", $"action=open{config}")),
             new XElement("visual", binding),
             actions);
         return toast.ToString(SaveOptions.DisableFormatting);

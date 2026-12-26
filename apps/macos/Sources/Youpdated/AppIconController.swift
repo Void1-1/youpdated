@@ -4,11 +4,11 @@ import YoupdatedUI
 
 @MainActor
 final class AppIconController {
-    private let model: AppModel
+    private let preferences: AppPreferences
     private var shown: String?
 
-    init(model: AppModel) {
-        self.model = model
+    init(preferences: AppPreferences) {
+        self.preferences = preferences
         for name in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange, NSLocale.currentLocaleDidChangeNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.apply() }
@@ -38,7 +38,7 @@ final class AppIconController {
     }
 
     private func apply() {
-        let name = model.appIcon.assetName(on: CalendarDay(Date()), region: AppIconArt.region)
+        let name = preferences.appIcon.assetName(on: CalendarDay(Date()), region: AppIconArt.region)
         guard name != shown else { return }
         let image = name.flatMap { NSImage(named: $0) }
         shown = image == nil ? nil : name

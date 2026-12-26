@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import plistlib
 import subprocess
 import sys
@@ -16,6 +17,22 @@ from youpdated.cleanup import Trace, find_traces, remove_traces
 
 MAC_ID = apptraces.MAC_BUNDLE_IDS[0]
 _app_traces, _app_locations = apptraces.app_traces, apptraces.app_locations
+
+
+# As `security dump-keychain` prints an item
+KEYCHAIN_ITEM = """\
+keychain: "/Users/me/Library/Keychains/login.keychain-db"
+version: 512
+class: "genp"
+attributes:
+    0x00000007 <blob>="Youpdated key"
+    0x00000008 <blob>=<NULL>
+    "acct"<blob>="{account}"
+    "cdat"<timedate>=0x32303236313232333030303030305A00  "20261223000000Z\\000"
+    "gena"<blob>=<NULL>
+    "svce"<blob>="{service}"
+    "type"<uint32>=<NULL>
+"""
 
 
 class FakeKeychain:
@@ -33,9 +50,9 @@ class FakeKeychain:
         tool, action = Path(command[0]).name, command[1]
         service = command[command.index("-s") + 1] if "-s" in command else None
         item = (service, command[command.index("-a") + 1]) if "-a" in command else None
-        code, error = 0, ""
-        if tool == "security" and action == "find-generic-password":
-            code = 0 if item in self.stored else 44
+        code, output, error = 0, "", ""
+        if tool == "security" and action == "dump-keychain":
+            output = "".join(KEYCHAIN_ITEM.format(service=s, account=a) for s, a in sorted(self.stored))
         elif tool == "security" and action == "delete-generic-password":
             if self.refuse_delete:
                 code, error = 1, "SecKeychainItemDelete: User interaction is not allowed."
@@ -43,7 +60,7 @@ class FakeKeychain:
                 self.stored.discard(item)
             else:
                 code = 44
-        return subprocess.CompletedProcess(command, code, "", error)
+        return subprocess.CompletedProcess(command, code, output, error)
 
 
 @pytest.fixture
@@ -120,6 +137,21 @@ def test_the_mac_log_folder_stays_with_other_files_in_it(tmp_path, keychain):
     assert (logs / "notes.txt").exists() and not (logs / "app.log").exists()
 
 
+def test_the_keys_of_other_configs_are_removed_too(tmp_path, monkeypatch):
+    # Also when there's no config named `work` anymore
+    others = {("Another App", "key"), ("Youpdated", "unrelated")}
+    keychain = FakeKeychain(stored={"Youpdated", ("Youpdated", "key.work"), *others})
+    monkeypatch.setattr(apptraces, "_run", keychain)
+
+    traces = apptraces._mac_traces(tmp_path)
+    assert [(t.shown, t.note) for t in traces] == [
+        ("keychain: Youpdated (key)", "Mac app: the stored key"),
+        ("keychain: Youpdated (key.work)", "Mac app: the stored key of `work`"),
+    ]
+    remove_traces(traces)
+    assert keychain.stored == others
+
+
 def test_the_dev_apps_own_key_is_removed_too(tmp_path, monkeypatch):
     keychain = FakeKeychain(stored={"Youpdated", "Youpdated Dev"})
     monkeypatch.setattr(apptraces, "_run", keychain)
@@ -193,8 +225,8 @@ class FakeCredentials:
     def __init__(self, *targets: str) -> None:
         self.targets = set(targets)
 
-    def exists(self, target):
-        return target in self.targets
+    def starting_with(self, prefix):
+        return [target for target in self.targets if target.startswith(prefix)]
 
     def delete(self, target):
         self.targets.discard(target)
@@ -234,7 +266,9 @@ def windows(tmp_path, monkeypatch):
     (sdk / "Someone.Else.png").write_bytes(b"png")
     registry = _windows_registry()
     monkeypatch.setattr(apptraces, "registry", registry)
-    monkeypatch.setattr(apptraces, "credentials", FakeCredentials(*apptraces.WINDOWS_CREDENTIALS, "git:https://github.com"))
+    monkeypatch.setattr(apptraces, "credentials", FakeCredentials(
+        "Youpdated/key", "Youpdated/key/work", "Youpdated/keyboard", "git:https://github.com",
+    ))
     return SimpleNamespace(data=data, roaming=roaming, local=tmp_path / "Local", sdk=sdk, registry=registry)
 
 
@@ -251,6 +285,7 @@ def test_finds_what_the_windows_app_left(windows):
         rf"HKCU\{AUMID_KEY}",
         str(windows.sdk / "Void1-1.Youpdated.png"),
         "Credential Manager: Youpdated/key",
+        "Credential Manager: Youpdated/key/work",
     ]
 
 
@@ -267,7 +302,7 @@ def test_removes_what_the_windows_app_left_and_nothing_else(windows):
         rf"{CLSID_KEY}\{{OTHER}}\LocalServer32": {"": "other.exe"},
     }
     assert isinstance(apptraces.credentials, FakeCredentials)
-    assert apptraces.credentials.targets == {"git:https://github.com"}
+    assert apptraces.credentials.targets == {"Youpdated/keyboard", "git:https://github.com"}
 
 
 def test_a_notification_class_that_isnt_the_apps_is_kept(windows):
@@ -421,5 +456,20 @@ def test_the_real_credential_manager_takes_a_missing_credential():
     credentials = apptraces._WinCredentials()
     target = "YoupdatedTests/not-a-credential"
 
-    assert credentials.exists(target) is False
+    assert credentials.starting_with(target) == []
     credentials.delete(target)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real Credential Manager")
+def test_the_real_credential_manager_lists_by_prefix():
+    prefix = f"YoupdatedTests/{os.getpid()}"
+    targets = [f"{prefix}/key", f"{prefix}/key/work"]
+    credentials = apptraces._WinCredentials()
+    try:
+        for target in targets:
+            subprocess.run(["cmdkey", f"/generic:{target}", "/user:test", "/pass:test"], check=True, capture_output=True)
+        assert sorted(credentials.starting_with(f"{prefix}/key")) == targets
+    finally:
+        for target in targets:
+            credentials.delete(target)
+    assert credentials.starting_with(prefix) == []
