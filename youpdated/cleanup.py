@@ -17,6 +17,7 @@ from .config import (
     configs_dir,
     data_dir,
     default_config_path,
+    default_pointer_path,
     default_state_path,
     history_dir,
     project_config_paths,
@@ -79,6 +80,7 @@ def find_traces(
         add(default_config_path(), "config", "config file")
         for path in _sorted_glob(configs_dir(), "*.yaml"):
             add(path, "config", f"config file `{path.stem}`")
+        add(default_pointer_path(), "config", "which config is the default")
 
     states = [
         (state_override, "history database (--state)"),

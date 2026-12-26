@@ -7,13 +7,30 @@ namespace Youpdated.Core.Tests;
 
 public sealed class FakeCredentials : ICredentialStore
 {
-    public string? Stored { get; set; }
+    public Dictionary<string, string> Keys { get; } = [];
 
-    public string? Read() => Stored;
+    /// <summary>The config named <c>default</c>'s</summary>
+    public string? Stored
+    {
+        get => Read(ConfigName.Default);
+        set
+        {
+            if (value is null)
+            {
+                Delete(ConfigName.Default);
+            }
+            else
+            {
+                Write(value, ConfigName.Default);
+            }
+        }
+    }
 
-    public void Write(string key) => Stored = key;
+    public string? Read(ConfigName config) => Keys.GetValueOrDefault(config.Value);
 
-    public void Delete() => Stored = null;
+    public void Write(string key, ConfigName config) => Keys[config.Value] = key;
+
+    public void Delete(ConfigName config) => Keys.Remove(config.Value);
 }
 
 public sealed class FakeStartup : IStartupRegistration
@@ -48,7 +65,7 @@ public sealed class FakeNotifications : INotificationPresenter
 
     public void Show(NotificationRequest request) => Shown.Add(request);
 
-    public void Remove(IReadOnlyCollection<string> itemIds) => Removed.AddRange(itemIds);
+    public void Remove(IReadOnlyCollection<string> itemIds, ConfigName config) => Removed.AddRange(itemIds);
 
     public void Unregister() => Unregistered = true;
 }
@@ -100,7 +117,7 @@ public sealed class TestApp : IAsyncDisposable
             new ImmediateDispatcher(), Time, Credentials, Startup, UrlScheme, Notifications, Shell, LocalState, Idle,
             DataRemover, http is null ? new HttpClient() : new HttpClient(http), new Version(1, 0, 0));
         App = new AppViewModel(host, Services);
-        App.UnlockNeeded += () => UnlockNeeded++;
+        App.UnlockNeeded += _ => UnlockNeeded++;
         App.SelfWatchOfferNeeded += () => SelfWatchOffers++;
         App.CliNoticeNeeded += () => CliNotices++;
         App.ShowRequested += page => Shown.Add(page);
@@ -142,7 +159,7 @@ public sealed class TestApp : IAsyncDisposable
     public async Task StartAsync()
     {
         var locked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        App.UnlockNeeded += () => locked.TrySetResult();
+        App.UnlockNeeded += _ => locked.TrySetResult();
         await App.StartAsync(TestContext.Current.CancellationToken);
         await Task.WhenAny(App.Ready, locked.Task).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
     }

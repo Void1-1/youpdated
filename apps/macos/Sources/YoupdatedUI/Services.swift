@@ -10,16 +10,20 @@ public enum Keychain {
     public static let service = Bundle.main.object(forInfoDictionaryKey: "YoupdatedDevelopment") as? Bool ?? false
         ? "Youpdated Dev" : "Youpdated"
 
-    public enum Account: String {
-        /// The key from the engine's `key.get`, base64
-        case key
+    public struct Account: Sendable {
+        let name: String
+
+        /// A config's key from the engine's `key.get`, base64
+        public static func key(_ config: ConfigName) -> Account {
+            Account(name: config == .default ? "key" : "key.\(config.value)")
+        }
     }
 
     private static func query(_ account: Account) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account.rawValue,
+            kSecAttrAccount as String: account.name,
         ]
     }
 
@@ -49,6 +53,12 @@ public enum Keychain {
 
     public static func delete(_ account: Account) {
         SecItemDelete(query(account) as CFDictionary)
+    }
+
+    /// Every config's key
+    public static func deleteAll() {
+        let all: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+        while SecItemDelete(all as CFDictionary) == errSecSuccess {}
     }
 
     public static func exists(_ account: Account) -> Bool {
@@ -137,18 +147,18 @@ public final class Removal {
 
     public init() {}
 
-    /// Stops checks and the engine, then clears what the app set up in macOS, and the config and history if asked
-    public func remove(model: AppModel, alsoData: Bool) async {
+    /// Stops checks and the engines with `quit`, then clears what the app set up in macOS, and the configs and histories if asked
+    public func remove(alsoData: Bool, quit: () async -> Void) async {
         guard state == .idle else { return }
         state = .removing
-        await model.quit()
+        await quit()
         if SMAppService.mainApp.status != .notRegistered {
             try? await SMAppService.mainApp.unregister()
         }
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
         center.removeAllPendingNotificationRequests()
-        Keychain.delete(.key)
+        Keychain.deleteAll()
         var dataRemoved: Bool?
         if alsoData, let command = EngineCommand.uninstall() {
             dataRemoved = await command.run()

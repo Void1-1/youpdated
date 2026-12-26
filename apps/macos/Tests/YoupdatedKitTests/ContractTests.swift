@@ -23,6 +23,9 @@ import Testing
         "shutdown": EmptyReply.self, "icon.get": IconReply.self, "avatar.get": IconReply.self, "app.release": AppReleaseReply.self,
         "privacy.get": PrivacyReply.self, "privacy.set": PrivacyReply.self,
         "notify.get": NotifyReply.self, "notify.set": NotifyReply.self, "notify.test": EmptyReply.self,
+        "configs.list": ConfigsReply.self, "configs.set_default": DefaultConfigReply.self,
+        "configs.rename": RenameConfigReply.self, "configs.remove": RemoveConfigReply.self,
+        "configs.merge": MergeReply.self,
         "filters.get": Filters.self, "filters.set": Filters.self, "filters.preview": FiltersPreview.self,
     ]
 

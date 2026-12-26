@@ -1,0 +1,18 @@
+{
+  "description": "Another config has that name",
+  "request": {
+    "id": 205,
+    "op": "configs.rename",
+    "from": "work",
+    "to": "games"
+  },
+  "events": [],
+  "reply": {
+    "id": 205,
+    "ok": false,
+    "error": {
+      "code": "bad_request",
+      "message": "there's already a config named `games`"
+    }
+  }
+}

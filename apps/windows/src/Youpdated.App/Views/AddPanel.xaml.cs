@@ -13,11 +13,16 @@ namespace Youpdated.App.Views;
 public sealed partial class AddPanel : UserControl
 {
     private AppViewModel? _app;
+    private readonly FollowInBox _followIn = new();
+    private ConfigsViewModel? _configs;
     private bool _syncing;
+    private bool _forNew;
 
     public AddPanel()
     {
         InitializeComponent();
+        FollowInSlot.Content = _followIn;
+        _followIn.Chosen += OnFollowIn;
         PriorityPicker.ShowName = true;
         PriorityPicker.Changed += level =>
         {
@@ -34,13 +39,54 @@ public sealed partial class AddPanel : UserControl
     /// <summary>Import a file...</summary>
     public event Action? ImportRequested;
 
+    public event Action<AppViewModel?, AddDraft>? Handover;
+
+    public AppViewModel? App => _app;
+
     private AddSourceViewModel? Add => _app?.Sources.Add;
 
-    public void Attach(AppViewModel app)
+    public void Attach(AppViewModel? app, ConfigsViewModel? configs = null, bool forNew = false)
     {
+        if (Add is { } before)
+        {
+            before.PropertyChanged -= OnAddChanged;
+        }
         _app = app;
-        app.Sources.Add.PropertyChanged += OnAddChanged;
+        _configs = configs;
+        _forNew = forNew;
+        if (app is not null)
+        {
+            app.Sources.Add.PropertyChanged += OnAddChanged;
+        }
+        FollowInSlot.Visibility = Bind.Show(configs?.IsOn == true);
+        if (configs?.IsOn == true)
+        {
+            _followIn.Fill(configs, forNew ? null : app);
+        }
         Apply();
+    }
+
+    private void OnFollowIn(AppViewModel? chosen)
+    {
+        if (_configs is not { } configs || Add is not { } add)
+        {
+            return;
+        }
+        _forNew = chosen is null;
+        if (chosen is null || chosen == _app)
+        {
+            Apply();
+            return;
+        }
+        var draft = add.Draft;
+        if (!configs.Addable.Contains(chosen))
+        {
+            Handover?.Invoke(chosen, draft);
+            return;
+        }
+        add.Reset();
+        Attach(chosen, configs);
+        _ = chosen.Sources.Add.RestoreAsync(draft);
     }
 
     /// <summary>The big field of an empty window</summary>
@@ -93,6 +139,7 @@ public sealed partial class AddPanel : UserControl
         PreviewCard.Visibility = Bind.ShowIf(preview);
         if (preview is not null)
         {
+            PreviewIcon.App = _app;
             PreviewIcon.Target = new TargetKey(preview.Source, preview.Key);
             PreviewIcon.Display = preview.Display;
             PreviewName.Text = preview.Display;
@@ -107,6 +154,11 @@ public sealed partial class AddPanel : UserControl
         FollowButton.Content = Text.Get(
             add.AlreadyWatching ? "AddShowInFollowing" : add.WaitsForConnection ? "AddFollowLater" : "AddFollow");
         FollowButton.IsEnabled = add.CanAdd || add.AlreadyWatching;
+        if (_forNew)
+        {
+            FollowButton.Content = Text.Get("Continue");
+            FollowButton.IsEnabled = add.Value.Trim().Length > 0;
+        }
         if (add.Stage == AddStage.Added)
         {
             Done?.Invoke();
@@ -162,7 +214,11 @@ public sealed partial class AddPanel : UserControl
             return;
         }
         e.Handled = true;
-        if (add.CanAdd)
+        if (_forNew)
+        {
+            Handover?.Invoke(null, add.Draft);
+        }
+        else if (add.CanAdd)
         {
             await add.AddAsync();
         }
@@ -184,6 +240,11 @@ public sealed partial class AddPanel : UserControl
     {
         if (Add is not { } add || _app is not { } app)
         {
+            return;
+        }
+        if (_forNew)
+        {
+            Handover?.Invoke(null, add.Draft);
             return;
         }
         if (add.AlreadyWatching && add.Preview is { } preview)

@@ -3,68 +3,132 @@ import SwiftUI
 import YoupdatedKit
 
 public struct SettingsView: View {
-    public enum Pane: Hashable, Sendable { case general, view, notifications, privacy, advanced, about }
+    public enum Pane: Hashable, Sendable { case general, view, notifications, privacy, configs, advanced, about }
 
-    @State private var pane: Pane
+    public static let size = CGSize(width: 480, height: 450)
+
+    @State private var navigation: SettingsNavigation
+    @Environment(AppModel.self) private var model
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
+    @Environment(ConfigWindows.self) private var windows: ConfigWindows?
 
     public init(pane: Pane = .general) {
-        _pane = State(initialValue: pane)
+        _navigation = State(initialValue: SettingsNavigation(pane: pane))
     }
 
     public var body: some View {
-        TabView(selection: $pane) {
-            Tab(String(localized: "General"), systemImage: "gearshape", value: .general) { GeneralSettings() }
-            Tab(String(localized: "View"), systemImage: "rectangle.grid.1x2", value: .view) { ViewSettings() }
-            Tab(String(localized: "Notifications"), systemImage: "bell.badge", value: .notifications) { NotificationSettings() }
-            Tab(String(localized: "Privacy"), systemImage: "hand.raised", value: .privacy) { PrivacySettings() }
+        let chosen = navigation.model(configs, fallback: model)
+        TabView(selection: $navigation.pane) {
+            Tab(String(localized: "General"), systemImage: "gearshape", value: .general) {
+                GeneralSettings().environment(chosen)
+            }
+            Tab(String(localized: "View"), systemImage: "rectangle.grid.1x2", value: .view) {
+                ViewSettings().environment(chosen)
+            }
+            Tab(String(localized: "Notifications"), systemImage: "bell.badge", value: .notifications) {
+                NotificationSettings().id(chosen.id).environment(chosen)
+            }
+            Tab(String(localized: "Privacy"), systemImage: "hand.raised", value: .privacy) {
+                PrivacySettings().id(chosen.id).environment(chosen)
+            }
+            if configs?.isOn == true {
+                Tab(String(localized: "Configs"), systemImage: "square.stack", value: .configs) { ConfigsSettings() }
+            }
             Tab(String(localized: "Advanced"), systemImage: "gearshape.2", value: .advanced) { AdvancedSettings() }
             Tab(String(localized: "About"), systemImage: "info.circle", value: .about) { AboutSettings() }
         }
+        .environment(navigation)
+        .onAppear { windows?.settings = navigation }
         .pointingButtons()
-        .frame(width: 480)
+        .frame(minWidth: Self.size.width, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
+        .background { ResizableWindow() }
+        .background { PointingToolbar() }
+        .onChange(of: configs?.isOn) {
+            if configs?.isOn != true {
+                navigation.config = nil
+                if navigation.pane == .configs { navigation.pane = .advanced }
+            }
+        }
+    }
+}
+
+private struct ResizableWindow: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Bridge() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Bridge: NSView {
+        private var observer: NSKeyValueObservation?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observer = window?.observe(\.styleMask, options: .initial) { window, _ in
+                MainActor.assumeIsolated {
+                    if !window.styleMask.contains(.resizable) { window.styleMask.insert(.resizable) }
+                }
+            }
+        }
     }
 }
 
 struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
     @Environment(LoginItem.self) private var loginItem
 
     var body: some View {
         Form {
-            Picker(String(localized: "Check for updates"), selection: Binding(
-                get: { model.settings.checkIntervalHours },
-                set: { hours in Task { await model.update(SettingsPatch(checkIntervalHours: hours)) } }
-            )) {
-                ForEach(Settings.intervals, id: \.self) { hours in
-                    Text(hours == 1 ? String(localized: "Every hour") : String(localized: "Every \(hours) hours")).tag(hours)
-                }
+            ConfigPart {
+                if configs?.isOn == true { Section { schedule } } else { schedule }
             }
-            if model.connection == .offline && model.nextCheck != nil {
-                LabeledContent(String(localized: "Next check"), value: String(localized: "When you're back online"))
-            } else if let next = model.nextCheck {
-                LabeledContent(String(localized: "Next check"),
-                               value: next <= model.currentDate ? String(localized: "Now") : next.formatted(date: .omitted, time: .shortened))
-            } else {
-                LabeledContent(String(localized: "Next check"), value: String(localized: "Paused"))
-            }
-
-            Picker(String(localized: "Show Youpdated in"), selection: Bindable(model).presence) {
-                ForEach(AppPresence.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .help(String(localized: "In the Dock, Youpdated works like other apps, with the number of new updates on its icon"))
-
-            Toggle(String(localized: "Start at login"), isOn: Binding(get: { loginItem.enabled }, set: { loginItem.set($0) }))
-            if loginItem.needsApproval {
-                Button(String(localized: "Allow in Login Items…")) { loginItem.openSystemSettings() }
-            }
-            if let error = loginItem.error {
-                Text(error).font(.caption).foregroundStyle(.red)
+            AllConfigsPart {
+                if configs?.isOn == true { Section { app } } else { app }
             }
         }
         .formStyle(.grouped)
+        .measuresParts()
         .toggleStyle(.pointingSwitch)
         .onAppear { loginItem.refresh() }
     }
+
+    @ViewBuilder private var app: some View {
+        Picker(String(localized: "Show Youpdated in"), selection: Bindable(model).presence) {
+            ForEach(AppPresence.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .help(String(localized: "In the Dock, Youpdated works like other apps"))
+
+        Toggle(String(localized: "Start at login"), isOn: Binding(get: { loginItem.enabled }, set: { loginItem.set($0) }))
+        if loginItem.needsApproval {
+            Button(String(localized: "Allow in Login Items…")) { loginItem.openSystemSettings() }
+        }
+        if let error = loginItem.error {
+            Text(error).font(.caption).foregroundStyle(.red)
+        }
+    }
+
+    @ViewBuilder private var schedule: some View {
+        Picker(String(localized: "Check for updates"), selection: Binding(
+            get: { model.settings.checkIntervalHours },
+            set: { hours in Task { await model.update(SettingsPatch(checkIntervalHours: hours)) } }
+        )) {
+            ForEach(Settings.intervals, id: \.self) { hours in
+                Text(hours == 1 ? String(localized: "Every hour") : String(localized: "Every \(hours) hours")).tag(hours)
+            }
+        }
+        .disabled(!canChange)
+        if !canChange {
+            LabeledContent(String(localized: "Next check"), value: model.isRunning
+                           ? String(localized: "When it's unlocked") : String(localized: "When it's opened"))
+        } else if model.connection == .offline && model.nextCheck != nil {
+            LabeledContent(String(localized: "Next check"), value: String(localized: "When you're back online"))
+        } else if let next = model.nextCheck {
+            LabeledContent(String(localized: "Next check"),
+                           value: next <= model.currentDate ? String(localized: "Now") : next.formatted(date: .omitted, time: .shortened))
+        } else {
+            LabeledContent(String(localized: "Next check"), value: String(localized: "Paused"))
+        }
+    }
+
+    private var canChange: Bool { model.isRunning && !model.isLocked }
 }
 
 public struct SettingsPaneView: View {
@@ -81,6 +145,7 @@ public struct SettingsPaneView: View {
             case .view: ViewSettings()
             case .notifications: NotificationSettings()
             case .privacy: PrivacySettings()
+            case .configs: ConfigsSettings()
             case .advanced: AdvancedSettings()
             case .about: AboutSettings()
             }
@@ -92,38 +157,100 @@ public struct SettingsPaneView: View {
 /// Settings → View (display preferences, Show icons, and App Icons)
 struct ViewSettings: View {
     @Environment(AppModel.self) private var model
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
+    @Environment(ConfigWindows.self) private var windows: ConfigWindows?
     @State private var showsMoreIcons = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        @Bindable var model = model
         Form {
-            Picker(String(localized: "Density"), selection: $model.viewOptions.density) {
-                ForEach(ViewOptions.Density.allCases, id: \.self) { Text($0.title).tag($0) }
+            if configs?.isOn == true {
+                ConfigPart {
+                    icons
+                    addButtons
+                }
+                AllConfigsPart {
+                    Section { feed }
+                    combined
+                    contributors
+                }
+            } else {
+                feed
+                icons
+                addButtons
             }
-            Picker(String(localized: "Group by"), selection: $model.viewOptions.grouping) {
-                ForEach(ViewOptions.Grouping.allCases, id: \.self) { Text($0.title).tag($0) }
+            AppIconSections()
+        }
+        .formStyle(.grouped)
+        .measuresParts()
+        .toggleStyle(.pointingSwitch)
+    }
+
+    @ViewBuilder private var feed: some View {
+        @Bindable var model = model
+        Picker(String(localized: "Density"), selection: $model.viewOptions.density) {
+            ForEach(ViewOptions.Density.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        Picker(String(localized: "Group by"), selection: $model.viewOptions.grouping) {
+            ForEach(ViewOptions.Grouping.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        Toggle(String(localized: "Group read updates"), isOn: $model.viewOptions.groupsReadUpdates)
+            .disabled(model.viewOptions.grouping == .day)
+            .help(String(localized: "Read updates organized by group instead of Earlier"))
+        Picker(String(localized: "Low priority"), selection: $model.viewOptions.showsLowPriority) {
+            Text(String(localized: "Show in the Feed")).tag(true)
+            Text(String(localized: "Hide from the Feed")).tag(false)
+        }
+        Picker(String(localized: "Read updates"), selection: $model.viewOptions.readUpdates) {
+            ForEach(ViewOptions.ReadUpdates.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        Toggle(String(localized: "Previews"), isOn: $model.viewOptions.previews)
+        Picker(String(localized: "Times"), selection: $model.viewOptions.times) {
+            ForEach(ViewOptions.Times.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+    }
+
+    private var combined: some View {
+        Section {
+            Picker(String(localized: "Config tabs show"), selection: Bindable(model.preferences).tabDetail) {
+                ForEach(TabDetail.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            Toggle(String(localized: "Group read updates"), isOn: $model.viewOptions.groupsReadUpdates)
-                .disabled(model.viewOptions.grouping == .day)
-                .help(String(localized: "Read updates organized by group instead of Earlier"))
-            Picker(String(localized: "Low priority"), selection: $model.viewOptions.showsLowPriority) {
-                Text(String(localized: "Show in the Feed")).tag(true)
-                Text(String(localized: "Hide from the Feed")).tag(false)
-            }
-            Picker(String(localized: "Read updates"), selection: $model.viewOptions.readUpdates) {
-                ForEach(ViewOptions.ReadUpdates.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            Toggle(String(localized: "Previews"), isOn: $model.viewOptions.previews)
-            Picker(String(localized: "Times"), selection: $model.viewOptions.times) {
-                ForEach(ViewOptions.Times.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
+            Toggle(String(localized: "Show Combined"), isOn: Binding(
+                get: { model.preferences.showsCombined }, set: { windows?.showCombined($0, model.preferences) }
+            ))
+            .help(String(localized: "Updates and Following from all unlocked configs"))
+        }
+    }
+
+    @ViewBuilder private var contributors: some View {
+        if let configs {
             Section {
-                Toggle(isOn: Binding(
-                    get: { model.settings.showIcons },
-                    set: { on in Task { await model.update(SettingsPatch(showIcons: on)) } }
-                )) {
-                    HStack(spacing: 6) {
+                Toggle(String(localized: "Fetch contributors' profile pictures"), isOn: Binding(
+                    get: { configs.fetchesContributorPictures },
+                    set: { on in Task { await configs.setFetchesContributorPictures(on) } }
+                ))
+                .disabled(!configs.addable.contains { $0 === configs.primary }
+                          || configs.primary.hello?.ops.contains("avatar.get") != true)
+            } footer: {
+                Text(String(localized: "Fetches from GitHub once a month, through your default config's proxy settings."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+    }
+
+    private var icons: some View {
+        Section {
+            Toggle(isOn: Binding(
+                get: { model.settings.showIcons },
+                set: { on in
+                    let pictures = configs?.isOn == true ? model.settings.contributorIcons : nil
+                    Task { await model.update(SettingsPatch(showIcons: on, contributorIcons: pictures)) }
+                }
+            )) {
+                HStack(spacing: 6) {
+                    if configs?.isOn != true {
                         Button {
                             withAnimation(Motion.expand(reduceMotion)) { showsMoreIcons.toggle() }
                         } label: {
@@ -137,104 +264,132 @@ struct ViewSettings: View {
                         .buttonStyle(.plain)
                         .clickable()
                         .accessibilityLabel(showsMoreIcons ? String(localized: "Hide More") : String(localized: "Show More"))
-                        Text(String(localized: "Show icons"))
                     }
+                    Text(String(localized: "Show icons"))
                 }
-                .disabled(!model.icons.isAvailable)
-                if showsMoreIcons {
-                    Toggle(String(localized: "Fetch contributors' profile pictures"), isOn: Binding(
-                        get: { model.settings.contributorIcons },
-                        set: { on in Task { await model.update(SettingsPatch(contributorIcons: on)) } }
-                    ))
-                    .disabled(!model.settings.showIcons || model.hello?.ops.contains("avatar.get") != true)
-                    .help(String(localized: "From GitHub once a month"))
-                    .padding(.leading, 18)
-                }
-            } footer: {
-                Text(String(localized: "Fetched through your proxy settings"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
-            Section {
-                Toggle(String(localized: "Show Add to Youpdated buttons"), isOn: Binding(
-                    get: { model.settings.addButtons == true },
-                    set: { on in Task { await model.update(SettingsPatch(addButtons: on)) } }
+            .disabled(!model.icons.isAvailable)
+            if showsMoreIcons && configs?.isOn != true {
+                Toggle(String(localized: "Fetch contributors' profile pictures"), isOn: Binding(
+                    get: { model.settings.contributorIcons },
+                    set: { on in Task { await model.update(SettingsPatch(contributorIcons: on)) } }
                 ))
-                .disabled(model.settings.addButtons == nil)
-            } footer: {
-                Text(String(localized: "Look for and display Add to Youpdated links in updates' notes."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .disabled(!model.settings.showIcons || model.hello?.ops.contains("avatar.get") != true)
+                .help(String(localized: "From GitHub once a month"))
+                .padding(.leading, 18)
             }
-            AppIconSections()
+        } footer: {
+            Text(String(localized: "Fetched through your proxy settings"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        .formStyle(.grouped)
-        .toggleStyle(.pointingSwitch)
+    }
+
+    private var addButtons: some View {
+        Section {
+            Toggle(String(localized: "Show Add to Youpdated buttons"), isOn: Binding(
+                get: { model.settings.addButtons == true },
+                set: { on in Task { await model.update(SettingsPatch(addButtons: on)) } }
+            ))
+            .disabled(model.settings.addButtons == nil)
+        } footer: {
+            Text(String(localized: "Look for and display Add to Youpdated links in updates' notes."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 }
 
 struct NotificationSettings: View {
     @Environment(AppModel.self) private var model
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
     @Environment(NotificationPermission.self) private var permission
 
     var body: some View {
         Form {
-            // off whenever macOS won't show them
-            Toggle(String(localized: "Show notifications"), isOn: Binding(
-                get: { model.settings.osNotifications && !permission.denied },
-                set: { on in
-                    Task {
-                        if on { await permission.request() }
-                        await model.update(SettingsPatch(osNotifications: on))
-                    }
+            if configs?.isOn == true {
+                ConfigPart(note: String(localized: "The command line uses its webhooks and command too.")) {
+                    Section { options }
+                    NotifySections()
                 }
-            ))
-            .disabled(permission.denied)
-            if permission.denied {
-                Text(String(localized: "Notifications for Youpdated are turned off in System Settings."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button(String(localized: "Allow in Notification Settings…")) { permission.openSystemSettings() }
-            }
-            Toggle(String(localized: "Send a daily digest"), isOn: Binding(
-                get: { model.settings.digestTime != nil },
-                set: { on in Task { await model.update(SettingsPatch(digestTime: .some(on ? DigestSchedule.suggested : nil))) } }
-            ))
-            if let time = model.settings.digestTime {
-                DatePicker(String(localized: "Digest time"), selection: Binding(
-                    get: { Self.date(for: time) },
-                    set: { date in
-                        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-                        let time = DigestSchedule.time(hour: parts.hour ?? 18, minute: parts.minute ?? 0)
-                        Task { await model.update(SettingsPatch(digestTime: .some(time))) }
-                    }
-                ), displayedComponents: .hourAndMinute)
-            }
-            Section(String(localized: "Priorities")) {
-                ForEach(Priority.allCases, id: \.self) { priority in
-                    LabeledContent {
-                        Text(PriorityStyle.label(priority)).foregroundStyle(.secondary)
-                    } label: {
-                        HStack(spacing: 6) {
-                            // fixed col b/c bells vary in size
-                            Image(systemName: PriorityStyle.symbolName(priority)).frame(width: 24)
-                            Text(Wording.priority(priority))
-                        }
-                    }
+                AllConfigsPart {
+                    priorities
+                    systemSettings
                 }
+            } else {
+                options
+                priorities
+                systemSettings
+                NotifySections()
             }
-            if !permission.denied {
-                Button(String(localized: "Notification Settings…")) { permission.openSystemSettings() }
-            }
-            NotifySections()
         }
         .formStyle(.grouped)
+        .measuresParts()
         .toggleStyle(.pointingSwitch)
-        .task { await model.loadNotify() }
+        // Again once its config is open and unlocked
+        .task(id: model.isRunning && !model.isLocked) { await model.loadNotify() }
         .task { await permission.refresh() }
         // catches a change made in System Settings while this pane is open
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await permission.refresh() }
+        }
+    }
+
+    @ViewBuilder private var options: some View {
+        // off whenever macOS won't show them
+        Toggle(String(localized: "Show notifications"), isOn: Binding(
+            get: { model.settings.osNotifications && !permission.denied },
+            set: { on in
+                Task {
+                    if on { await permission.request() }
+                    await model.update(SettingsPatch(osNotifications: on))
+                }
+            }
+        ))
+        .disabled(permission.denied)
+        if permission.denied {
+            Text(String(localized: "Notifications for Youpdated are turned off in System Settings."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button(String(localized: "Allow in Notification Settings…")) { permission.openSystemSettings() }
+        }
+        Toggle(String(localized: "Send a daily digest"), isOn: Binding(
+            get: { model.settings.digestTime != nil },
+            set: { on in Task { await model.update(SettingsPatch(digestTime: .some(on ? DigestSchedule.suggested : nil))) } }
+        ))
+        if let time = model.settings.digestTime {
+            DatePicker(String(localized: "Digest time"), selection: Binding(
+                get: { Self.date(for: time) },
+                set: { date in
+                    let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                    let time = DigestSchedule.time(hour: parts.hour ?? 18, minute: parts.minute ?? 0)
+                    Task { await model.update(SettingsPatch(digestTime: .some(time))) }
+                }
+            ), displayedComponents: .hourAndMinute)
+        }
+    }
+
+    private var priorities: some View {
+        Section {
+            ForEach(Priority.allCases, id: \.self) { priority in
+                LabeledContent {
+                    Text(PriorityStyle.label(priority)).foregroundStyle(.secondary)
+                } label: {
+                    HStack(spacing: 6) {
+                        // fixed col b/c bells vary in size
+                        Image(systemName: PriorityStyle.symbolName(priority)).frame(width: 24)
+                        Text(Wording.priority(priority))
+                    }
+                }
+            }
+        } header: {
+            FirstSectionTitle(text: String(localized: "Priorities"))
+        }
+    }
+
+    @ViewBuilder private var systemSettings: some View {
+        if !permission.denied {
+            Button(String(localized: "Notification Settings…")) { permission.openSystemSettings() }
         }
     }
 
@@ -247,6 +402,7 @@ struct NotificationSettings: View {
 /// Settings → Privacy. Editable config settings: proxy and fast mode
 struct PrivacySettings: View {
     @Environment(AppModel.self) private var model
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
     @State private var choice: ProxyChoice = .none
     @State private var address = ""
     @State private var saving = false
@@ -268,35 +424,18 @@ struct PrivacySettings: View {
 
     var body: some View {
         Form {
-            if model.canEncrypt || model.status?.encrypted.any == true {
-                EncryptionSection()
-                if model.offersLock {
-                    AutoLockSection()
-                }
-            } else if model.needsEncryptionExtra {
-                Text(LocalizedStringKey(String(localized: "This engine can't encrypt without the `cryptography` package. Add it with `youpdated extras install encryption`.")))
-                    .foregroundStyle(.secondary)
-            }
-            if let privacy = model.privacy {
-                proxySection(privacy)
-                fastModeSection(privacy)
-                configSection(privacy)
-            } else if !model.canEditPrivacy {
-                Text(LocalizedStringKey(String(localized: "This engine can't change privacy settings. Edit `settings.privacy` manually.")))
-                    .foregroundStyle(.secondary)
-            } else if let problem = model.status?.configError {
-                Label {
-                    Text(problem)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-                }
-            } else {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+            ConfigPart(note: String(localized: "The command line uses these too.")) { options }
+            if let configs, configs.isOn, configs.models.contains(where: { $0.offersLock || configs.isEncrypted($0) }) {
+                AllConfigsPart { AutoLockSection() }
+            } else if configs?.isOn == true {
+                ConfigPartEnd()
             }
         }
         .formStyle(.grouped)
+        .measuresParts()
         .toggleStyle(.pointingSwitch)
-        .task {
+        // Again once its config is open and unlocked
+        .task(id: model.isRunning && !model.isLocked) {
             await model.loadPrivacy()
             sync()
         }
@@ -319,6 +458,34 @@ struct PrivacySettings: View {
             guard let change = unconfirmed else { return }
             unconfirmed = nil
             save(proxy: change.proxy, fastMode: change.fastMode, confirmUserAgent: true)
+        }
+    }
+
+    @ViewBuilder private var options: some View {
+        if model.canEncrypt || model.status?.encrypted.any == true {
+            EncryptionSection()
+            if model.offersLock && configs?.isOn != true {
+                AutoLockSection()
+            }
+        } else if model.needsEncryptionExtra {
+            Text(LocalizedStringKey(String(localized: "This engine can't encrypt without the `cryptography` package. Add it with `youpdated extras install encryption`.")))
+                .foregroundStyle(.secondary)
+        }
+        if let privacy = model.privacy {
+            proxySection(privacy)
+            fastModeSection(privacy)
+            configSection(privacy)
+        } else if !model.canEditPrivacy {
+            Text(LocalizedStringKey(String(localized: "This engine can't change privacy settings. Edit `settings.privacy` manually.")))
+                .foregroundStyle(.secondary)
+        } else if let problem = model.status?.configError {
+            Label {
+                Text(problem)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+            }
+        } else {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity)
         }
     }
 
@@ -464,11 +631,10 @@ struct PrivacySettings: View {
     }
 }
 
-/// Settings → Advanced
 /// Privacy's first section: encryption at rest, and if the key is remembered
 struct EncryptionSection: View {
     @Environment(AppModel.self) private var model
-    @State private var remembered = Keychain.exists(.key)
+    @State private var remembered = false
     @State private var sheet: EncryptionSheet.Mode?
 
     private var encrypted: Bool { model.status?.encrypted.any == true }
@@ -497,7 +663,7 @@ struct EncryptionSection: View {
                 }
             }
         } header: {
-            Text(String(localized: "Encryption"))
+            FirstSectionTitle(text: String(localized: "Encryption"))
         } footer: {
             Text(LocalizedStringKey(encrypted
                  ? String(localized: "Your follows and history are encrypted with your passphrase. Changing it makes a new key, so keyfiles and keystore entries stop working.")
@@ -505,6 +671,7 @@ struct EncryptionSection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        .onAppear { remembered = Keychain.exists(.key(model.configName)) }
         .sheet(item: $sheet, onDismiss: { remembered = model.remembersKey }) { mode in
             EncryptionSheet(mode: mode)
         }
@@ -523,7 +690,7 @@ struct AutoLockSection: View {
                 ForEach(choices, id: \.self) { Text(AutoLock.label(minutes: $0)).tag($0) }
             }
         } header: {
-            Text(String(localized: "Lock Automatically"))
+            FirstSectionTitle(text: String(localized: "Lock Automatically"))
         } footer: {
             Text(String(localized: "Youpdated doesn't check for updates until it's unlocked."))
                 .font(.caption)
@@ -565,11 +732,12 @@ struct EncryptionSheet: View {
             Text(message).fixedSize(horizontal: false, vertical: true)
             Form {
                 if asksCurrent {
-                    SecureField(mode == .change ? String(localized: "Current passphrase") : String(localized: "Passphrase"), text: $current)
+                    SecureField(mode == .change ? String(localized: "Current passphrase") : String(localized: "Passphrase"), text: $current,
+                                prompt: Text(String(localized: "Enter your passphrase")))
                 }
                 if asksNew {
-                    SecureField(String(localized: "New passphrase"), text: $new)
-                    SecureField(String(localized: "Confirm passphrase"), text: $confirm)
+                    SecureField(String(localized: "New passphrase"), text: $new, prompt: Text(String(localized: "Enter a passphrase")))
+                    SecureField(String(localized: "Confirm passphrase"), text: $confirm, prompt: Text(String(localized: "Enter it again")))
                 }
                 if mode == .enable && model.supportsKeys {
                     Toggle(String(localized: "Remember on this computer"), isOn: $remember)
@@ -654,6 +822,7 @@ struct EncryptionSheet: View {
     }
 }
 
+/// Settings → Advanced
 struct AdvancedSettings: View {
     @Environment(AppModel.self) private var model
     @Environment(Removal.self) private var removal
@@ -664,6 +833,7 @@ struct AdvancedSettings: View {
     var body: some View {
         @Bindable var model = model
         Form {
+            MultipleConfigsSection()
             Section {
                 Toggle(String(localized: "Hide suggestions to watch Youpdated"), isOn: $model.hidesSelfWatchSuggestions)
             } footer: {
@@ -735,6 +905,7 @@ struct AdvancedSettings: View {
 /// Asks before Remove Youpdated from this Mac
 struct RemoveFromMacSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
     @Environment(Removal.self) private var removal
     @Environment(\.dismiss) private var dismiss
     @State private var alsoData = false
@@ -745,7 +916,9 @@ struct RemoveFromMacSheet: View {
                 .font(.headline)
             Text(String(localized: "This turns off Start at login, clears notifications, the saved key, app settings, caches, and logs."))
                 .fixedSize(horizontal: false, vertical: true)
-            Toggle(String(localized: "Also delete my config and history"), isOn: $alsoData)
+            Toggle(configs?.isOn == true
+                   ? String(localized: "Also delete all my configs and their history")
+                   : String(localized: "Also delete my config and history"), isOn: $alsoData)
                 .toggleStyle(.pointingCheckbox)
                 .disabled(!removal.canRemoveData)
             if !removal.canRemoveData {
@@ -762,7 +935,9 @@ struct RemoveFromMacSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button(String(localized: "Remove"), role: .destructive) {
                     Task {
-                        await removal.remove(model: model, alsoData: alsoData && removal.canRemoveData)
+                        await removal.remove(alsoData: alsoData && removal.canRemoveData) {
+                            if let configs { await configs.quit() } else { await model.quit() }
+                        }
                         dismiss()
                     }
                 }
@@ -777,6 +952,7 @@ struct RemoveFromMacSheet: View {
 
 struct AboutSettings: View {
     @Environment(AppModel.self) private var model
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
     @Environment(Updater.self) private var updater
     @Environment(\.openWindow) private var openWindow
 
@@ -792,15 +968,18 @@ struct AboutSettings: View {
             LabeledContent(String(localized: "App version"), value: model.appVersion)
             LabeledContent(String(localized: "Engine version"), value: model.engineVersion ?? String(localized: "Not running"))
             Section(String(localized: "Updates")) {
-                if let update = model.appUpdate {
-                    LabeledContent(Wording.appUpdate(update.version)) { UpdateButton(update: update) }
-                } else if model.sources.selfTarget != nil {
+                // Any config that watches Youpdated will do
+                let watching = (configs?.models ?? [model]).contains { $0.watchesSelf == true }
+                if let found = configs?.appUpdate ?? model.appUpdate.map({ ($0, model) }) {
+                    LabeledContent(Wording.appUpdate(found.0.version)) { UpdateButton(update: found.0) }.environment(found.1)
+                } else if watching {
                     Label(String(localized: "Youpdated is up to date"), systemImage: "checkmark.circle")
                 } else if model.hidesSelfWatchSuggestions {
                     Text(String(localized: "Not watching for new versions"))
                 } else {
                     LabeledContent(String(localized: "Not watching for new versions")) {
-                        Button(String(localized: "Watch")) { Task { await model.watchSelf() } }
+                        Button(SelfWatchOffer.title(model, shown: nil, configs)) { Task { await model.watchSelf() } }
+                            .disabled(model.watchesSelf == nil)
                     }
                 }
             }

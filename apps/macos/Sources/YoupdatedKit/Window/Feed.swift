@@ -107,6 +107,8 @@ public struct FeedLayout: Hashable, Sendable {
     public var sections: [FeedSection]
     /// Not released yet, soonest first, above sections
     public var upcoming: [UpcomingItem] = []
+    /// What the heading counts
+    var unread: [InboxItem] = []
 
     /// Every card in reading order
     public var cards: [FeedCard] { sections.flatMap(\.cards) }
@@ -240,7 +242,7 @@ public enum Feed {
         let unread = unfiltered.filter { !$0.read }
         return FeedLayout(
             heading: heading(unread: unread, status: status, now: now, calendar: calendar),
-            update: pinnedUpdate, updateItem: updateItem, sections: sections, upcoming: soon)
+            update: pinnedUpdate, updateItem: updateItem, sections: sections, upcoming: soon, unread: unread)
     }
 
     /// When an upcoming item is due

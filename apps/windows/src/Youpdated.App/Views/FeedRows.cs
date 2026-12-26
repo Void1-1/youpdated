@@ -7,7 +7,7 @@ using Youpdated.Core.ViewModels;
 namespace Youpdated.App.Views;
 
 /// <summary>A section's heading in the feed</summary>
-public sealed record FeedHeader(string Title);
+public sealed record FeedHeader(string Title, AppViewModel? App = null);
 
 /// <summary>A source's heading in Following</summary>
 public sealed record FollowingHeader(string Title);
@@ -23,7 +23,7 @@ internal static class Rows
         FeedSectionKind.Earlier => Text.Get("SectionEarlier"),
         FeedSectionKind.Priority => Text.Priority(Enum.Parse<Priority>(key.Value!)),
         // Already a label: GitHub, Steam, ...
-        FeedSectionKind.Source => key.Value!,
+        FeedSectionKind.Source or FeedSectionKind.Config => key.Value!,
         // Group by none: no heading
         _ => "",
     };
@@ -33,12 +33,16 @@ internal static class Rows
         var rows = new List<object>();
         foreach (var section in sections)
         {
-            var title = SectionTitle(section.Key).ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+            var title = SectionTitle(section.Key);
+            if (section.App is null)
+            {
+                title = title.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+            }
             if (title.Length > 0)
             {
-                if (!headers.TryGetValue(title, out var header))
+                if (!headers.TryGetValue(title, out var header) || header.App != section.App)
                 {
-                    header = headers[title] = new FeedHeader(title);
+                    header = headers[title] = new FeedHeader(title, section.App);
                 }
                 rows.Add(header);
             }

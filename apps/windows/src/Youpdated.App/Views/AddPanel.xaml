@@ -66,5 +66,7 @@
             <local:PriorityMenu x:Name="PriorityPicker" Grid.Column="1" />
             <Button x:Name="FollowButton" Grid.Column="2" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" Click="OnFollow" />
         </Grid>
+
+        <ContentControl x:Name="FollowInSlot" Visibility="Collapsed" HorizontalContentAlignment="Stretch" IsTabStop="False" />
     </StackPanel>
 </UserControl>

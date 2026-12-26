@@ -9,17 +9,17 @@ namespace Youpdated.App.Views;
 /// <summary>source errors, failed webhooks and commands, engine crashes</summary>
 internal sealed class ProblemsFlyout : Flyout
 {
-    private readonly AppViewModel _app;
+    private readonly Func<IReadOnlyList<AppViewModel>> _apps;
     private readonly StackPanel _list = new() { Spacing = 12 };
 
-    public ProblemsFlyout(AppViewModel app)
+    public ProblemsFlyout(Func<IReadOnlyList<AppViewModel>> apps)
     {
-        _app = app;
+        _apps = apps;
         var copy = new Button { Content = Text.Get("ProblemsCopy") };
         copy.Click += (_, _) =>
         {
             var package = new DataPackage();
-            package.SetText(_app.Problems.Details(Describe));
+            package.SetText(string.Join(Environment.NewLine, _apps().Where(app => app.Problems.Any).Select(app => app.Problems.Details(Describe))));
             Clipboard.SetContent(package);
         };
         var header = new Grid
@@ -45,13 +45,14 @@ internal sealed class ProblemsFlyout : Flyout
             },
         };
         Opening += (_, _) => Fill();
-        _app.Problems.PropertyChanged += (_, args) =>
+    }
+
+    public void Refresh()
+    {
+        if (IsOpen)
         {
-            if (args.PropertyName == nameof(ProblemsViewModel.Problems) && IsOpen)
-            {
-                Fill();
-            }
-        };
+            Fill();
+        }
     }
 
     private static string Describe(Problem problem) => $"{Bind.ProblemTitle(problem)}: {problem.Message}";
@@ -59,7 +60,8 @@ internal sealed class ProblemsFlyout : Flyout
     private void Fill()
     {
         _list.Children.Clear();
-        foreach (var problem in _app.Problems.Problems)
+        var apps = _apps();
+        foreach (var (app, problem) in apps.SelectMany(app => app.Problems.Problems.Select(problem => (app, problem))))
         {
             var row = new Grid
             {
@@ -95,7 +97,7 @@ internal sealed class ProblemsFlyout : Flyout
                 {
                     new TextBlock
                     {
-                        Text = Bind.ProblemTitle(problem),
+                        Text = apps.Count > 1 ? $"{app.ConfigName.Display}  ·  {Bind.ProblemTitle(problem)}" : Bind.ProblemTitle(problem),
                         Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
                         TextTrimming = TextTrimming.CharacterEllipsis,
                     },
@@ -111,7 +113,7 @@ internal sealed class ProblemsFlyout : Flyout
                 retry.Click += async (_, _) =>
                 {
                     retry.IsEnabled = false;
-                    await _app.RetryAsync(problem);
+                    await app.RetryAsync(problem);
                     retry.IsEnabled = true;
                 };
                 Grid.SetColumn(retry, 2);

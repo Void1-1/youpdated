@@ -1,3 +1,5 @@
+using Youpdated.Core.ViewModels;
+
 namespace Youpdated.Core.Platform;
 
 // What the view models need from the OS
@@ -8,14 +10,14 @@ public interface IUiDispatcher
     void Post(Action action);
 }
 
-/// <summary>The setup's key from <c>key.get</c> in Credential Manager</summary>
+/// <summary>Each config's key from <c>key.get</c> in Credential Manager</summary>
 public interface ICredentialStore
 {
-    string? Read();
+    string? Read(ConfigName config);
 
-    void Write(string key);
+    void Write(string key, ConfigName config);
 
-    void Delete();
+    void Delete(ConfigName config);
 }
 
 /// <summary>Start at login</summary>
@@ -44,8 +46,8 @@ public interface INotificationPresenter
 {
     void Show(NotificationRequest request);
 
-    /// <summary>Remove what was shown for these items</summary>
-    void Remove(IReadOnlyCollection<string> itemIds);
+    /// <summary>Remove what was shown for a config's items</summary>
+    void Remove(IReadOnlyCollection<string> itemIds, ConfigName config);
 
     /// <summary>Remove the app's notification registration</summary>
     void Unregister();

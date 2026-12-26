@@ -12,7 +12,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Generator, Iterable, Sequence
+from typing import Any, Collection, Generator, Iterable, Sequence
 
 from . import crypto
 from .config import PRIORITIES
@@ -150,6 +150,31 @@ def inbox_id(source: str, target: str, uid: str) -> str:
 
 # kv namespace: ids of upcoming items whose notice waits for the digest
 UPCOMING_HELD = "upcoming_held"
+
+
+# `app` key: additions made without a connection, a JSON list
+PENDING = "pending"
+_INBOX_COLUMNS = (
+    "source", "target", "uid", "id", "label", "title", "url", "version", "published", "tags", "body",
+    "found_at", "read_at", "notified_at", "baseline",
+)
+_UPCOMING_COLUMNS = (
+    "source", "target", "uid", "id", "label", "title", "url", "version", "published", "due", "tags", "body",
+    "found_at",
+)
+# kv namespaces :meth:`State.absorb` leaves behind: notices waiting for a digest, the last run, and
+# the `user_agent: youpdated` confirmation, which was for the other config's settings
+_UNMERGED = (UPCOMING_HELD, "meta")
+# Kinds of `app` key about an item or target. The rest are the app's settings and its last check
+_MERGED_APP_KEYS = ("priority", "label", "latest", "top", "snooze", "adds")
+
+
+def _pending_items(value: str) -> list[dict[str, Any]]:
+    try:
+        items = json.loads(value)
+    except ValueError:
+        return []
+    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
 
 
 def upcoming_id(source: str, target: str, uid: str) -> str:
@@ -1247,6 +1272,116 @@ class State:
             "DELETE FROM kv WHERE namespace='app' AND key LIKE 'adds:%' "
             "AND substr(key, 6) NOT IN (SELECT id FROM inbox)"
         ).rowcount
+
+    # merging another config's history into this one, see merging.py
+
+    def copied(self) -> State:
+        """This history in memory, with no file"""
+        copy = State(None)
+        with self._lock:
+            self._conn.backup(copy._conn)
+        return copy
+
+    def image(self) -> bytes:
+        """The database as the bytes of its file"""
+        if not hasattr(sqlite3.Connection, "serialize"):
+            raise StateError(
+                "this Python is built against a SQLite too old for in-memory databases (needs 3.36+), "
+                "so histories can't be merged"
+            )
+        with self._lock:
+            return self._conn.serialize()
+
+    def absorb(self, other: State, followed: Collection[Key] = (), filtered: Collection[Key] = ()) -> None:
+        """Add ``other``'s records"""
+        now = stamp()
+
+        def rows(query: str) -> list[tuple[Any, ...]]:
+            with other._lock:
+                return [tuple(row) for row in other._conn.execute(query).fetchall()]
+
+        seen = rows("SELECT source, target, uid, first_seen, last_seen FROM seen")
+        inbox = rows(f"SELECT {', '.join(_INBOX_COLUMNS)} FROM inbox")
+        upcoming = rows(f"SELECT {', '.join(_UPCOMING_COLUMNS)} FROM upcoming")
+        icons = rows("SELECT source, target, mime, data, fetched_at FROM icons")
+        kv = rows("SELECT namespace, key, value FROM kv")
+
+        with self._lock:
+            held = {row["id"]: row["read_at"] for row in self._conn.execute("SELECT id, read_at FROM inbox")}
+            checked = {row["key"] for row in self._conn.execute("SELECT key FROM kv WHERE namespace='baseline'")}
+            unsure = {key for key in filtered if ":".join(key) in checked}
+            known = {tuple(row) for row in self._conn.execute("SELECT source, target, uid FROM seen")}
+            known |= {row[:3] for row in inbox}
+            seen = [row for row in seen if row[:2] not in unsure or row[:3] in known]
+            self._conn.executemany(
+                "INSERT INTO seen (source, target, uid, first_seen, last_seen) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(source, target, uid) DO UPDATE SET "
+                "first_seen=MIN(first_seen, excluded.first_seen), "
+                "last_seen=MAX(COALESCE(last_seen, first_seen), COALESCE(excluded.last_seen, excluded.first_seen))",
+                seen,
+            )
+            self._conn.executemany(
+                f"INSERT INTO inbox ({', '.join(_INBOX_COLUMNS)}) "
+                f"VALUES ({','.join('?' * len(_INBOX_COLUMNS))}) "
+                "ON CONFLICT(source, target, uid) DO UPDATE SET "
+                "read_at=CASE WHEN read_at IS NULL OR excluded.read_at IS NULL THEN NULL "
+                "ELSE MIN(read_at, excluded.read_at) END, "
+                "baseline=MIN(baseline, excluded.baseline)",
+                [
+                    tuple(
+                        now if name == "notified_at" and value is None else value
+                        for name, value in zip(_INBOX_COLUMNS, row)
+                    )
+                    for row in inbox
+                ],
+            )
+            self._conn.executemany(
+                f"INSERT OR IGNORE INTO upcoming ({', '.join(_UPCOMING_COLUMNS)}) "
+                f"VALUES ({','.join('?' * len(_UPCOMING_COLUMNS))})",
+                upcoming,
+            )
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO icons (source, target, mime, data, fetched_at) VALUES (?,?,?,?,?)",
+                icons,
+            )
+            kept = []
+            pending: list[dict[str, Any]] = []
+            for namespace, key, value in kv:
+                if namespace in _UNMERGED:
+                    continue
+                if namespace == "failing" and key in checked:
+                    continue
+                if namespace == "app":
+                    if key == PENDING:
+                        pending = _pending_items(value)
+                        continue
+                    kind, _, item = key.partition(":")
+                    if kind not in _MERGED_APP_KEYS:
+                        continue
+                    if kind == "priority" and tuple(item.split(":", 1)) in followed:
+                        continue
+                    if kind == "snooze" and item in held and held[item] is None:
+                        continue
+                kept.append((namespace, key, value))
+            self._conn.executemany(
+                "INSERT INTO kv (namespace, key, value) VALUES (?,?,?) "
+                "ON CONFLICT(namespace, key) DO UPDATE SET value=MAX(value, excluded.value) "
+                "WHERE namespace='baseline'",
+                kept,
+            )
+            if pending:
+                row = self._conn.execute(
+                    "SELECT value FROM kv WHERE namespace='app' AND key=?", (PENDING,)
+                ).fetchone()
+                own = _pending_items(row["value"]) if row else []
+                have = {item.get("id") for item in own}
+                own += [item for item in pending if item.get("id") not in have]
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO kv (namespace, key, value) VALUES ('app', ?, ?)",
+                    (PENDING, json.dumps(own)),
+                )
+            self._conn.commit()
+            self._dirty = True
 
     def clear_adds(self) -> int:
         """Forget every item's add links"""

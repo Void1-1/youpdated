@@ -11,6 +11,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -65,10 +66,13 @@
             </StackPanel>
         </Grid>
 
-        <ProgressBar x:Name="CheckProgress" Grid.Row="1" Visibility="Collapsed" />
+        <!-- While multiple configs are on -->
+        <views:ConfigTabs x:Name="Tabs" Grid.Row="1" Visibility="Collapsed" />
+
+        <ProgressBar x:Name="CheckProgress" Grid.Row="2" Visibility="Collapsed" />
 
         <!-- Hidden, not closed, while locked -->
-        <StackPanel x:Name="NoticeBars" Grid.Row="2" Padding="16,0,16,0" Spacing="4">
+        <StackPanel x:Name="NoticeBars" Grid.Row="3" Padding="16,0,16,0" Spacing="4">
             <InfoBar x:Name="UserAgentBar" x:Uid="UserAgentBar" Severity="Warning" IsOpen="False" IsClosable="False">
                 <InfoBar.ActionButton>
                     <Button x:Uid="UserAgentConfirm" Click="OnConfirmUserAgent" />
@@ -81,7 +85,7 @@
             </InfoBar>
             <InfoBar x:Name="SelfWatchBar" x:Uid="SelfWatchBar" Severity="Informational" IsOpen="False" Closed="OnSelfWatchClosed">
                 <InfoBar.ActionButton>
-                    <Button x:Uid="SelfWatchAdd" Style="{StaticResource AccentButtonStyle}" Click="OnSelfWatchAdd" />
+                    <Button x:Name="SelfWatchButton" x:Uid="SelfWatchAdd" Style="{StaticResource AccentButtonStyle}" Click="OnSelfWatchAdd" />
                 </InfoBar.ActionButton>
             </InfoBar>
             <InfoBar x:Name="StartMenuBar" x:Uid="StartMenuBar" Severity="Informational" IsOpen="False" Closed="OnStartMenuClosed">
@@ -89,9 +93,18 @@
                     <Button x:Uid="StartMenuAdd" Click="OnStartMenuAdd" />
                 </InfoBar.ActionButton>
             </InfoBar>
+            <!-- What the combined view leaves out -->
+            <InfoBar x:Name="LockedBar" Severity="Informational" IsOpen="False" IsClosable="False" Visibility="Collapsed">
+                <InfoBar.IconSource>
+                    <FontIconSource Glyph="&#xE72E;" />
+                </InfoBar.IconSource>
+                <InfoBar.ActionButton>
+                    <Button x:Name="LockedBarButton" />
+                </InfoBar.ActionButton>
+            </InfoBar>
         </StackPanel>
 
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="4">
             <ProgressRing x:Name="StartingRing" IsActive="True" Width="32" Height="32" />
 
             <!-- The engine couldn't start, like the Mac's "Youpdated can't check" -->
@@ -108,11 +121,22 @@
             <StackPanel x:Name="LockedPanel" Visibility="Collapsed" Width="360" Spacing="12" Padding="24"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                 <FontIcon Glyph="&#xE72E;" FontSize="40" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock x:Uid="LockedTitle" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                <TextBlock x:Name="LockedTitle" x:Uid="LockedTitle" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
                 <PasswordBox x:Name="PassphraseBox" x:Uid="UnlockPassphraseBox" KeyDown="OnPassphraseKeyDown" />
                 <CheckBox x:Name="RememberBox" x:Uid="UnlockRememberBox" />
                 <Button x:Name="UnlockButton" x:Uid="UnlockButtonInline" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="OnUnlock" />
                 <InfoBar x:Name="UnlockError" Severity="Error" IsClosable="False" IsOpen="False" />
+                <TextBlock x:Name="LockedNote" HorizontalAlignment="Center" Visibility="Collapsed"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+
+            <!-- The combined view with nothing to combine -->
+            <StackPanel x:Name="AllLockedPanel" Visibility="Collapsed" MaxWidth="360" Spacing="12" Padding="24"
+                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                <FontIcon Glyph="&#xE72E;" FontSize="40" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="AllLockedTitle" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                <TextBlock x:Name="AllLockedBody" TextWrapping="Wrap" TextAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
 
             <!-- First launch -->

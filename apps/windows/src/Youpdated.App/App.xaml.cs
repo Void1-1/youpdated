@@ -5,7 +5,7 @@ namespace Youpdated.App;
 
 public partial class App : Application
 {
-    private readonly AppController _controller = new(app => new MainWindow(app));
+    private readonly AppController _controller = new(configs => new MainWindow(configs));
 
     public App()
     {
@@ -15,6 +15,16 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, args) => AppLog.Write($"Unhandled: {args.ExceptionObject}");
     }
 
-    protected override void OnLaunched(LaunchActivatedEventArgs args) =>
-        _ = _controller.LaunchAsync(AppInstance.GetCurrent().GetActivatedEventArgs());
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        try
+        {
+            await _controller.LaunchAsync(AppInstance.GetCurrent().GetActivatedEventArgs());
+        }
+        catch (Exception exc)
+        {
+            AppLog.Write($"Launch failed: {exc}");
+            throw;
+        }
+    }
 }

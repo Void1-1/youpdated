@@ -1,5 +1,34 @@
 import Foundation
 
+/// A config and history, for an engine that isn't on the default
+public struct EngineFiles: Sendable, Hashable {
+    public var config: String
+    public var history: String
+
+    public init(config: String, history: String) {
+        self.config = config
+        self.history = history
+    }
+
+    public init(_ info: ConfigInfo) {
+        self.init(config: info.configPath, history: info.historyPath)
+    }
+}
+
+public final class EngineTarget: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: EngineFiles?
+
+    public init(_ files: EngineFiles? = nil) {
+        current = files
+    }
+
+    public var files: EngineFiles? {
+        get { lock.withLock { current } }
+        set { lock.withLock { current = newValue } }
+    }
+}
+
 public struct EngineCommand: Sendable, Hashable {
     public var executable: URL
     public var arguments: [String]
@@ -19,21 +48,31 @@ public struct EngineCommand: Sendable, Hashable {
     public static let stateKey = "YOUPDATED_ENGINE_STATE"
     public static let infoKey = "YoupdatedEngine"
 
-    /// The engine this app runs
+    /// The engine this app runs, on the default config without `files`. The development overrides win over both
     public static func resolve(
+        files: EngineFiles? = nil,
         bundle: Bundle = .main,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> EngineCommand {
         var command = engine(bundle: bundle, environment: environment)
         command.arguments += ["api", "serve"]
         let overrides = overrides(bundle: bundle, environment: environment)
-        if let config = overrides.config {
+        let overridden = overrides.config != nil || overrides.state != nil
+        if let config = overridden ? overrides.config : files?.config {
             command.arguments += ["--config", config]
         }
-        if let state = overrides.state {
+        if let state = overridden ? overrides.state : files?.history {
             command.arguments += ["--state", state]
         }
         return command
+    }
+
+    public static func allowsMultipleConfigs(
+        bundle: Bundle = .main,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        let overrides = overrides(bundle: bundle, environment: environment)
+        return overrides.config == nil && overrides.state == nil
     }
 
     /// The engine's `uninstall` of the config and history, for Remove Youpdated from this Mac

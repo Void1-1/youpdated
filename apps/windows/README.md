@@ -23,6 +23,8 @@ Features shared with macOS are in Core. Colors, initials, labels, and "Since ...
 | One label per source and forge | `ViewModels/Labels.cs` |
 | Monogram colors and initials, icons through `icon.get` and `icon` events | `ViewModels/Icons.cs` |
 | Release notes as markdown | `ViewModels/Notes.cs` |
+| Several configs: tabs, the default, turning them on and off, creating, renaming, merging | `ViewModels/ConfigsViewModel.cs`, with one `AppViewModel` for each |
+| Updates and Following of all configs together | `ViewModels/Combined.cs` |
 
 ## Build, run, test
 

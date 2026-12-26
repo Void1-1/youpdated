@@ -1,0 +1,17 @@
+{
+  "description": "No config has that name",
+  "request": {
+    "id": 203,
+    "op": "configs.set_default",
+    "name": "nope"
+  },
+  "events": [],
+  "reply": {
+    "id": 203,
+    "ok": false,
+    "error": {
+      "code": "not_found",
+      "message": "no config named `nope`"
+    }
+  }
+}

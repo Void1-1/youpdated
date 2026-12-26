@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Youpdated.Core.Contract;
@@ -62,13 +63,19 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private readonly AppServices _services;
     private readonly EngineClient _engine;
     private readonly Dictionary<string, ITimer> _snoozes = [];
+    /// <summary>Items whose snooze ended while they weren't loaded</summary>
+    private readonly HashSet<string> _missedSnoozes = [];
     private bool _whatsNewShown;
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly ConfigScope _scope;
+    private readonly AppPreferences _preferences;
+    private int _launches;
+    private int _syncing;
+    private TaskCompletionSource _settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private FileSystemWatcher? _configWatcher;
     private ITimer? _configSettle;
     /// <summary>The setup's key from <c>key.get</c>, to unlock an engine that restarts. Never the passphrase</summary>
     private string? _key;
-    private bool _syncing;
     /// <summary>Locked with Lock, by hand or automatically</summary>
     private bool _lockedByUser;
     private readonly IdleWatch _idleWatch = new();
@@ -78,24 +85,28 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     /// <summary>The engine has <c>key.get</c></summary>
     private bool _engineKeys;
 
-    public AppViewModel(EngineHost host, AppServices services)
+    public AppViewModel(
+        EngineHost host, AppServices services, AppPreferences? preferences = null, EngineTarget? target = null, ConfigName? name = null)
     {
         _host = host;
         _services = services;
+        _preferences = preferences ?? new AppPreferences(services.LocalState);
+        Target = target ?? new EngineTarget();
+        _scope = new ConfigScope(services, name ?? ConfigName.Default);
         _engine = new EngineClient(host);
-        Scheduler = new CheckScheduler(services.Time, services.Ui, services.LocalState, ScheduledCheckAsync, DigestAsync,
+        Scheduler = new CheckScheduler(services.Time, services.Ui, _scope, ScheduledCheckAsync, DigestAsync,
             () => ResolvePendingAsync());
-        Inbox = new InboxViewModel(_engine, services.Shell, services.Notifications);
+        Inbox = new InboxViewModel(_engine, services.Shell, _scope.Withdraw);
         Sources = new SourcesViewModel(_engine, services.Time, services.Ui);
-        Feed = new FeedViewModel(Inbox, services.Shell, services.Time, services.Ui, services.AppVersion);
-        Following = new FollowingViewModel(Sources, services.AppVersion);
+        Feed = new FeedViewModel(Inbox, services.Shell, services.Time, services.Ui, services.AppVersion) { App = this };
+        Following = new FollowingViewModel(Sources, services.AppVersion) { App = this };
         Icons = new IconCache(_engine);
         Problems = new ProblemsViewModel(_engine);
         Settings = new SettingsViewModel(
-            _engine, services.Startup, services.Credentials, () => _key, services.AppVersion, services.LocalState);
+            _engine, services.Startup, _scope, () => _key, services.AppVersion, _preferences);
         Unlock = new UnlockViewModel(UnlockAsync);
-        Inbox.IsLockedNow = () => IsLocked;
-        Sources.IsLockedNow = () => IsLocked;
+        Inbox.IsLockedNow = () => IsLocked || !IsRunning;
+        Sources.IsLockedNow = () => IsLocked || !IsRunning;
         Settings.UserAgentConfirmed += () => _ = RefreshStatusAsync();
         Settings.PropertyChanged += (_, args) =>
         {
@@ -111,14 +122,15 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         _host.Progress += progress => _services.Ui.Post(() => OnProgress(progress));
         _host.IconArrived += target => _services.Ui.Post(() => Icons.Arrived(target));
 
-        Feed.View = services.LocalState.Load().View ?? ViewOptions.Defaults;
+        Feed.View = _preferences.View;
         Feed.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(FeedViewModel.View))
             {
-                _services.LocalState.Save(_services.LocalState.Load() with { View = Feed.View });
+                _preferences.View = Feed.View;
             }
         };
+        _preferences.PropertyChanged += OnPreferencesChanged;
         Inbox.UnreadChanged += _ => UpdateTray();
         Inbox.PriorityChanged += () => _ = Sources.RefreshAsync();
         Inbox.ShowRequested += () => ShowRequested?.Invoke(AppPage.Updates);
@@ -173,8 +185,62 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         };
     }
 
-    /// <summary>The passphrase is needed -> show the unlock prompt</summary>
-    public event Action? UnlockNeeded;
+    private void OnPreferencesChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        Feed.View = _preferences.View;
+        Settings.ApplyPreferences();
+    }
+
+    public ConfigName ConfigName
+    {
+        get => _scope.Name;
+        internal set
+        {
+            if (_scope.Name != value)
+            {
+                _scope.Name = value;
+                Settings.ReadRemembered();
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public AppPreferences Preferences => _preferences;
+
+    public EngineTarget Target { get; }
+
+    [ObservableProperty]
+    public partial bool IsDefault { get; internal set; } = true;
+
+    [ObservableProperty]
+    public partial bool IsRunning { get; private set; }
+
+    internal bool CreatesConfig { get; set; } = true;
+
+    internal Func<Task>? Connected { get; set; }
+
+    /// <summary>A snooze ended while its engine is stopped</summary>
+    internal Action? SnoozeMissed { get; set; }
+
+    public Task Settled => _settled.Task;
+
+    internal string? UnlockedKey => IsLocked ? null : _key;
+
+    internal EngineClient? Engine => _host.State == EngineState.Running ? _engine : null;
+
+    internal string? StoredKey => _scope.ReadKey();
+
+    internal static void MoveKey(ICredentialStore credentials, ConfigName from, ConfigName to)
+    {
+        if (credentials.Read(from) is { } key)
+        {
+            credentials.Write(key, to);
+            credentials.Delete(from);
+        }
+    }
+
+    /// <summary>The passphrase is needed -> show the unlock prompt. True if it was unlocked until now, so it may be on screen</summary>
+    public event Action<bool>? UnlockNeeded;
 
     /// <summary>An existing config without Youpdated's entry</summary>
     public event Action? SelfWatchOfferNeeded;
@@ -229,6 +295,29 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public EngineHost Host => _host;
 
     public Task Ready => _ready.Task;
+
+    /// <summary>Waits until it's loaded and unlocked, or false once it's stopped</summary>
+    internal async Task<bool> BecomesReadyAsync()
+    {
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Look(object? sender, PropertyChangedEventArgs? args)
+        {
+            if (IsReady || !IsRunning)
+            {
+                done.TrySetResult(IsReady);
+            }
+        }
+        PropertyChanged += Look;
+        try
+        {
+            Look(this, null);
+            return await done.Task;
+        }
+        finally
+        {
+            PropertyChanged -= Look;
+        }
+    }
 
     [ObservableProperty]
     public partial TrayState TrayState { get; private set; } = TrayState.Idle;
@@ -349,7 +438,6 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Launch: register the link handler and start the engine</summary>
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
-        WatchIdle();
         var local = _services.LocalState.Load();
         LaunchOutcome = LaunchHistory.Of(_services.AppVersion, local.LastVersion, local.SetUp, local.PendingUpdate);
         var installer = LaunchOutcome is LaunchHistory.Outcome.Updated ? local.DownloadedInstaller : null;
@@ -374,7 +462,76 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             UpdateFailed?.Invoke(failed.Version);
         }
         _services.UrlScheme.Register();
-        await _host.StartAsync(cancellationToken);
+        await LaunchAsync(cancellationToken);
+    }
+
+    internal Task LaunchAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsRunning)
+        {
+            return Task.CompletedTask;
+        }
+        _launches++;
+        if (_settled.Task.IsCompleted)
+        {
+            _settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        IsRunning = true;
+        WatchIdle();
+        UpdateTray();
+        UpdateWindowState();
+        return _host.StartAsync(cancellationToken);
+    }
+
+    internal async Task StopAsync(bool locking)
+    {
+        if (locking)
+        {
+            _lockedByUser |= Status?.Encrypted.Any == true;
+            _key = null;
+        }
+        IsRunning = false;
+        IsReady = false;
+        IsLocked = false;
+        EngineFailure = null;
+        Scheduler.Stop();
+        StopWatching();
+        Forget();
+        Status = null;
+        Settings.Apply(Contract.Settings.Defaults);
+        Scheduler.LastRunWas(null);
+        UpdateTray();
+        UpdateWindowState();
+        _settled.TrySetResult();
+        await _host.StopAsync();
+    }
+
+    internal void ForgetKeyInMemory()
+    {
+        _key = null;
+        _lockedByUser = false;
+    }
+
+    internal void Failed(string message)
+    {
+        EngineFailure = message;
+        UpdateWindowState();
+    }
+
+    internal async Task ReloadAsync()
+    {
+        await ConfigChangedAsync();
+        await Sources.RefreshPendingAsync();
+    }
+
+    private void StopWatching()
+    {
+        _configWatcher?.Dispose();
+        _configWatcher = null;
+        _configSettle?.Dispose();
+        _configSettle = null;
+        _idleLooks?.Dispose();
+        _idleLooks = null;
     }
 
     /// <summary>"Check now" in tray and window</summary>
@@ -439,14 +596,14 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         }
         catch (EngineException exc) when (exc.Is(ErrorCodes.Locked))
         {
-            Locked();
+            Locked(wasOpen: true);
             return false;
         }
         catch (EngineException exc) when (exc.Is(ErrorCodes.StaleKey))
         {
             ForgetKey();
             await RefreshStatusAsync();
-            Locked();
+            Locked(wasOpen: true);
             return false;
         }
         catch (EngineException exc) when (exc.Is(ErrorCodes.UserAgentUnconfirmed))
@@ -524,7 +681,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         _idleLooks?.Dispose();
         _idleLooks = null;
-        if (Settings.AutoLock.IdleLimit is null)
+        if (!IsRunning || Settings.AutoLock.IdleLimit is null)
         {
             return;
         }
@@ -834,10 +991,11 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     public async Task<bool> RemoveFromThisPcAsync(bool alsoData)
     {
         Scheduler.Stop();
+        IsRunning = false;
         _services.Startup.Disable();
         _services.UrlScheme.Unregister();
         _services.Notifications.Unregister();
-        _services.Credentials.Delete();
+        _scope.DeleteKey();
         _services.LocalState.Delete();
         await _host.StopAsync();
         return !alsoData || await _services.DataRemover.RemoveDataAsync();
@@ -870,15 +1028,16 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Quit: checks stop while closed</summary>
     public async ValueTask DisposeAsync()
     {
-        _configWatcher?.Dispose();
-        _configSettle?.Dispose();
-        _idleLooks?.Dispose();
-        Scheduler.Dispose();
+        _preferences.PropertyChanged -= OnPreferencesChanged;
+        IsRunning = false;
+        StopWatching();
         foreach (var timer in _snoozes.Values)
         {
             timer.Dispose();
         }
         _snoozes.Clear();
+        Scheduler.Dispose();
+        _settled.TrySetResult();
         await _host.StopAsync();
     }
 
@@ -894,6 +1053,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
 
     private async Task OnEngineStartedAsync(HelloReply hello)
     {
+        if (!IsRunning || _host.Hello != hello)
+        {
+            return;
+        }
         EngineFailure = null;
         _engineLocks = hello.Ops.Contains("lock");
         _engineKeys = hello.Ops.Contains("key.get");
@@ -912,21 +1075,66 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
 
     private async Task SyncAsync()
     {
-        if (_syncing)
+        var launch = _launches;
+        if (_syncing == launch)
         {
             return;
         }
-        _syncing = true;
+        _syncing = launch;
+        bool Stopped() => !IsRunning || launch != _launches;
         try
         {
-            var status = await _engine.StatusAsync();
-            if (!status.ConfigExists)
+            StatusReply status;
+            try
             {
-                await _engine.ConfigInitAsync(selfWatch: true);
                 status = await _engine.StatusAsync();
+            }
+            catch (EngineException exc)
+            {
+                if (!Stopped() && Connected is { } connect)
+                {
+                    await connect();
+                }
+                if (!Stopped())
+                {
+                    Failed(exc.Message);
+                }
+                return;
+            }
+            if (Stopped())
+            {
+                return;
+            }
+            if (status.ConfigPath is { } path)
+            {
+                ConfigName = ConfigName.FromPath(path) ?? ConfigName.Default;
             }
             Status = status;
             Settings.SetStatus(status);
+            if (Connected is { } connected)
+            {
+                await connected();
+                if (Stopped())
+                {
+                    return;
+                }
+            }
+            if (!status.ConfigExists)
+            {
+                if (!CreatesConfig)
+                {
+                    Failed($"There's no config named {ConfigName} anymore.");
+                    return;
+                }
+                await _engine.ConfigInitAsync(selfWatch: IsDefault);
+                status = await _engine.StatusAsync();
+                if (Stopped())
+                {
+                    return;
+                }
+                Status = status;
+                Settings.SetStatus(status);
+            }
 
             if (!status.Locked)
             {
@@ -938,7 +1146,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             }
             else
             {
-                Locked();
+                Locked(wasOpen: IsReady);
             }
         }
         catch (Exception exc) when (exc is EngineException or EngineUnavailableException or EngineExitedException or EngineProtocolException)
@@ -947,7 +1155,11 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         }
         finally
         {
-            _syncing = false;
+            if (_syncing == launch)
+            {
+                _syncing = 0;
+                _settled.TrySetResult();
+            }
         }
     }
 
@@ -955,7 +1167,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     private async Task<bool> TryKnownKeyAsync()
     {
         // After Lock, the remembered key waits until the passphrase is typed again
-        var remembered = _lockedByUser ? null : _services.Credentials.Read();
+        var remembered = _lockedByUser ? null : _scope.ReadKey();
         foreach (var (key, stored) in new[] { (_key, false), (remembered, true) })
         {
             if (key is null)
@@ -983,9 +1195,9 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Forgets the key, here and in Credential Manager</summary>
     private void ForgetKey()
     {
-        if (_services.Credentials.Read() is not null)
+        if (_scope.ReadKey() is not null)
         {
-            _services.Credentials.Delete();
+            _scope.DeleteKey();
             Settings.Forgotten();
             Unlock.Remember = true;
         }
@@ -1018,12 +1230,12 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         }
         if (remember && _key is not null)
         {
-            _services.Credentials.Write(_key);
+            _scope.WriteKey(_key);
             Settings.Remembered();
         }
-        else if (!remember && _services.Credentials.Read() is not null)
+        else if (!remember && _scope.ReadKey() is not null)
         {
-            _services.Credentials.Delete();
+            _scope.DeleteKey();
             Settings.Forgotten();
         }
         Unlock.Remember = false;
@@ -1044,7 +1256,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         ChangingEncryptionAsync(async () =>
         {
             await _engine.EncryptionChangeAsync(current, newPassphrase);
-            var remembered = _services.Credentials.Read() is not null;
+            var remembered = _scope.ReadKey() is not null;
             _key = await KeyAsync();
             Remember(remembered);
         });
@@ -1061,12 +1273,12 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         if (remember && _key is not null)
         {
-            _services.Credentials.Write(_key);
+            _scope.WriteKey(_key);
             Settings.Remembered();
         }
         else
         {
-            _services.Credentials.Delete();
+            _scope.DeleteKey();
             Settings.Forgotten();
         }
     }
@@ -1106,7 +1318,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         }
         _lockedByUser = true;
         _key = null;
-        Locked();
+        Locked(wasOpen: true);
         Forget();
         try
         {
@@ -1151,6 +1363,10 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         status ??= await _engine.StatusAsync();
         Status = status;
         Settings.SetStatus(status);
+        if (!IsRunning)
+        {
+            return;
+        }
         WatchConfig(status.ConfigPath);
         await Settings.LoadAsync();
         await Settings.LoadPrivacyAsync();
@@ -1169,7 +1385,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         {
             StartMenuOfferNeeded?.Invoke();
         }
-        if (status.SelfWatch == SelfWatch.Absent && !Settings.Current.SelfWatchDeclined && !Settings.HideSelfWatchSuggestions)
+        if (IsDefault && status.SelfWatch == SelfWatch.Absent && !Settings.Current.SelfWatchDeclined && !Settings.HideSelfWatchSuggestions)
         {
             SelfWatchOfferNeeded?.Invoke();
         }
@@ -1181,8 +1397,13 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
 
         await RefreshAsync();
         await Sources.RefreshPendingAsync();
+        if (!IsRunning || IsLocked)
+        {
+            return;
+        }
         IsReady = true;
         UpdateWindowState();
+        ShowMissedSnoozes();
         if (LaunchOutcome is LaunchHistory.Outcome.Updated && !_whatsNewShown)
         {
             _whatsNewShown = true;
@@ -1227,18 +1448,22 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
             _ => _services.Ui.Post(() => _ = ConfigChangedAsync()), null, TimeSpan.FromMilliseconds(500), Timeout.InfiniteTimeSpan);
     }
 
-    private void Locked()
+    private void Locked(bool wasOpen)
     {
         IsLocked = true;
         IsReady = false;
         Scheduler.Stop();
         UpdateTray();
         UpdateWindowState();
-        UnlockNeeded?.Invoke();
+        UnlockNeeded?.Invoke(wasOpen);
     }
 
     private void OnEngineCrashed(Problem problem)
     {
+        if (!IsRunning)
+        {
+            return;
+        }
         Scheduler.Stop();
         Problems.AddEngineProblem(problem);
         UpdateTray();
@@ -1247,6 +1472,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         {
             EngineFailure = problem.Message;
             UpdateWindowState();
+            _settled.TrySetResult();
         }
     }
 
@@ -1256,7 +1482,14 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
     {
         EngineFailure = null;
         UpdateWindowState();
-        await _host.RetryNowAsync();
+        if (_host.State == EngineState.Running)
+        {
+            await SyncAsync();
+        }
+        else
+        {
+            await _host.RetryNowAsync();
+        }
     }
 
     private void OnProgress(ProgressEvent progress)
@@ -1313,7 +1546,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         {
             if (NotificationRequest.FromAlert(alert, known) is { } request)
             {
-                _services.Notifications.Show(request);
+                _scope.Show(request);
             }
         }
     }
@@ -1358,6 +1591,30 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         {
             timer.Dispose();
         }
+        if (!IsReady)
+        {
+            _missedSnoozes.UnionWith(ids);
+            if (!IsRunning)
+            {
+                SnoozeMissed?.Invoke();
+            }
+            return;
+        }
+        ShowSnoozed(ids);
+    }
+
+    private void ShowMissedSnoozes()
+    {
+        var now = _services.Time.GetUtcNow();
+        // One snoozed again has a timer of its own
+        var again = Inbox.Items.Where(item => item.SnoozedUntil > now).Select(item => item.Id);
+        var ids = _missedSnoozes.Except(again).ToHashSet();
+        _missedSnoozes.Clear();
+        ShowSnoozed(ids);
+    }
+
+    private void ShowSnoozed(HashSet<string> ids)
+    {
         var items = Inbox.Items.Where(item => ids.Contains(item.Id) && !item.Read).ToList();
         if (items.Count == 0 || !Settings.OsNotifications)
         {
@@ -1366,7 +1623,7 @@ public sealed partial class AppViewModel : ObservableObject, IAsyncDisposable
         var target = items.Select(item => item.TargetKey).Distinct().Count() == 1
             ? new TargetRef(items[0].Source, items[0].Target, items[0].Display)
             : null;
-        _services.Notifications.Show(new NotificationRequest(
+        _scope.Show(new NotificationRequest(
             target is null ? AlertPriority.Normal : AlertPriority.High, target, items, NotificationRequest.GroupOf(items)));
     }
 

@@ -11,12 +11,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) static var shared: AppDelegate?
 
     let platform = MacPlatform()
-    let router = Router()
+    let router: Router
     let updater = Updater()
     let loginItem = LoginItem()
     let notificationPermission = NotificationPermission()
     let removal = Removal()
-    let model: AppModel
+    let configs: ConfigsModel
+    let preferences: AppPreferences
+    let defaults = AppDefaults()
+    var model: AppModel { configs.primary }
     private let configWatcher = ConfigWatcher()
     private let network = NetworkMonitor()
     private var statusItem: StatusItemController?
@@ -24,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var shareInbox: ShareInbox?
     private var welcoming = false
     private var owesWhatsNew = false
+    private var asking: Set<AppModel.ID> = []
 
     /// dev build from scripts/make-dev-app.sh
     static var isDevelopment: Bool {
@@ -35,32 +39,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     override init() {
-        let command = EngineCommand.resolve()
-        model = AppModel(launch: { try ProcessTransport(command: command) }, platform: platform, appVersion: Self.appVersion)
+        let platform = platform, defaults = defaults
+        let preferences = AppPreferences(defaults)
+        self.preferences = preferences
+        configs = ConfigsModel(
+            make: { target, name in
+                AppModel(
+                    launch: { try ProcessTransport(command: EngineCommand.resolve(files: target.files)) },
+                    platform: platform, defaults: defaults.copy(), preferences: preferences, target: target,
+                    configName: name, appVersion: Self.appVersion)
+            },
+            helper: { try ProcessTransport(command: EngineCommand.resolve(files: $0)) },
+            defaults: defaults, allowed: EngineCommand.allowsMultipleConfigs(), appVersion: Self.appVersion)
+        router = Router(configs: configs)
         super.init()
         Self.shared = self
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        if model.presence.showsDockIcon {
+        if preferences.presence.showsDockIcon {
             NSApp.setActivationPolicy(.regular)
+        }
+    }
+
+    private func keepShortcutsCurrent() {
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if !event.modifierFlags.isDisjoint(with: [.command, .control]) {
+                for case let menu? in NSApp.mainMenu?.items.map(\.submenu) ?? [] { menu.delegate?.menuNeedsUpdate?(menu) }
+            }
+            return event
         }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let atLogin = Self.launchedAtLogin
-        statusItem = StatusItemController(model: model, router: router, updater: updater)
-        appIcon = AppIconController(model: model)
+        statusItem = StatusItemController(configs: configs, preferences: preferences, router: router, updater: updater)
+        appIcon = AppIconController(preferences: preferences)
         followPresence()
+        keepShortcutsCurrent()
         platform.notifications.start()
-        platform.notifications.respond = { [weak self] action, ids, url in
-            await self?.model.respond(action, itemIds: ids, url: url)
+        platform.notifications.respond = { [weak self] action, ids, url, config in
+            await self?.respond(action, ids: ids, url: url, config: config)
         }
+        configs.showConfig = { [weak self] in self?.router.show(.updates, in: $0) }
         platform.notifications.download = { [weak self] in self?.showUpdate() }
-        platform.notifications.showInbox = { [weak self] in self?.router.show(.updates) }
+        platform.notifications.showInbox = { [weak self] config in
+            self?.router.show(.updates, in: self?.configs.model(named: config))
+        }
         NSApp.servicesProvider = ServicesProvider { [weak self] value in self?.add(value) }
         NSUpdateDynamicServices()
-        configWatcher.changed = { [weak self] in Task { await self?.model.configChanged() } }
+        configWatcher.changed = { [weak self] path in
+            for model in self?.configs.models ?? [] where model.status?.configPath == path {
+                Task { await model.configChanged() }
+            }
+        }
+        configWatcher.listChanged = { [weak self] in Task { await self?.configs.refresh() } }
         shareInbox = ShareInbox { [weak self] value in self?.add(value) }
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -68,19 +101,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                Task { await self.model.didWake() }
+                Task { await self.configs.didWake() }
             }
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.model.willSleep() }
+            MainActor.assumeIsolated { self?.configs.willSleep() }
         }
         // Lock when the screen locks
         let screenLocked: @Sendable (Notification) -> Void = { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                Task { await self.model.screenLocked() }
+                Task { await self.configs.screenLocked() }
             }
         }
         DistributedNotificationCenter.default().addObserver(
@@ -89,9 +122,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main, using: screenLocked)
 
         // Before the launch's check, which waits when there's no network
-        network.start { [weak self] available in self?.model.networkChanged(available: available) }
+        network.start { [weak self] available in self?.configs.networkChanged(available: available) }
 
-        let launchedBefore = model.defaults.launchedBefore
+        let launchedBefore = defaults.launchedBefore
         firstLaunch()
         switch updater.launched(model: model, launchedBefore: launchedBefore) {
         case .updated: owesWhatsNew = true
@@ -101,22 +134,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !launchedBefore {
             welcoming = true
             router.open(WindowID.welcome)
-        } else if model.presence.showsDockIcon && !atLogin {
-            router.open()
+        } else if preferences.presence.showsDockIcon && !atLogin {
+            if configs.isOn {
+                configs.started = { [weak self] in
+                    guard let self, !self.configs.tabs.isEmpty else { return }
+                    self.router.open()
+                }
+            } else {
+                router.open()
+            }
         }
         Task {
-            await model.launch()
-            configWatcher.watch(model.status?.configPath)
+            await configs.launch()
             follow()
         }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task {
-            await model.quit()
+            await configs.quit()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { await configs.refresh() }
     }
 
     /// agent app must keep running with all windows closed
@@ -135,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func followPresence() {
         withObservationTracking {
-            _ = model.presence
+            _ = preferences.presence
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.presenceChanged()
@@ -145,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func presenceChanged() {
-        let policy: NSApplication.ActivationPolicy = model.presence.showsDockIcon ? .regular : .accessory
+        let policy: NSApplication.ActivationPolicy = preferences.presence.showsDockIcon ? .regular : .accessory
         guard NSApp.activationPolicy() != policy else { return }
         let key = NSApp.keyWindow
         NSApp.setActivationPolicy(policy)
@@ -167,7 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch DeepLink(url: url) {
             case .add(let value): add(value)
             case .open: router.show(.updates)
-            case .check: Task { await model.checkNow() }
+            case .check: Task { await configs.checkAll() }
             case nil: break
             }
         }
@@ -175,12 +218,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A link from: menu bar, Services, Share extension, youpdated:// link
     func add(_ value: String) {
-        router.add(value, model: model)
+        router.add(value)
+    }
+
+    private func respond(_ action: AppModel.NotificationAction, ids: [String], url: URL?, config: ConfigName) async -> Date? {
+        await configs.respond(action, itemIds: ids, url: url, config: config)
     }
 
     /// Software Update for the newest version: its notes, then Install and Relaunch
     func showUpdate() {
-        guard let update = model.appUpdate else {
+        guard let (update, model) = configs.appUpdate else {
             router.show(.updates)
             return
         }
@@ -193,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if model.isFirstRun || model.isEmptySetup {
             router.show(.updates)
         } else {
-            router.add(nil, model: model)
+            router.add(nil)
         }
     }
 
@@ -212,21 +259,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Start at login is on by default
     private func firstLaunch() {
-        guard !model.defaults.launchedBefore else { return }
-        model.defaults.launchedBefore = true
+        guard !defaults.launchedBefore else { return }
+        defaults.launchedBefore = true
         if !Self.isDevelopment && !loginItem.enabled {
             loginItem.set(true)
         }
     }
 
-    /// Prompts with the model's state
+    /// Prompts with the models' state
     private func follow() {
         withObservationTracking {
-            _ = model.needsPassphrase
-            _ = model.isFirstRun
-            _ = model.needsUserAgentConfirmation
-            _ = model.status?.configPath
-            _ = model.inbox.loaded
+            _ = configs.tabs
+            for model in configs.models {
+                _ = model.needsPassphrase
+                _ = model.isFirstRun
+                _ = model.needsUserAgentConfirmation
+                _ = model.status?.configPath
+                _ = model.inbox.loaded
+            }
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.react()
@@ -238,15 +288,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func react() {
         // locked: the window asks for the passphrase. Unconfirmed user agent: it asks about that
-        if model.needsPassphrase || (model.isFirstRun && !welcoming) || model.needsUserAgentConfirmation {
-            router.show(.updates)
+        for model in configs.models where configs.hasTab(model) {
+            if model.needsPassphrase || (model.isFirstRun && !welcoming) || model.needsUserAgentConfirmation {
+                let waits = configs.isOn && model.needsPassphrase && router.hasWindow
+                if asking.insert(model.id).inserted && !waits { router.show(.updates, in: model) }
+            } else {
+                asking.remove(model.id)
+            }
         }
+        asking = asking.filter { id in configs.tabs.contains(id) }
         if owesWhatsNew && model.inbox.loaded && !model.needsPassphrase {
             owesWhatsNew = false
             updater.showWhatsNew(model: model)
             router.open(WindowID.whatsNew)
         }
-        configWatcher.watch(model.status?.configPath)
+        let listed = configs.configs.isEmpty ? [] : configs.models.compactMap { configs.info($0)?.configPath }
+        configWatcher.watch(listed + configs.models.compactMap(\.status?.configPath))
     }
 }
 

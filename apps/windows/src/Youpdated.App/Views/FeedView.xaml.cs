@@ -14,7 +14,10 @@ public sealed partial class FeedView : UserControl
 
     private readonly ObservableCollection<object> _rows = [];
     private readonly Dictionary<string, FeedHeader> _headers = [];
-    private AppViewModel? _app;
+    private IReadOnlyList<AppViewModel> _apps = [];
+    private ConfigsViewModel? _configs;
+    private CombinedFeed? _feed;
+    private bool _refreshing;
 
     public FeedView()
     {
@@ -22,13 +25,30 @@ public sealed partial class FeedView : UserControl
         Repeater.ItemsSource = _rows;
     }
 
-    public void Attach(AppViewModel app)
+    public void Show(IReadOnlyList<AppViewModel> apps, ConfigsViewModel configs)
     {
-        _app = app;
-        app.Feed.Text = FeedWords();
-        app.Feed.PropertyChanged += OnFeedChanged;
+        Detach();
+        _apps = apps;
+        _configs = configs;
+        foreach (var app in apps)
+        {
+            app.Feed.PropertyChanged += OnFeedChanged;
+        }
+        _rows.Clear();
+        Scroller.ChangeView(null, 0, null, disableAnimation: true);
         Refresh();
     }
+
+    public void Detach()
+    {
+        foreach (var app in _apps)
+        {
+            app.Feed.PropertyChanged -= OnFeedChanged;
+        }
+        _apps = [];
+    }
+
+    private bool IsCombined => _configs?.IsCombined == true;
 
     /// <summary>The translated words the heading uses</summary>
     public static FeedText FeedWords() => new()
@@ -86,44 +106,67 @@ public sealed partial class FeedView : UserControl
             case nameof(FeedViewModel.View):
             case nameof(FeedViewModel.TargetFilter):
             case nameof(FeedViewModel.SourceFilter):
-                DispatcherQueue.TryEnqueue(Refresh);
+                RefreshSoon();
                 break;
         }
     }
 
-    private void Refresh()
+    public void RefreshSoon()
     {
-        if (_app?.Feed is not { } feed)
+        if (_refreshing)
         {
             return;
         }
-        HeadingTitle.Text = feed.HeadingTitle;
-        FillLine(feed.HeadingLine);
+        _refreshing = DispatcherQueue.TryEnqueue(() =>
+        {
+            _refreshing = false;
+            Refresh();
+        });
+    }
 
-        var filter = feed.TargetFilter?.Display ?? feed.SourceFilter;
+    private void Refresh()
+    {
+        if (_apps.Count == 0 || _configs is not { } configs)
+        {
+            _rows.Clear();
+            return;
+        }
+        var feed = _feed = CombinedFeed.Of(_apps, IsCombined && configs.Preferences.GroupsCombinedByConfig);
+        var text = _apps[0].Feed.Text;
+        HeadingTitle.Text = feed.Heading?.Title(text) ?? "";
+        FillLine(feed.Heading?.Line(text) ?? []);
+
+        var filter = feed.Filtered?.Feed.TargetFilter?.Display ?? _apps[0].Feed.SourceFilter;
         FilterChip.Visibility = Bind.ShowText(filter);
         FilterText.Text = filter is null ? "" : Text.Format("FeedShowing", filter);
 
-        UpdateCard.Visibility = Bind.ShowIf(feed.SelfUpdate);
-        UpdateText.Text = feed.SelfUpdate is { } update ? Text.UpdateAvailable(update) : "";
+        UpdateCard.Visibility = Bind.Show(feed.SelfUpdate is not null);
+        UpdateText.Text = feed.SelfUpdate is { } update ? Text.UpdateAvailable(update.Update) : "";
 
-        FillUpcoming(feed);
+        FillUpcoming(feed.Upcoming);
+        foreach (var section in feed.Sections)
+        {
+            foreach (var card in section)
+            {
+                card.ShowsConfig = IsCombined && section.App is null;
+            }
+        }
         Rows.Sync(_rows, Rows.Flatten(feed.Sections, _headers));
     }
 
     /// <summary>One line each. Opens its page</summary>
-    private void FillUpcoming(FeedViewModel feed)
+    private void FillUpcoming(IReadOnlyList<CombinedUpcoming> upcoming)
     {
-        UpcomingPanel.Visibility = Bind.Show(feed.Upcoming.Count > 0);
+        UpcomingPanel.Visibility = Bind.Show(upcoming.Count > 0);
         UpcomingTitle.Text = Text.Get("SectionUpcoming").ToUpper(System.Globalization.CultureInfo.CurrentCulture);
         UpcomingList.Children.Clear();
-        foreach (var item in feed.Upcoming)
+        foreach (var (app, item) in upcoming)
         {
-            UpcomingList.Children.Add(UpcomingRow(item, feed.DueText(item)));
+            UpcomingList.Children.Add(UpcomingRow(app, item, app.Feed.DueText(item)));
         }
     }
 
-    private Button UpcomingRow(UpcomingItem item, string due)
+    private Grid UpcomingRow(AppViewModel app, UpcomingItem item, string due)
     {
         var name = new TextBlock { Text = item.Display, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         var title = Secondary(item.Title);
@@ -142,7 +185,7 @@ public sealed partial class FeedView : UserControl
                 new ColumnDefinition { Width = GridLength.Auto },
             },
         };
-        var icon = new IconView { Size = 24, Target = item.TargetKey, Display = item.Display };
+        var icon = new IconView { Size = 24, App = app, Target = item.TargetKey, Display = item.Display };
         foreach (var (element, column) in new (FrameworkElement, int)[] { (icon, 0), (name, 1), (title, 2), (when, 3) })
         {
             element.VerticalAlignment = VerticalAlignment.Center;
@@ -161,8 +204,19 @@ public sealed partial class FeedView : UserControl
             ? TimeZoneInfo.ConvertTime(at, TimeZoneInfo.Local).ToString("f", System.Globalization.CultureInfo.CurrentCulture)
             : Text.Get("UpcomingOpenTip"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, $"{item.Display}, {item.Title}, {due}");
-        row.Click += (_, _) => _app?.Inbox.OpenUpcoming(item);
-        return row;
+        row.Click += (_, _) => app.Inbox.OpenUpcoming(item);
+        var whole = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
+            Children = { row },
+        };
+        if (IsCombined)
+        {
+            var badge = new ConfigBadgeButton { App = app };
+            Grid.SetColumn(badge, 1);
+            whole.Children.Add(badge);
+        }
+        return whole;
     }
 
     private void FillLine(IReadOnlyList<HeadingPart> parts)
@@ -182,14 +236,14 @@ public sealed partial class FeedView : UserControl
             {
                 var resume = new HyperlinkButton { Content = part.Text, Padding = new Thickness(0) };
                 ToolTipService.SetToolTip(resume, Text.Get("PausedResumeTip"));
-                resume.Click += (_, _) => _app?.Resume();
+                resume.Click += (_, _) => _configs?.Pause(scheduler => scheduler.Resume());
                 HeadingLine.Children.Add(resume);
             }
             else if (part.Kind == HeadingPartKind.Pending)
             {
                 var show = new HyperlinkButton { Content = part.Text, Padding = new Thickness(0) };
                 ToolTipService.SetToolTip(show, Text.Get("AddShowInFollowing"));
-                show.Click += (_, _) => _app?.ShowPending();
+                show.Click += (_, _) => _apps.FirstOrDefault(app => app.Sources.Pending.Count > 0)?.ShowPending();
                 HeadingLine.Children.Add(show);
             }
             else if (part.Kind == HeadingPartKind.Connection)
@@ -207,11 +261,11 @@ public sealed partial class FeedView : UserControl
 
     private string ConnectionTip()
     {
-        if (_app?.Connection != Core.Scheduling.Connection.Unreachable)
+        if (_apps.FirstOrDefault(app => app.Connection == Core.Scheduling.Connection.Unreachable) is not { } unreachable)
         {
             return Text.Get("OfflineTip");
         }
-        return _app.Scheduler.NextCheck is { } next
+        return unreachable.Scheduler.NextCheck is { } next
             ? Text.Format("NoConnectionRetryTip", next.ToLocalTime().ToString("t", System.Globalization.CultureInfo.CurrentCulture))
             : Text.Get("NoConnectionTip");
     }
@@ -225,7 +279,7 @@ public sealed partial class FeedView : UserControl
 
     private void OnElementPrepared(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
     {
-        if (_app?.Feed is not { } feed || _rows.ElementAtOrDefault(args.Index) is not FeedCard card)
+        if (_rows.ElementAtOrDefault(args.Index) is not FeedCard { App.Feed: { } feed } card)
         {
             return;
         }
@@ -238,19 +292,19 @@ public sealed partial class FeedView : UserControl
 
     private void OnClearFilter(object sender, RoutedEventArgs e)
     {
-        if (_app?.Feed is { } feed)
+        foreach (var app in _apps)
         {
-            feed.TargetFilter = null;
-            feed.SourceFilter = null;
+            app.Feed.TargetFilter = null;
+            app.Feed.SourceFilter = null;
         }
     }
 
     /// <summary>Software Update: the notes, then Install and Restart</summary>
     private void OnDownload(object sender, RoutedEventArgs e)
     {
-        if (_app is { } app && app.Feed.SelfUpdate is { } update)
+        if (_feed?.SelfUpdate is { } update)
         {
-            app.RequestUpdate(update);
+            update.App.RequestUpdate(update.Update);
         }
     }
 }

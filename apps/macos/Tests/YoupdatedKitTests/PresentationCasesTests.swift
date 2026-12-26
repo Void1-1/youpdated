@@ -65,6 +65,13 @@ import Testing
             let says: String
         }
 
+        struct ConfigNameCase: Decodable {
+            let typed: String
+            let name: String?
+            let says: String?
+        }
+
+        let configName: [ConfigNameCase]
         let connection: [ConnectionCase]
         let pending: [PendingCase]
         let logRedaction: [LogRedactionCase]
@@ -146,6 +153,14 @@ import Testing
         for item in Self.cases.connection {
             #expect(Wording.connection(all[item.connection]!) == item.says)
         }
+    }
+
+    /// The CLI's `check_name` accepts and saves the same names
+    @Test(arguments: cases.configName.indices)
+    func configName(_ index: Int) {
+        let item = Self.cases.configName[index]
+        #expect(ConfigName(item.typed)?.value == item.name)
+        #expect(ConfigName(item.typed)?.display == item.says)
     }
 
     @Test func logRedaction() {

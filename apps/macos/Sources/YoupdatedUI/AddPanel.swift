@@ -1,20 +1,82 @@
 import SwiftUI
 import YoupdatedKit
 
-/// +: paste or type, see the card as it will look in the feed, then Follow
+/// +: the form, and which config it's for while multiple configs are on
 public struct AddPanel: View {
     var large = false
+    @Environment(AppModel.self) private var model
+    @Environment(WindowState.self) private var window
+    @Environment(ConfigsModel.self) private var configs: ConfigsModel?
+    @Environment(ConfigWindows.self) private var windows: ConfigWindows?
 
     public init(large: Bool = false) {
         self.large = large
     }
+
+    public var body: some View {
+        let target = large ? model : configs?.model(window.addsTo) ?? model
+        VStack(spacing: 0) {
+            AddForm(large: large, next: { goOn(from: target) }) { action in leave(target, action) }
+                .environment(target)
+            if !large, let configs, configs.isOn {
+                Divider()
+                HStack(spacing: 8) {
+                    FollowInPicker(selected: target.add.isForNewConfig ? nil : target, configs: configs) { choose($0, from: target, configs) }
+                    Spacer()
+                }
+                .controlSize(.small)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
+        }
+        .onDisappear { if target !== model { target.add.reset() } }
+    }
+
+    private func choose(_ new: AppModel?, from old: AppModel, _ configs: ConfigsModel) {
+        old.add.isForNewConfig = new == nil
+        guard let new, new !== old else { return }
+        guard configs.addable.contains(where: { $0 === new }) else {
+            windows?.carry(draft(old), from: model, window, to: new, configs)
+            return
+        }
+        let add = old.add, text = add.text, source = add.chosen, priority = add.priority, installed = add.installed
+        add.reset()
+        window.addsTo = new.id
+        new.add.restore(text, source: source, priority: priority, installed: installed)
+    }
+
+    private func draft(_ model: AppModel) -> Draft {
+        .add(text: model.add.text, source: model.add.chosen, name: model.add.preview?.display,
+             priority: model.add.priority, installed: model.add.installed)
+    }
+
+    /// To the New Config sheet, which follows it in the config it makes
+    private func goOn(from target: AppModel) {
+        guard let configs else { return }
+        windows?.carry(draft(target), from: model, window, to: nil, configs)
+    }
+
+    private func leave(_ target: AppModel, _ action: (WindowState) -> Void) {
+        window.showsAdd = false
+        guard target !== model, let windows else { return action(window) }
+        target.add.reset()
+        windows.open(target)
+        action(windows.state(target))
+    }
+}
+
+/// Paste or type, see the card as it will look in the feed, then Follow
+struct AddForm: View {
+    var large = false
+    var next: () -> Void = {}
+    let leave: ((WindowState) -> Void) -> Void
 
     @Environment(AppModel.self) private var model
     @Environment(WindowState.self) private var window
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
 
-    public var body: some View {
+    var body: some View {
         @Bindable var add = model.add
         VStack(alignment: .leading, spacing: 12) {
             Text(large ? String(localized: "Paste a link to anything you want to follow") : String(localized: "Paste a link or name"))
@@ -47,25 +109,24 @@ public struct AddPanel: View {
             HStack(spacing: 12) {
                 if !large {
                     Button(String(localized: "Import a File…")) {
-                        window.showsAdd = false
-                        window.choosesImport = true
+                        leave { $0.choosesImport = true }
                     }
                     .buttonStyle(.hoverLink)
                     .fixedSize()
                 }
                 Spacer(minLength: 0)
-                if add.preview.map({ !$0.alreadyWatching }) == true || add.waitsForConnection {
+                if (add.preview != nil && !add.alreadyWatching) || add.waitsForConnection {
                     PriorityMenu(priority: add.priority, showsName: true) { add.priority = $0 }
                         .transition(.opacity)
                 }
-                if let preview = add.preview, preview.alreadyWatching {
+                if let preview = add.preview, add.alreadyWatching {
                     Button(String(localized: "Show in Following")) {
-                        window.showsAdd = false
-                        window.showInFollowing(TargetKey(source: preview.source, key: preview.key), model: model)
+                        leave { $0.showInFollowing(TargetKey(source: preview.source, key: preview.key), model: model) }
                     }
                     .keyboardShortcut(.defaultAction)
                 } else {
-                    Button(add.waitsForConnection ? String(localized: "Follow Later") : String(localized: "Follow")) { follow() }
+                    Button(add.isForNewConfig ? String(localized: "Continue…")
+                           : add.waitsForConnection ? String(localized: "Follow Later") : String(localized: "Follow")) { follow() }
                         .buttonStyle(.borderedProminent)
                         .clickable()
                         .keyboardShortcut(.defaultAction)
@@ -90,6 +151,7 @@ public struct AddPanel: View {
 
     private func follow() {
         guard model.add.canFollow else { return }
+        if model.add.isForNewConfig { return next() }
         Task { await model.add.follow() }
     }
 

@@ -1,0 +1,14 @@
+{
+  "description": "Make a config the default",
+  "request": {
+    "id": 202,
+    "op": "configs.set_default",
+    "name": "work"
+  },
+  "events": [],
+  "reply": {
+    "id": 202,
+    "ok": true,
+    "default": "work"
+  }
+}

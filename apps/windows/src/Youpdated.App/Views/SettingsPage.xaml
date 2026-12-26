@@ -9,9 +9,10 @@
     <ScrollViewer>
         <!-- A scroller places its own child by the child's natural width, not its MaxWidth, so the column is one level in -->
         <Grid>
-            <StackPanel Padding="24,16,24,24" Spacing="4" MaxWidth="1000" HorizontalAlignment="Stretch">
-                <TextBlock x:Uid="SettingsTitle" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,16" />
+            <StackPanel x:Name="Body" Padding="24,16,24,24" Spacing="4" MaxWidth="1000" HorizontalAlignment="Stretch">
+                <TextBlock x:Name="PageTitle" x:Uid="SettingsTitle" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,16" />
 
+                <StackPanel x:Name="ViewPart" Spacing="4">
                 <TextBlock x:Uid="SettingsGroupView" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="1,8,0,4" />
                 <controls:SettingsCard x:Uid="SettingsDensity">
                     <controls:SettingsCard.HeaderIcon>
@@ -52,8 +53,39 @@
                     </controls:SettingsCard.HeaderIcon>
                     <ComboBox x:Name="TimesBox" MinWidth="180" SelectionChanged="OnViewChoice" />
                 </controls:SettingsCard>
+                <StackPanel x:Name="CombinedCards" Spacing="4" Visibility="Collapsed">
+                    <controls:SettingsCard x:Uid="SettingsTabDetail">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE8EC;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="TabDetailBox" MinWidth="180" SelectionChanged="OnTabDetailChanged" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Uid="SettingsShowCombined">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE81E;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="ShowCombinedSwitch" Toggled="OnShowCombinedToggled" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Name="ContributorsAllCard" x:Uid="SettingsContributorsAll">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE77B;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="ContributorsAllSwitch" Toggled="OnContributorsAllToggled" />
+                    </controls:SettingsCard>
+                </StackPanel>
+                </StackPanel>
+
+                <Grid x:Name="ConfigPart">
+                <Border x:Name="ConfigLine" Width="3" CornerRadius="1.5" HorizontalAlignment="Left" Visibility="Collapsed" />
+                <StackPanel x:Name="ConfigCards" Spacing="4">
                 <!-- The engine keeps these, as show_icons and contributor_icons -->
-                <controls:SettingsExpander x:Uid="SettingsIcons">
+                <controls:SettingsCard x:Name="IconsCard" x:Uid="SettingsIcons" Visibility="Collapsed">
+                    <controls:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xEB9F;" />
+                    </controls:SettingsCard.HeaderIcon>
+                    <ToggleSwitch IsOn="{x:Bind Settings.ShowIcons, Mode=TwoWay}" />
+                </controls:SettingsCard>
+                <controls:SettingsExpander x:Name="IconsExpander" x:Uid="SettingsIcons">
                     <controls:SettingsExpander.HeaderIcon>
                         <FontIcon Glyph="&#xEB9F;" />
                     </controls:SettingsExpander.HeaderIcon>
@@ -91,13 +123,13 @@
                 </controls:SettingsExpander>
 
                 <TextBlock x:Uid="SettingsGroupNotifications" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="1,24,0,4" />
-                <controls:SettingsCard x:Uid="SettingsNotifications">
+                <controls:SettingsCard x:Name="NotificationsCard" x:Uid="SettingsNotifications">
                     <controls:SettingsCard.HeaderIcon>
                         <FontIcon Glyph="&#xEA8F;" />
                     </controls:SettingsCard.HeaderIcon>
                     <ToggleSwitch IsOn="{x:Bind Settings.OsNotifications, Mode=TwoWay}" />
                 </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="SettingsWindowsNotifications" IsClickEnabled="True" Click="OnWindowsNotifications">
+                <controls:SettingsCard x:Name="WindowsNotificationsCard" x:Uid="SettingsWindowsNotifications" IsClickEnabled="True" Click="OnWindowsNotifications">
                     <controls:SettingsCard.ActionIcon>
                         <FontIcon Glyph="&#xE8A7;" />
                     </controls:SettingsCard.ActionIcon>
@@ -135,7 +167,7 @@
                 </StackPanel>
 
                 <!-- The config's settings.privacy -->
-                <StackPanel Visibility="{x:Bind Settings.CanEditPrivacy, Mode=OneWay}" Spacing="4">
+                <StackPanel x:Name="PrivacyCards" Visibility="{x:Bind Settings.CanEditPrivacy, Mode=OneWay}" Spacing="4">
                     <TextBlock x:Uid="SettingsGroupPrivacy" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="1,24,0,4" />
                     <controls:SettingsCard x:Uid="SettingsEncryption"
                                            Description="{x:Bind local:SettingsPage.EncryptionNote(Settings.IsEncrypted), Mode=OneWay}"
@@ -156,24 +188,26 @@
                         </StackPanel>
                     </controls:SettingsCard>
                     <InfoBar x:Name="EncryptionExtraBar" Severity="Informational" IsClosable="False" />
-                    <controls:SettingsCard x:Uid="SettingsRemember" Visibility="{x:Bind Settings.IsEncrypted, Mode=OneWay}">
+                    <controls:SettingsCard x:Name="RememberCard" x:Uid="SettingsRemember" Visibility="{x:Bind Settings.IsEncrypted, Mode=OneWay}">
                         <controls:SettingsCard.HeaderIcon>
                             <FontIcon Glyph="&#xE8D7;" />
                         </controls:SettingsCard.HeaderIcon>
                         <ToggleSwitch IsOn="{x:Bind Settings.Remember, Mode=TwoWay}" IsEnabled="{x:Bind Settings.CanRemember, Mode=OneWay}" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="SettingsLockOnScreenLock" Visibility="{x:Bind Settings.OffersAutoLock, Mode=OneWay}">
+                    <StackPanel x:Name="LockCards" Spacing="4" Visibility="{x:Bind local:SettingsPage.ShowsAutoLock(Settings.OffersAutoLock), Mode=OneWay}">
+                    <controls:SettingsCard x:Uid="SettingsLockOnScreenLock">
                         <controls:SettingsCard.HeaderIcon>
                             <FontIcon Glyph="&#xE7F4;" />
                         </controls:SettingsCard.HeaderIcon>
                         <ToggleSwitch IsOn="{x:Bind Settings.LockOnScreenLock, Mode=TwoWay}" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard x:Uid="SettingsLockIdle" Visibility="{x:Bind Settings.OffersAutoLock, Mode=OneWay}">
+                    <controls:SettingsCard x:Uid="SettingsLockIdle">
                         <controls:SettingsCard.HeaderIcon>
                             <FontIcon Glyph="&#xE823;" />
                         </controls:SettingsCard.HeaderIcon>
                         <ComboBox x:Name="LockIdleBox" MinWidth="180" SelectionChanged="OnLockIdleChanged" />
                     </controls:SettingsCard>
+                    </StackPanel>
                     <controls:SettingsExpander x:Uid="SettingsProxy"
                                                IsEnabled="{x:Bind Settings.HasPrivacy, Mode=OneWay}"
                                                IsExpanded="{x:Bind Settings.ProxyIsCustom, Mode=OneWay}">
@@ -234,6 +268,10 @@
                     </controls:SettingsExpander>
                 </StackPanel>
 
+                </StackPanel>
+                </Grid>
+
+                <StackPanel x:Name="AppPart" Spacing="4">
                 <TextBlock x:Uid="SettingsGroupStartup" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="1,24,0,4" />
                 <controls:SettingsCard x:Uid="SettingsStartAtLogin">
                     <controls:SettingsCard.HeaderIcon>
@@ -255,6 +293,12 @@
                         <FontIcon Glyph="&#xE90F;" />
                     </controls:SettingsExpander.HeaderIcon>
                     <controls:SettingsExpander.Items>
+                        <controls:SettingsCard x:Name="MultipleConfigsCard" x:Uid="SettingsMultipleConfigs" Visibility="Collapsed">
+                            <ToggleSwitch x:Name="MultipleConfigsSwitch" Toggled="OnMultipleConfigsToggled" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard x:Name="DefaultConfigCard" x:Uid="SettingsDefaultConfig" Visibility="Collapsed">
+                            <ComboBox x:Name="DefaultConfigBox" x:Uid="SettingsDefaultChoose" MinWidth="180" SelectionChanged="OnDefaultChosen" />
+                        </controls:SettingsCard>
                         <controls:SettingsCard x:Uid="SettingsHideSelfWatch">
                             <ToggleSwitch IsOn="{x:Bind Settings.HideSelfWatchSuggestions, Mode=TwoWay}" />
                         </controls:SettingsCard>
@@ -277,9 +321,8 @@
                     <controls:SettingsExpander.Items>
                         <controls:SettingsCard x:Uid="SettingsEngine" Description="{x:Bind Settings.EngineVersion, Mode=OneWay}" />
                         <controls:SettingsCard x:Uid="SettingsUpdates"
-                                               Description="{x:Bind local:SettingsPage.UpdateStatus(Settings.WatchingSelf), Mode=OneWay}">
-                            <Button x:Uid="SettingsWatchSelf" Click="OnWatchSelf"
-                                    Visibility="{x:Bind local:Bind.Show(Settings.OffersWatchSelf), Mode=OneWay}" />
+                                               x:Name="UpdatesCard">
+                            <Button x:Name="WatchSelfButton" x:Uid="SettingsWatchSelf" Click="OnWatchSelf" />
                         </controls:SettingsCard>
                         <controls:SettingsCard x:Uid="SettingsWhatsNew" IsClickEnabled="True" Click="OnWhatsNew"
                                                Description="{x:Bind local:SettingsPage.WhatsNewFor(Settings.AppVersion)}">
@@ -311,6 +354,7 @@
                 <InfoBar Severity="Error" IsClosable="False" Margin="0,16,0,0"
                          Message="{x:Bind Settings.Error, Mode=OneWay}"
                          IsOpen="{x:Bind local:Bind.NotNull(Settings.Error), Mode=OneWay}" />
+                </StackPanel>
             </StackPanel>
         </Grid>
     </ScrollViewer>

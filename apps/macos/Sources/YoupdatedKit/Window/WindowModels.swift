@@ -23,15 +23,24 @@ public final class FeedModel {
 
     init() {}
 
-    public var layout: FeedLayout {
+    public var layout: FeedLayout { layout() }
+
+    /// `grouping` replaces the one in Settings → View
+    func layout(grouping: ViewOptions.Grouping? = nil) -> FeedLayout {
         guard let app else { return Feed.build(items: [], now: Date()) }
+        var options = app.viewOptions
+        if let grouping { options.grouping = grouping }
         return Feed.build(
-            items: app.inbox.items, upcoming: app.inbox.upcoming, options: app.viewOptions, source: app.inbox.sourceFilter,
+            items: app.inbox.items, upcoming: app.inbox.upcoming, options: options, source: app.inbox.sourceFilter,
             target: targetFilter?.targetKey, text: filter, pinned: pinned, update: app.appUpdate,
-            status: FeedStatus(
-                lastCheck: app.lastCheck, checking: app.isChecking, progress: app.progress, pause: app.pause,
-                connection: app.connection, pending: app.sources.pending.count),
-            now: app.currentDate, calendar: app.calendar)
+            status: status, now: app.currentDate, calendar: app.calendar)
+    }
+
+    var status: FeedStatus {
+        guard let app else { return FeedStatus() }
+        return FeedStatus(
+            lastCheck: app.lastCheck, checking: app.isChecking, progress: app.progress, pause: app.pause,
+            connection: app.connection, pending: app.sources.pending.count)
     }
 
     public func toggle(_ card: FeedCard) {
@@ -55,6 +64,13 @@ public final class FeedModel {
 
     public func collapse() {
         expandedID = nil
+    }
+
+    /// Another config's card was chosen
+    public func deselect() {
+        expandedID = nil
+        selectedID = nil
+        showsSelection = false
     }
 
     /// An item the menu bar asked to show
@@ -157,10 +173,12 @@ public final class AddModel {
     public var installed = ""
     public private(set) var choices: [String] = []
     public private(set) var chosen: String?
+    public var isForNewConfig = false
 
     weak var app: AppModel?
     @ObservationIgnored var debounce: Duration = .milliseconds(450)
     @ObservationIgnored private var pending: Task<Void, Never>?
+    @ObservationIgnored private var lookingUp: Task<Void, Never>?
 
     init() {}
 
@@ -173,24 +191,28 @@ public final class AddModel {
         }
     }
 
+    public var alreadyWatching: Bool { preview?.alreadyWatching == true && !isForNewConfig }
+
     public var canFollow: Bool {
-        if case .unplaced = flow { return true }
-        guard case .ready(_, let preview) = flow else { return false }
-        return !preview.alreadyWatching
+        switch flow {
+        case .unplaced: true
+        case .ready: !alreadyWatching
+        default: false
+        }
     }
 
     public var waitsForConnection: Bool {
         switch flow {
         case .unplaced: true
         case .ready(_, let preview), .adding(_, let preview):
-            preview.unreachable == true && !preview.alreadyWatching && app?.sources.canAddPending == true
+            preview.unreachable == true && !alreadyWatching && app?.sources.canAddPending == true
         default: false
         }
     }
 
     /// The engine takes the version you have with the add, and the newest release has a version to compare it with
     public var takesInstalled: Bool {
-        guard let preview, !preview.alreadyWatching, app?.sources.canSetInstalled == true else { return false }
+        guard let preview, !alreadyWatching, app?.sources.canSetInstalled == true else { return false }
         // Videos and news posts have no versions
         guard preview.versioned != false else { return false }
         guard let newest = preview.newest else { return true }
@@ -211,7 +233,38 @@ public final class AddModel {
         chosen = nil
         installed = ""
         withoutDebounce { text = value }
-        Task { await lookUp(value) }
+        lookingUp = Task { await lookUp(value) }
+    }
+
+    /// What was entered for another config
+    public func restore(_ text: String, source: String?, priority: Priority, installed: String) {
+        guard !text.isEmpty else { return }
+        fill(text)
+        lookingUp = Task { [lookingUp] in
+            await lookingUp?.value
+            if let source, choices.contains(source) { await pick(source) }
+        }
+        self.priority = priority
+        self.installed = installed
+    }
+
+    /// Follows what was entered for a config that wasn't made yet
+    public func follow(_ text: String, source: String?, priority: Priority, installed: String) async -> Bool {
+        withoutDebounce { self.text = text }
+        await app?.sources.preview(text, source: source)
+        if case .choosing(_, let choices) = flow { self.choices = choices }
+        chosen = source
+        self.priority = priority
+        self.installed = installed
+        guard canFollow else { return false }
+        await follow()
+        switch flow {
+        case .added:
+            reset()
+            return true
+        case .idle: return true
+        default: return false
+        }
     }
 
     public func pick(_ source: String) async {
@@ -232,6 +285,7 @@ public final class AddModel {
         chosen = nil
         priority = .normal
         installed = ""
+        isForNewConfig = false
         withoutDebounce { text = "" }
         app?.sources.resetAdd()
     }
@@ -298,8 +352,7 @@ public final class IconStore {
     }
 
     public var showsAvatars: Bool {
-        app?.hello?.ops.contains("avatar.get") == true && app?.settings.showIcons == true
-            && app?.settings.contributorIcons == true
+        app?.hello?.ops.contains("avatar.get") == true && app?.settings.contributorIcons == true
     }
 
     public func loadAvatar(_ github: String) async {
@@ -332,6 +385,5 @@ public final class IconStore {
     func clear() {
         images.removeAll()
         asked.removeAll()
-        clearAvatars()
     }
 }

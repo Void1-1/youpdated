@@ -22,31 +22,37 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private readonly EngineClient _engine;
     private readonly IStartupRegistration _startup;
-    private readonly ICredentialStore _credentials;
+    private readonly ConfigScope _scope;
     private readonly Func<string?> _key;
-    private readonly ILocalStateStore _localState;
+    private readonly AppPreferences _preferences;
     private bool _applying;
 
-    public SettingsViewModel(
-        EngineClient engine, IStartupRegistration startup, ICredentialStore credentials,
-        Func<string?> key, InstalledVersion appVersion, ILocalStateStore localState)
+    internal SettingsViewModel(
+        EngineClient engine, IStartupRegistration startup, ConfigScope scope,
+        Func<string?> key, InstalledVersion appVersion, AppPreferences preferences)
     {
         _engine = engine;
         _startup = startup;
-        _credentials = credentials;
+        _scope = scope;
         _key = key;
-        _localState = localState;
+        _preferences = preferences;
         AppVersion = appVersion;
         _applying = true;
         StartAtLogin = startup.IsEnabled;
         StartAtLoginDisabledByUser = startup.IsDisabledByUser;
-        Remember = credentials.Read() is not null;
-        var local = localState.Load();
-        HideSelfWatchSuggestions = local.HideSelfWatchSuggestions;
-        var autoLock = local.AutoLock ?? AutoLock.Defaults;
-        LockOnScreenLock = autoLock.OnScreenLock;
-        LockIdleMinutes = autoLock.IdleMinutes;
+        Remember = scope.ReadKey() is not null;
         _applying = false;
+        ApplyPreferences();
+    }
+
+    internal void ApplyPreferences()
+    {
+        var before = _applying;
+        _applying = true;
+        HideSelfWatchSuggestions = _preferences.HideSelfWatchSuggestions;
+        LockOnScreenLock = _preferences.AutoLock.OnScreenLock;
+        LockIdleMinutes = _preferences.AutoLock.IdleMinutes;
+        _applying = before;
     }
 
     /// <summary>The engine settings changed</summary>
@@ -510,8 +516,16 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnOsNotificationsChanged(bool value) =>
         Save(new SettingsPatch().OsNotifications(value));
 
+    /// <summary>With multiple configs, contributors' pictures are one setting for all of them</summary>
+    internal Func<bool> HasContributorIconsSwitch { get; set; } = () => false;
+
+    /// <summary>The engine changes contributors' pictures along with it, unless they're sent too</summary>
     partial void OnShowIconsChanged(bool value) =>
-        Save(new SettingsPatch().ShowIcons(value));
+        Save(HasContributorIconsSwitch()
+            ? new SettingsPatch().ShowIcons(value).ContributorIcons(ContributorIcons)
+            : new SettingsPatch().ShowIcons(value));
+
+    internal Task SetContributorIconsAsync(bool on) => SaveAsync(new SettingsPatch().ContributorIcons(on));
 
     partial void OnContributorIconsChanged(bool value) =>
         Save(new SettingsPatch().ContributorIcons(value));
@@ -527,7 +541,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         if (!_applying)
         {
-            _localState.Save(_localState.Load() with { AutoLock = AutoLock });
+            _preferences.AutoLock = AutoLock;
         }
     }
 
@@ -535,7 +549,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         if (!_applying)
         {
-            _localState.Save(_localState.Load() with { HideSelfWatchSuggestions = value });
+            _preferences.HideSelfWatchSuggestions = value;
         }
     }
 
@@ -564,11 +578,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         if (!value)
         {
-            _credentials.Delete();
+            _scope.DeleteKey();
         }
         else if (_key() is { } key)
         {
-            _credentials.Write(key);
+            _scope.WriteKey(key);
         }
         else
         {
@@ -587,6 +601,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         _applying = true;
         Remember = true;
+        _applying = false;
+    }
+
+    internal void ReadRemembered()
+    {
+        _applying = true;
+        Remember = _scope.ReadKey() is not null;
         _applying = false;
     }
 

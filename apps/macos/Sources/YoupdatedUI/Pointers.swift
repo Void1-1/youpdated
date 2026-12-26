@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 private enum HoverLink {
@@ -208,5 +209,48 @@ extension View {
 
     func pointingButtons() -> some View {
         buttonStyle(PointingButtonStyle())
+    }
+}
+
+struct PointingToolbar: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Bridge() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Bridge: NSView {
+        private var observer: NSObjectProtocol?
+        private let areas = NSMapTable<NSView, NSTrackingArea>.weakToStrongObjects()
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            guard let window else { return }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didUpdateNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.track() }
+            }
+        }
+
+        private func track() {
+            guard let window, let frame = window.contentView?.superview else { return }
+            let labels = Set((window.toolbar?.items ?? []).map(\.label).filter { !$0.isEmpty })
+            for bar in frame.subviews where bar !== window.contentView { track(bar, labels) }
+        }
+
+        private func track(_ view: NSView, _ labels: Set<String>) {
+            if let label = view.accessibilityLabel(), labels.contains(label) {
+                let old = areas.object(forKey: view)
+                guard old?.rect != view.bounds else { return }
+                if let old { view.removeTrackingArea(old) }
+                let area = NSTrackingArea(rect: view.bounds, options: [.cursorUpdate, .activeInKeyWindow], owner: self)
+                view.addTrackingArea(area)
+                areas.setObject(area, forKey: view)
+                return
+            }
+            for view in view.subviews { track(view, labels) }
+        }
+
+        override func cursorUpdate(with event: NSEvent) { NSCursor.pointingHand.set() }
     }
 }

@@ -1456,4 +1456,412 @@
   <data name="SettingsMadeBy.Header" xml:space="preserve">
     <value>Made by</value>
   </data>
+  <data name="ListTwo" xml:space="preserve">
+    <value>{0} and {1}</value>
+  </data>
+  <data name="ListLast" xml:space="preserve">
+    <value>{0}, and {1}</value>
+  </data>
+  <data name="LockedNamed" xml:space="preserve">
+    <value>{0} is locked</value>
+  </data>
+  <data name="LockedNote" xml:space="preserve">
+    <value>Your other configs stay open.</value>
+  </data>
+  <data name="AllLockedTitle" xml:space="preserve">
+    <value>All your configs are locked</value>
+  </data>
+  <data name="AllLockedBody" xml:space="preserve">
+    <value>Unlock one to see its updates here.</value>
+  </data>
+  <data name="LockedBarOne" xml:space="preserve">
+    <value>{0} is locked, so it isn't shown.</value>
+  </data>
+  <data name="LockedBarMany" xml:space="preserve">
+    <value>{0} are locked, so they aren't shown.</value>
+  </data>
+  <data name="UnlockMore" xml:space="preserve">
+    <value>Unlock…</value>
+  </data>
+  <data name="UnlockAll" xml:space="preserve">
+    <value>All of them…</value>
+  </data>
+  <data name="UnlockTitle" xml:space="preserve">
+    <value>Unlock {0}</value>
+  </data>
+  <data name="UnlockBody" xml:space="preserve">
+    <value>It opens in a tab. Close the tab to lock it again.</value>
+  </data>
+  <data name="UnlockEmpty" xml:space="preserve">
+    <value>Enter its passphrase.</value>
+  </data>
+  <data name="UnlockFailed" xml:space="preserve">
+    <value>It couldn't be unlocked.</value>
+  </data>
+  <data name="Combined" xml:space="preserve">
+    <value>Combined</value>
+  </data>
+  <data name="CombinedTip" xml:space="preserve">
+    <value>Updates and Following from all your unlocked configs</value>
+  </data>
+  <data name="AllConfigs" xml:space="preserve">
+    <value>All configs</value>
+  </data>
+  <data name="NewConfig" xml:space="preserve">
+    <value>New config</value>
+  </data>
+  <data name="NewConfigMore" xml:space="preserve">
+    <value>New config…</value>
+  </data>
+  <data name="ConfigsLabel" xml:space="preserve">
+    <value>Configs</value>
+  </data>
+  <data name="ConfigsReorder" xml:space="preserve">
+    <value>Drag to reorder.</value>
+  </data>
+  <data name="TabNew" xml:space="preserve">
+    <value>{0} new</value>
+  </data>
+  <data name="TabLocked" xml:space="preserve">
+    <value>{0}, locked</value>
+  </data>
+  <data name="TabLock" xml:space="preserve">
+    <value>Lock {0}</value>
+  </data>
+  <data name="TabLockAll" xml:space="preserve">
+    <value>Lock all</value>
+  </data>
+  <data name="TabClose" xml:space="preserve">
+    <value>Close tab</value>
+  </data>
+  <data name="TabCloseNamed" xml:space="preserve">
+    <value>Close {0}</value>
+  </data>
+  <data name="TabCloseOthers" xml:space="preserve">
+    <value>Close other tabs</value>
+  </data>
+  <data name="ConfigOpen" xml:space="preserve">
+    <value>Open {0}</value>
+  </data>
+  <data name="ConfigOpenMore" xml:space="preserve">
+    <value>Open {0}…</value>
+  </data>
+  <data name="ConfigIsOpen" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="ConfigIsClosed" xml:space="preserve">
+    <value>Closed</value>
+  </data>
+  <data name="MoveUp" xml:space="preserve">
+    <value>Move up</value>
+  </data>
+  <data name="MoveDown" xml:space="preserve">
+    <value>Move down</value>
+  </data>
+  <data name="GroupByConfig" xml:space="preserve">
+    <value>Config</value>
+  </data>
+  <data name="SelfWatchIn" xml:space="preserve">
+    <value>Watch in {0}</value>
+  </data>
+  <data name="SelfWatchInDefault" xml:space="preserve">
+    <value>Watch in {0} (default)</value>
+  </data>
+  <data name="FollowIn" xml:space="preserve">
+    <value>Follow in</value>
+  </data>
+  <data name="Continue" xml:space="preserve">
+    <value>Continue…</value>
+  </data>
+  <data name="TrayUnlockNamed" xml:space="preserve">
+    <value>Unlock {0}…</value>
+  </data>
+  <data name="TrayShowProblems" xml:space="preserve">
+    <value>Show problems…</value>
+  </data>
+  <data name="TrayLockAll" xml:space="preserve">
+    <value>Lock all</value>
+  </data>
+  <data name="TrayCheckAll" xml:space="preserve">
+    <value>Check all now</value>
+  </data>
+  <data name="TrayStateChecking" xml:space="preserve">
+    <value>checking…</value>
+  </data>
+  <data name="TrayStateLocked" xml:space="preserve">
+    <value>locked</value>
+  </data>
+  <data name="TrayStatePaused" xml:space="preserve">
+    <value>paused</value>
+  </data>
+  <data name="TrayStateOffline" xml:space="preserve">
+    <value>offline</value>
+  </data>
+  <data name="TrayStateNoConnection" xml:space="preserve">
+    <value>no connection</value>
+  </data>
+  <data name="TrayStateProblems" xml:space="preserve">
+    <value>some sources had problems</value>
+  </data>
+  <data name="TrayStateNothing" xml:space="preserve">
+    <value>no new updates</value>
+  </data>
+  <data name="OnlyFor" xml:space="preserve">
+    <value>Only for</value>
+  </data>
+  <data name="SettingsForNamed" xml:space="preserve">
+    <value>Settings for {0}</value>
+  </data>
+  <data name="ForAllConfigs" xml:space="preserve">
+    <value>For all configs</value>
+  </data>
+  <data name="ConfigLockedSettings" xml:space="preserve">
+    <value>{0} is locked. Open it to change its settings.</value>
+  </data>
+  <data name="ConfigClosedSettings" xml:space="preserve">
+    <value>{0} is closed. Open it to change its settings.</value>
+  </data>
+  <data name="SettingsMultipleConfigs.Header" xml:space="preserve">
+    <value>Use multiple configs</value>
+  </data>
+  <data name="MultipleConfigsOn" xml:space="preserve">
+    <value>Close a tab to put a config away, and reopen it from All configs beside the tabs.</value>
+  </data>
+  <data name="MultipleConfigsNone" xml:space="preserve">
+    <value>Keep separate sets of follows, each with its own history and passphrase.</value>
+  </data>
+  <data name="MultipleConfigsOthers" xml:space="preserve">
+    <value>Youpdated shows only your default config. You also have {0}.</value>
+  </data>
+  <data name="SettingsDefaultConfig.Header" xml:space="preserve">
+    <value>Default config</value>
+  </data>
+  <data name="SettingsDefaultChoose.PlaceholderText" xml:space="preserve">
+    <value>Choose…</value>
+  </data>
+  <data name="SettingsTabDetail.Header" xml:space="preserve">
+    <value>Config tabs show</value>
+  </data>
+  <data name="TabDetailUpdates" xml:space="preserve">
+    <value>New updates</value>
+  </data>
+  <data name="TabDetailCount" xml:space="preserve">
+    <value>Number only</value>
+  </data>
+  <data name="TabDetailShortcut" xml:space="preserve">
+    <value>Keyboard shortcut</value>
+  </data>
+  <data name="TabDetailNone" xml:space="preserve">
+    <value>Nothing</value>
+  </data>
+  <data name="SettingsShowCombined.Header" xml:space="preserve">
+    <value>Show Combined</value>
+  </data>
+  <data name="SettingsShowCombined.Description" xml:space="preserve">
+    <value>Updates and Following from all unlocked configs</value>
+  </data>
+  <data name="SettingsContributorsAll.Header" xml:space="preserve">
+    <value>Fetch contributors' profile pictures</value>
+  </data>
+  <data name="SettingsContributorsAll.Description" xml:space="preserve">
+    <value>From GitHub once a month, through your default config's proxy settings</value>
+  </data>
+  <data name="ConfigsDefaultNote" xml:space="preserve">
+    <value>{0} is the default. Change it here or with `youpdated configs set-default NAME`.</value>
+  </data>
+  <data name="ConfigDefault" xml:space="preserve">
+    <value>The default</value>
+  </data>
+  <data name="ConfigEncrypted" xml:space="preserve">
+    <value>Encrypted</value>
+  </data>
+  <data name="ConfigOpensAtLaunch" xml:space="preserve">
+    <value>Opens at launch</value>
+  </data>
+  <data name="ConfigChecksClosed" xml:space="preserve">
+    <value>Checks when closed</value>
+  </data>
+  <data name="ConfigChecksUnlocked" xml:space="preserve">
+    <value>Checks only while unlocked</value>
+  </data>
+  <data name="ConfigChecksOpen" xml:space="preserve">
+    <value>Checks only while open</value>
+  </data>
+  <data name="ConfigNameLabel" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="ConfigNameExample" xml:space="preserve">
+    <value>Work</value>
+  </data>
+  <data name="ConfigNameFixed" xml:space="preserve">
+    <value>Default can't be renamed.</value>
+  </data>
+  <data name="ConfigNameFixedOther" xml:space="preserve">
+    <value>Default can't be renamed. {0} is the default now, so this can be left empty.</value>
+  </data>
+  <data name="ConfigNameNote" xml:space="preserve">
+    <value>Renaming {0} also renames `{1}` on the command line.</value>
+  </data>
+  <data name="ConfigRename" xml:space="preserve">
+    <value>Rename</value>
+  </data>
+  <data name="ConfigFile" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="ConfigOpenAtLaunch" xml:space="preserve">
+    <value>Open at launch</value>
+  </data>
+  <data name="ConfigCheckClosed" xml:space="preserve">
+    <value>Check while its tab is closed</value>
+  </data>
+  <data name="ConfigCheckEncryptedOff" xml:space="preserve">
+    <value>It's encrypted, so it checks only while open and unlocked.</value>
+  </data>
+  <data name="ConfigCheckEncryptedOn" xml:space="preserve">
+    <value>It stays unlocked, checking and notifying, after it's closed.</value>
+  </data>
+  <data name="ConfigCheckPlainOn" xml:space="preserve">
+    <value>It isn't encrypted, so it keeps checking and notifying after it's closed.</value>
+  </data>
+  <data name="ConfigCheckPlainOff" xml:space="preserve">
+    <value>It checks only while it's open.</value>
+  </data>
+  <data name="ConfigMakeDefault" xml:space="preserve">
+    <value>Make default</value>
+  </data>
+  <data name="ConfigMerge" xml:space="preserve">
+    <value>Merge…</value>
+  </data>
+  <data name="ConfigDelete" xml:space="preserve">
+    <value>Delete…</value>
+  </data>
+  <data name="ConfigShowSettings" xml:space="preserve">
+    <value>Its settings</value>
+  </data>
+  <data name="ConfigDeleteTitle" xml:space="preserve">
+    <value>Delete {0}?</value>
+  </data>
+  <data name="ConfigDeleteBody" xml:space="preserve">
+    <value>Its content is deleted from this PC. This can't be undone.</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="NewConfigFollows" xml:space="preserve">
+    <value>It will follow {0}.</value>
+  </data>
+  <data name="NewConfigImports" xml:space="preserve">
+    <value>It will follow what's in {0}.</value>
+  </data>
+  <data name="NewConfigNote" xml:space="preserve">
+    <value>Saved as {0}, with its own history. For the command line: youpdated check -c {1}</value>
+  </data>
+  <data name="NewConfigEncrypt" xml:space="preserve">
+    <value>Encrypt with a passphrase</value>
+  </data>
+  <data name="NewConfigEncryptNote" xml:space="preserve">
+    <value>It locks and unlocks on its own, separate from your other configs.</value>
+  </data>
+  <data name="NewConfigNoRecovery" xml:space="preserve">
+    <value>There is no recovery if you forget the passphrase.</value>
+  </data>
+  <data name="NewConfigCreate" xml:space="preserve">
+    <value>Create</value>
+  </data>
+  <data name="NewConfigFollow" xml:space="preserve">
+    <value>Create and follow</value>
+  </data>
+  <data name="NewConfigImport" xml:space="preserve">
+    <value>Create and import</value>
+  </data>
+  <data name="TurnOffTitle" xml:space="preserve">
+    <value>Turn off multiple configs?</value>
+  </data>
+  <data name="TurnOffOne" xml:space="preserve">
+    <value>{0} is open. With this off, Youpdated shows only one config.</value>
+  </data>
+  <data name="TurnOffMany" xml:space="preserve">
+    <value>{0} are open. With this off, Youpdated shows only one config.</value>
+  </data>
+  <data name="TurnOffSaveOne" xml:space="preserve">
+    <value>Save and close it</value>
+  </data>
+  <data name="TurnOffSaveMany" xml:space="preserve">
+    <value>Save and close them</value>
+  </data>
+  <data name="TurnOffMerge" xml:space="preserve">
+    <value>Merge into {0}…</value>
+  </data>
+  <data name="TurnOffChoose" xml:space="preserve">
+    <value>Choose a new default…</value>
+  </data>
+  <data name="ChooseDefaultTitle" xml:space="preserve">
+    <value>Choose a new default</value>
+  </data>
+  <data name="ChooseDefaultBody" xml:space="preserve">
+    <value>Youpdated will show only this config.</value>
+  </data>
+  <data name="ChooseDefaultButton" xml:space="preserve">
+    <value>Make default and turn off</value>
+  </data>
+  <data name="MergeTitle" xml:space="preserve">
+    <value>Merge into {0}</value>
+  </data>
+  <data name="MergeTitleFrom" xml:space="preserve">
+    <value>Merge {0} into another config</value>
+  </data>
+  <data name="MergeBody" xml:space="preserve">
+    <value>Content will be added to {0}. Other settings aren't transferred.</value>
+  </data>
+  <data name="MergeInto" xml:space="preserve">
+    <value>Merge into</value>
+  </data>
+  <data name="MergePassphrase" xml:space="preserve">
+    <value>{0}'s passphrase</value>
+  </data>
+  <data name="MergeUnlockFirst" xml:space="preserve">
+    <value>Unlock {0} first.</value>
+  </data>
+  <data name="MergeExposed" xml:space="preserve">
+    <value>{0} isn't encrypted. The merged content will be readable without a passphrase.</value>
+  </data>
+  <data name="MergeAfter" xml:space="preserve">
+    <value>After merging</value>
+  </data>
+  <data name="MergeSave" xml:space="preserve">
+    <value>Save contents</value>
+  </data>
+  <data name="MergeDelete" xml:space="preserve">
+    <value>Delete contents</value>
+  </data>
+  <data name="MergeAdds" xml:space="preserve">
+    <value>Adds {0} to what {1} follows.</value>
+  </data>
+  <data name="MergeAddsSome" xml:space="preserve">
+    <value>Adds {0} to what {1} follows; {2} already there.</value>
+  </data>
+  <data name="MergeButton" xml:space="preserve">
+    <value>Merge</value>
+  </data>
+  <data name="MergeAnyway" xml:space="preserve">
+    <value>Merge anyway</value>
+  </data>
+  <data name="MergeAnywayTitle" xml:space="preserve">
+    <value>Merge anyway?</value>
+  </data>
+  <data name="MergeWarnPlain" xml:space="preserve">
+    <value>{0}'s content will be saved in {1} unencrypted.</value>
+  </data>
+  <data name="MergeWarnProxy" xml:space="preserve">
+    <value>{0} uses a proxy that {1} doesn't. The proxy is not transferred.</value>
+  </data>
+  <data name="MergeKeptTitle" xml:space="preserve">
+    <value>Merged, but some files couldn't be deleted</value>
+  </data>
+  <data name="RemovePcDataAll" xml:space="preserve">
+    <value>Also delete all my configs and their history</value>
+  </data>
+  <data name="Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
 </root>

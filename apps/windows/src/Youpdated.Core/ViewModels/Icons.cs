@@ -76,7 +76,7 @@ public sealed class IconCache(EngineClient engine)
 
     public bool Enabled { get; private set; }
 
-    /// <summary>Contributors' pictures: Show icons, and its "Fetch contributors' profile pictures"</summary>
+    /// <summary>Contributors' pictures: "Fetch contributors' profile pictures", with or without Show icons</summary>
     public bool ShowsAvatars { get; private set; }
 
     public event Action? Changed;
@@ -84,8 +84,7 @@ public sealed class IconCache(EngineClient engine)
     /// <summary>Follow the Show icons setting</summary>
     public void Configure(bool showIcons, bool contributorIcons = true)
     {
-        var avatars = showIcons && contributorIcons;
-        if (showIcons == Enabled && avatars == ShowsAvatars)
+        if (showIcons == Enabled && contributorIcons == ShowsAvatars)
         {
             return;
         }
@@ -94,7 +93,7 @@ public sealed class IconCache(EngineClient engine)
             _cache.Clear();
         }
         Enabled = showIcons;
-        ShowsAvatars = avatars;
+        ShowsAvatars = contributorIcons;
         _avatars.Clear();
         Changed?.Invoke();
     }

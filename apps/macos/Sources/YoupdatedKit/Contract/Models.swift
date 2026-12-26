@@ -356,6 +356,58 @@ public struct EncryptionReply: Codable, Sendable {
     public var encrypted: Encrypted
 }
 
+/// A named config, from `configs.list`
+public struct ConfigInfo: Codable, Sendable, Hashable {
+    public var name: String
+    public var exists: Bool
+    public var encrypted: Bool
+    public var `default`: Bool
+    public var configPath: String
+    public var historyPath: String
+    /// Why it doesn't load
+    public var error: String?
+}
+
+public struct ConfigsReply: Codable, Sendable {
+    public var configs: [ConfigInfo]
+    /// Also set when there's no config with that name, see `defaultError`
+    public var `default`: String?
+    public var defaultError: String?
+}
+
+public struct DefaultConfigReply: Codable, Sendable {
+    public var `default`: String
+}
+
+public struct RenameConfigReply: Codable, Sendable {
+    public var name: String
+}
+
+public struct RemoveConfigReply: Codable, Sendable {
+    public var removed: String
+}
+
+public struct MergedEntry: Codable, Sendable, Hashable {
+    public var source: String
+    public var entry: String
+}
+
+/// What `configs.merge` did with a config
+public struct MergedConfig: Codable, Sendable, Hashable {
+    public var name: String
+    public var added: [MergedEntry]
+    public var skipped: [MergedEntry]
+    public var settings: [String]
+    public var plaintext: Bool
+    public var proxy: Bool
+    public var deleted: Bool
+    public var deleteError: String?
+}
+
+public struct MergeReply: Codable, Sendable {
+    public var merged: [MergedConfig]
+}
+
 public struct LockReply: Codable, Sendable {
     public var locked: Bool
 }
@@ -833,6 +885,7 @@ public struct EngineError: Error, Sendable, Hashable, Codable, LocalizedError {
         case badRequest, unknownOp, locked, wrongPassphrase, staleKey, encryptionUnavailable, noConfig
         case configError, historyBusy, busy, ambiguous, unrecognized, badEntry, notFound
         case ioError, unreachable, proxyUnreachable, userAgentUnconfirmed, notifyFailed, `internal`
+        case configLocked, plaintextUnconfirmed
         case other(String)
 
         static let wire: [String: Code] = [
@@ -845,6 +898,7 @@ public struct EngineError: Error, Sendable, Hashable, Codable, LocalizedError {
             "unreachable": .unreachable,
             "proxy_unreachable": .proxyUnreachable, "user_agent_unconfirmed": .userAgentUnconfirmed,
             "notify_failed": .notifyFailed, "internal": .internal,
+            "config_locked": .configLocked, "plaintext_unconfirmed": .plaintextUnconfirmed,
         ]
 
         public init(wire: String) {

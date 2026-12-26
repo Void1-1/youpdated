@@ -12,7 +12,8 @@ public enum EngineState: Hashable, Sendable {
 /// app's state, shared by menu bar item, window, Settings
 @MainActor
 @Observable
-public final class AppModel {
+public final class AppModel: Identifiable {
+    public nonisolated let id = UUID()
     public let inbox: InboxModel
     public let sources: SourcesModel
     public let feed: FeedModel
@@ -22,6 +23,13 @@ public final class AppModel {
     public let platform: AppPlatform
     public let appVersion: String
 
+    public internal(set) var configName: ConfigName {
+        didSet { defaults.config = configName }
+    }
+    public internal(set) var isDefault = true
+    public private(set) var isRunning = false
+    @ObservationIgnored private var launches = 0
+    @ObservationIgnored private var launching: Task<Void, Never>?
     public private(set) var engineState: EngineState = .starting
     public private(set) var hello: HelloReply?
     public private(set) var status: StatusReply?
@@ -43,32 +51,40 @@ public final class AppModel {
     private var isUnreachable = false
     /// Settings → View, in UserDefaults
     public var viewOptions: ViewOptions {
-        didSet { defaults.viewOptions = viewOptions }
+        get { preferences.viewOptions }
+        set { preferences.viewOptions = newValue }
     }
     public var hidesSelfWatchSuggestions: Bool {
-        didSet { defaults.hidesSelfWatchSuggestions = hidesSelfWatchSuggestions }
+        get { preferences.hidesSelfWatchSuggestions }
+        set { preferences.hidesSelfWatchSuggestions = newValue }
     }
     /// Settings → General, in UserDefaults
     public var presence: AppPresence {
-        didSet { defaults.presence = presence }
+        get { preferences.presence }
+        set { preferences.presence = newValue }
     }
     /// Settings → View → App Icons, in UserDefaults
     public var appIcon: AppIconOptions {
-        didSet { defaults.appIcon = appIcon }
+        get { preferences.appIcon }
+        set { preferences.appIcon = newValue }
     }
     /// Settings → Privacy, in UserDefaults
     public var autoLock: AutoLock {
-        didSet {
-            defaults.autoLock = autoLock
-            watchIdle()
-        }
+        get { preferences.autoLock }
+        set { preferences.autoLock = newValue }
     }
 
     /// The passphrase prompt is up
     public private(set) var needsPassphrase = false
     public private(set) var passphraseError: String?
-    public var offersSelfWatch: Bool { offersSelfWatchNow && !hidesSelfWatchSuggestions }
-    private var offersSelfWatchNow = false
+    /// The default config doesn't watch Youpdated, and "Not Now" wasn't chosen
+    public var offersSelfWatch: Bool {
+        isDefault && watchesSelf == false && status?.selfWatch == .absent && !settings.selfWatchDeclined
+            && !declinedSelfWatch && !hidesSelfWatchSuggestions
+    }
+    /// "Not Now", before the setting is saved
+    private var declinedSelfWatch = false
+    public var watchesSelf: Bool? { sources.loaded ? sources.selfTarget != nil : nil }
     /// "Checks are also running from the command line..."
     public private(set) var showsCLINotice = false
     /// The config is empty -> show the 'add' box in inbox
@@ -76,6 +92,10 @@ public final class AppModel {
     /// `user_agent: youpdated` on an encrypted, proxied setup isn't confirmed
     public var needsUserAgentConfirmation: Bool { status?.namedUserAgent == .unconfirmed }
 
+    @ObservationIgnored public let preferences: AppPreferences
+    @ObservationIgnored public let target: EngineTarget
+    @ObservationIgnored var createsConfig = true
+    @ObservationIgnored var onReady: (() async -> Void)?
     @ObservationIgnored let supervisor: EngineSupervisor
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored public let calendar: Calendar
@@ -110,6 +130,9 @@ public final class AppModel {
         launch: @escaping EngineSupervisor.Launch,
         platform: AppPlatform,
         defaults: AppDefaults = AppDefaults(),
+        preferences: AppPreferences? = nil,
+        target: EngineTarget = EngineTarget(),
+        configName: ConfigName = .default,
         appVersion: String,
         now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar = .current,
@@ -117,15 +140,14 @@ public final class AppModel {
     ) {
         self.platform = platform
         self.defaults = defaults
+        self.preferences = preferences ?? AppPreferences(defaults)
+        self.target = target
+        self.configName = configName
+        defaults.config = configName
         self.appVersion = appVersion
         self.now = now
         self.calendar = calendar
         pause = defaults.pause.settled(at: now())
-        viewOptions = defaults.viewOptions
-        hidesSelfWatchSuggestions = defaults.hidesSelfWatchSuggestions
-        presence = defaults.presence
-        appIcon = defaults.appIcon
-        autoLock = defaults.autoLock
         inbox = InboxModel()
         sources = SourcesModel()
         feed = FeedModel()
@@ -147,6 +169,11 @@ public final class AppModel {
             self?.hello = hello
             await self?.engineReady()
         }
+        self.preferences.onAutoLockChange { [weak self] in
+            guard let self else { return false }
+            if self.isRunning { self.watchIdle() }
+            return true
+        }
     }
 
     public var engine: Engine? { supervisor.engine }
@@ -158,10 +185,19 @@ public final class AppModel {
     public var supportsKeys: Bool { hello?.ops.contains("key.get") == true }
 
     /// "Remember on this computer" is enabled
-    public var remembersKey: Bool { platform.storedKey() != nil }
+    public var remembersKey: Bool { storedKey != nil }
+
+    private var storedKey: String? { platform.storedKey(for: configName) }
+
+    private func storeKey(_ key: String?) {
+        platform.storeKey(key, for: configName)
+    }
+
+    /// What `configs.merge` opens it with while it's unlocked
+    var unlockedKey: String? { isLocked ? nil : key }
 
     public func setRemembered(_ on: Bool) {
-        platform.storeKey(on ? key : nil)
+        storeKey(on ? key : nil)
     }
 
     public var menuBarState: MenuBarState {
@@ -208,14 +244,31 @@ public final class AppModel {
         return next.map { max($0, holdUntil ?? $0) }
     }
 
-    /// Starts the engine and all setup; call once at launch
+    /// Starts the engine and all setup, or waits for a launch that's already going
     public func launch() async {
+        start()
+        await launching?.value
+    }
+
+    /// `isRunning` at once, so that a second start or a stop right after knows about this one
+    func start() {
+        guard !isRunning else { return }
+        isRunning = true
+        pause = defaults.pause.settled(at: now())
         watchIdle()
         engineState = .starting
+        launches += 1
+        let launch = launches
+        launching = Task { await connect(launch) }
+    }
+
+    private func connect(_ launch: Int) async {
+        guard isRunning, launch == launches else { return }  // stopped before it began
         do {
             let (_, hello) = try await supervisor.start()
             self.hello = hello
         } catch {
+            guard isRunning, launch == launches else { return }  // stopped meanwhile
             engineState = .failed(SourcesModel.message(for: error))
             return
         }
@@ -224,17 +277,63 @@ public final class AppModel {
 
     /// Sends `shutdown` before the app quits
     public func quit() async {
+        isRunning = false
         scheduler?.cancel()
         idleLooks?.cancel()
         await supervisor.stop()
     }
 
+    /// Stops the engine and drops what it showed, until the next `launch`
+    /// `locking` also locks an encrypted config, so that opening it again asks for the passphrase/Touch ID
+    func stop(locking: Bool) async {
+        if locking {
+            if status?.encrypted.any == true { lockedByUser = true }
+            key = nil
+        }
+        needsPassphrase = false
+        passphraseError = nil
+        unread = 0
+        forgetUnlocked()
+        status = nil
+        settings = .defaults
+        lastCheck = nil
+        isFirstRun = false
+        engineState = .starting
+        await quit()
+    }
+
+    func forgetKeyInMemory() {
+        key = nil
+        lockedByUser = false
+    }
+
+    func failed(_ message: String) {
+        engineState = .failed(message)
+    }
+
+    func reload() async {
+        await configChanged()
+        await inbox.reload()
+        await sources.reloadPending()
+    }
+
+    func withdraw(_ itemIds: [String]) {
+        platform.withdraw(itemIds: itemIds, config: configName)
+    }
+
+    private func notifications(_ alerts: [Alert], items: [InboxItem]) -> [NotificationContent] {
+        AlertComposer.compose(alerts, items: items, currentVersion: appVersion).map { $0.from(configName) }
+    }
+
     /// After (re)start: unlock if needed, then load and schedule
     func engineReady() async {
+        guard isRunning else { return }
         engineState = .ready
-        guard await refreshStatus() else { return }
+        let known = await refreshStatus()
+        await onReady?()
+        guard known, isRunning else { return }
         if status?.locked == true {
-            if let known = key ?? (lockedByUser ? nil : platform.storedKey()) {
+            if let known = key ?? (lockedByUser ? nil : storedKey) {
                 await unlock(key: known)
             } else {
                 needsPassphrase = true
@@ -262,7 +361,7 @@ public final class AppModel {
         }
         key = supportsKeys ? (try? await engine.keyGet())?.key : nil
         if let remember {
-            platform.storeKey(remember ? key : nil)
+            storeKey(remember ? key : nil)
         }
         remembersByDefault = false
         lockedByUser = false
@@ -297,8 +396,8 @@ public final class AppModel {
     }
 
     private func forgetKey() {
-        if platform.storedKey() != nil {
-            platform.storeKey(nil)
+        if storedKey != nil {
+            storeKey(nil)
             remembersByDefault = true
         }
         key = nil
@@ -326,7 +425,7 @@ public final class AppModel {
         await changingEncryption { engine in
             _ = try await engine.encryptionEnable(passphrase: passphrase)
             self.key = self.supportsKeys ? (try? await engine.keyGet())?.key : nil
-            self.platform.storeKey(remember ? self.key : nil)
+            self.storeKey(remember ? self.key : nil)
         }
     }
 
@@ -334,9 +433,9 @@ public final class AppModel {
     public func changePassphrase(current: String, new: String) async -> EncryptionOutcome {
         await changingEncryption { engine in
             _ = try await engine.encryptionChange(passphrase: current, newPassphrase: new)
-            let remembered = self.platform.storedKey() != nil
+            let remembered = self.storedKey != nil
             self.key = self.supportsKeys ? (try? await engine.keyGet())?.key : nil
-            self.platform.storeKey(remembered ? self.key : nil)
+            self.storeKey(remembered ? self.key : nil)
         }
     }
 
@@ -345,7 +444,7 @@ public final class AppModel {
         await changingEncryption { engine in
             _ = try await engine.encryptionDisable(passphrase: passphrase)
             self.key = nil
-            self.platform.storeKey(nil)
+            self.storeKey(nil)
         }
     }
 
@@ -376,7 +475,7 @@ public final class AppModel {
     }
 
     public var canUnlockWithStoredKey: Bool {
-        lockedByUser && needsPassphrase && platform.storedKey() != nil
+        lockedByUser && needsPassphrase && storedKey != nil
     }
 
     public func lock() async {
@@ -393,6 +492,7 @@ public final class AppModel {
         } catch {
             // The engine still has the key
             report(error, doing: String(localized: "Couldn't lock Youpdated."))
+            isRunning = false
             await supervisor.stop()
             await launch()
             return
@@ -404,7 +504,7 @@ public final class AppModel {
     public func unlockWithStoredKey() async -> Bool {
         guard canUnlockWithStoredKey,
               await platform.authenticate(reason: String(localized: "unlock Youpdated")),
-              let stored = platform.storedKey()
+              let stored = storedKey
         else { return false }
         return await unlock(key: stored)
     }
@@ -419,16 +519,18 @@ public final class AppModel {
         notify = nil
         problems = []
         progress = nil
-        offersSelfWatchNow = false
         showsCLINotice = false
     }
 
     private func unlocked() async {
         guard let engine, let status else { return }
         if !status.configExists {
+            guard createsConfig else {
+                return failed(String(localized: "There's no config named \(configName.value) anymore."))
+            }
             do {
-                _ = try await engine.initConfig(selfWatch: true)
-                isFirstRun = true
+                _ = try await engine.initConfig(selfWatch: isDefault)
+                isFirstRun = isDefault
                 await refreshStatus()
             } catch {
                 report(error, doing: String(localized: "Couldn't create a config."))
@@ -440,7 +542,6 @@ public final class AppModel {
         } catch {
             report(error, doing: String(localized: "Couldn't read Settings."))
         }
-        offersSelfWatchNow = self.status?.selfWatch == .absent && !settings.selfWatchDeclined
         await loadPrivacy()
         await loadNotify()
         noteCLIRuns()
@@ -459,7 +560,9 @@ public final class AppModel {
         guard let engine else { return false }
         do {
             let status = try await engine.status()
+            guard isRunning else { return false }
             self.status = status
+            if let path = status.configPath { configName = ConfigName(path: path) ?? .default }
             lastCheck = status.lastRun
             if let counts = status.counts { unread = counts.unread }
             return true
@@ -612,7 +715,7 @@ public final class AppModel {
             problems = found
             appProblems.removeAll { $0.date < reply.checkedAt.addingTimeInterval(-86400) }
         }
-        platform.post(AlertComposer.compose(reply.alerts, items: reply.items, currentVersion: appVersion))
+        platform.post(notifications(reply.alerts, items: reply.items))
         inbox.merge(reply.items)
         feed.settle()
         icons.forgetMisses()
@@ -732,7 +835,7 @@ public final class AppModel {
             digestFailures = 0
             defaults.lastDigest = now()
             problems = (problems + reply.notifyFailures).uniqued()
-            platform.post(AlertComposer.compose(reply.alerts, items: reply.items, currentVersion: appVersion))
+            platform.post(notifications(reply.alerts, items: reply.items))
         } catch let error as EngineError where error.code == .userAgentUnconfirmed {
             await refreshStatus()
         } catch {
@@ -792,8 +895,8 @@ public final class AppModel {
         }
         do {
             settings = try await engine.setSettings(patch)
-            if settings.selfWatchDeclined { offersSelfWatchNow = false }
-            if !settings.showIcons { icons.clear() } else if !settings.contributorIcons { icons.clearAvatars() }
+            if !settings.showIcons { icons.clear() }
+            if !settings.contributorIcons { icons.clearAvatars() }
             if patch.addButtons == false { await inbox.reload() }
         } catch {
             report(error, doing: String(localized: "Couldn't save Settings."))
@@ -805,7 +908,6 @@ public final class AppModel {
         guard let engine else { return }
         do {
             _ = try await engine.initConfig(selfWatch: true)
-            offersSelfWatchNow = false
             await refreshStatus()
             await sources.reload()
             if let target = sources.selfTarget {
@@ -817,7 +919,7 @@ public final class AppModel {
     }
 
     public func declineSelfWatch() async {
-        offersSelfWatchNow = false
+        declinedSelfWatch = true
         await update(SettingsPatch(selfWatchDeclined: true))
     }
 
@@ -972,7 +1074,7 @@ public final class AppModel {
             let items = inbox.items.filter { ids.contains($0.id) }
             guard let first = items.first else { return }
             let alert = Alert(priority: .high, target: first.targetRef, itemIds: items.map(\.id))
-            platform.schedule(AlertComposer.compose([alert], items: items, currentVersion: appVersion), at: until)
+            platform.schedule(notifications([alert], items: items), at: until)
         } catch {
             report(error, doing: String(localized: "Couldn't snooze."))
         }
@@ -1023,7 +1125,7 @@ public final class AppModel {
                 break
             }
         }
-        if error is CancellationError { return }
+        if error is CancellationError || !isRunning { return }
         Self.log.error("\(doing, privacy: .public) \(String(describing: error), privacy: .public)")
         AppLog.shared.write("\(doing) \(String(describing: error))")
         appProblems.append(AppProblem(title: doing, detail: SourcesModel.message(for: error), date: now()))
@@ -1035,7 +1137,7 @@ public final class AppModel {
 
     /// For the widget, after a check and whenever what's unread changes
     func writeSnapshot() async {
-        guard let url = platform.snapshotURL, let engine else { return }
+        guard isDefault, let url = platform.snapshotURL, let engine else { return }
         if (try? await engine.writeSnapshot(to: url.path)) != nil {
             platform.snapshotWritten()
         }

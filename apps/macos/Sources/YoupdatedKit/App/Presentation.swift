@@ -170,10 +170,11 @@ public struct NotificationContent: Hashable, Sendable {
     public var itemIds: [String]
     public var url: URL?
     public var isAppUpdate: Bool
+    public var config: ConfigName
 
     public init(
         identifier: String, title: String, subtitle: String?, body: String, threadIdentifier: String,
-        itemIds: [String], url: URL?, isAppUpdate: Bool
+        itemIds: [String], url: URL?, isAppUpdate: Bool, config: ConfigName = .default
     ) {
         self.identifier = identifier
         self.title = title
@@ -183,6 +184,16 @@ public struct NotificationContent: Hashable, Sendable {
         self.itemIds = itemIds
         self.url = url
         self.isAppUpdate = isAppUpdate
+        self.config = config
+    }
+
+    func from(_ config: ConfigName) -> NotificationContent {
+        guard config != .default else { return self }
+        var content = self
+        content.config = config
+        content.identifier = "\(config.value)/\(identifier)"
+        content.threadIdentifier = "\(config.value)/\(threadIdentifier)"
+        return content
     }
 }
 

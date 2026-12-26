@@ -33,7 +33,10 @@ public final class EngineSupervisor {
     private let client: ClientInfo
     private let sleep: Sleep
     private let now: @Sendable () -> Date
-    private var stopping = false
+    /// Counts stops, so that a start or restart from before one can tell
+    private var stops = 0
+    /// Still answering `hello`
+    private var starting: EngineClient?
     private var startedAt: Date?
     private var monitor: Task<Void, Never>?
     private var events: Task<Void, Never>?
@@ -57,11 +60,14 @@ public final class EngineSupervisor {
     }
 
     /// Starts the engine and runs `hello` handshake
+    /// Throws `CancellationError` when stopped meanwhile
     @discardableResult
     public func start() async throws -> (Engine, HelloReply) {
-        stopping = false
+        let before = stops
         let transport = try launch()
         let connection = EngineClient(transport: transport)
+        starting = connection
+        defer { if starting === connection { starting = nil } }
         await connection.start()
         let engine = Engine(client: connection)
         let hello: HelloReply
@@ -69,7 +75,11 @@ public final class EngineSupervisor {
             hello = try await engine.hello(client)
         } catch {
             connection.terminate()
-            throw error
+            throw stops == before ? error : CancellationError()
+        }
+        guard stops == before else {
+            connection.terminate()
+            throw CancellationError()
         }
         guard hello.contract == ContractCoding.major else {
             try? await engine.shutdown()
@@ -85,7 +95,9 @@ public final class EngineSupervisor {
 
     /// `shutdown`, then the process is ended if it hasn't gone within `grace`
     public func stop(grace: Duration = .seconds(2)) async {
-        stopping = true
+        stops += 1
+        starting?.terminate()
+        starting = nil
         monitor?.cancel()
         events?.cancel()
         guard let engine else { return }
@@ -108,14 +120,16 @@ public final class EngineSupervisor {
             }
         }
         monitor?.cancel()
+        let before = stops
         monitor = Task { [weak self] in
             let exit = await engine.client.waitForExit()
-            await self?.exited(exit)
+            guard !Task.isCancelled else { return }
+            await self?.exited(exit, before)
         }
     }
 
-    private func exited(_ exit: EngineExit) async {
-        guard !stopping else { return }
+    private func exited(_ exit: EngineExit, _ before: Int) async {
+        guard stops == before else { return }
         engine = nil
         if let startedAt, now().timeIntervalSince(startedAt) > Self.healthyAfter {
             crashes = 0
@@ -126,12 +140,14 @@ public final class EngineSupervisor {
             title: EngineConnectionError.exited(exit).errorDescription ?? "",
             detail: detail.isEmpty ? String(localized: "It left no message.") : detail,
             date: now()))
-        while !stopping {
+        while stops == before {
             try? await sleep(Self.backoff(after: crashes))
-            guard !stopping else { return }
+            guard stops == before else { return }
             do {
                 let (engine, hello) = try await start()
                 await onReady?(engine, hello)
+                return
+            } catch is CancellationError {
                 return
             } catch {
                 crashes += 1
