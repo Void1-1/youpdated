@@ -3,19 +3,30 @@ name: gatekeeper
 on:
   issues:
     types: [opened, edited, reopened]
+  # Commenting on an issue is what lets GitHub assign it to someone without write access
+  issue_comment:
+    types: [created]
   pull_request_target:
     types: [opened, edited, reopened, synchronize, ready_for_review]
 
 permissions:
   contents: read
 
+# Each comment has its own group: only one run can wait in a group, so a burst of comments
+# would otherwise cancel a waiting check of the issue or PR
 concurrency:
-  group: gatekeeper-${{ github.event.issue.number || github.event.pull_request.number }}
+  group: gatekeeper-${{ github.event.comment.id && format('comment-{0}', github.event.comment.id) || github.event.issue.number || github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
   check:
-    if: (github.event.pull_request.author_association || github.event.issue.author_association) != 'OWNER'
+    # The owner's PRs aren't checked, but are still matched with the issues they close
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'issues' && github.event.issue.author_association != 'OWNER') ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+       github.event.issue.state == 'open' && !github.event.issue.assignees[0] &&
+       github.event.comment.user.type != 'Bot' && github.event.comment.author_association != 'OWNER')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
