@@ -10,6 +10,9 @@ Youpdated keeps track of the games, apps, and packages you follow, and lets you 
 [:fontawesome-brands-apple: Mac app](macos-app.md){ .md-button }
 [:fontawesome-brands-windows: Windows app](windows-app.md){ .md-button }
 
+Works with Steam, GOG, itch.io, GitHub, GitLab, Flathub, F-Droid, winget, Homebrew, the App Store, npm, PyPI, and [more](#sources).
+{ .yp-hero__sources }
+
 [:fontawesome-brands-github: Source on GitHub](https://github.com/Void1-1/youpdated) [:fontawesome-brands-python: Package on PyPI](https://pypi.org/project/youpdated/)
 { .yp-hero__official }
 

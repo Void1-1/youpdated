@@ -181,11 +181,15 @@ pymdownx.snippets.check_paths = true
 "website.buttons" = {}
 
 # Page tags and settings. website/pages.py gives these to Zensical. A description is what search
-# engines and link previews show for the page, so it says what the page covers in a sentence or two
+# engines and link previews show for the page, so it says what the page covers in a sentence or two.
+# An html_title replaces the whole <title>, for search engines, and leaves the page's header as title.
+# The home page's description and top (docs/index.md) name sources because searches that list them
+# find the site, and broad ones don't
 [project.markdown_extensions."website.pages".pages]
 "index.md".title = "Youpdated"
+"index.md".html_title = "Youpdated: update tracking CLI and app"
 "index.md".tags = ["Install", "Sources", "Commands", "Privacy"]
-"index.md".description = "A free, private update tracker. Get notified about new releases of the games, apps, and packages you follow, from Steam, GitHub, npm, PyPI, the App Store, and more."
+"index.md".description = "Free, private update tracking for games, apps, and packages on Steam, GitHub, Flathub, F-Droid, winget, Homebrew, npm, PyPI, the Apple App Store, and more."
 "blog/index.md".tags = ["News", "RSS"]
 "blog/index.md".description = "News about Youpdated: status updates, new features, and what's coming next. Follow it in Youpdated or any feed reader."
 "macos-app.md".tags = ["Mac app", "Install", "Apps"]
