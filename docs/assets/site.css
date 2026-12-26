@@ -160,6 +160,11 @@
 }
 
 /* GitHub and PyPI on the home page */
+.yp-hero .yp-hero__sources {
+  font-size: 0.8rem;
+  color: var(--md-default-fg-color--light);
+}
+
 .yp-hero .yp-hero__official {
   margin-top: 0.8rem;
   font-size: 0.8rem;

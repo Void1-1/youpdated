@@ -19,6 +19,7 @@
     <meta name="robots" content="noindex">
   {%- endif %}
   {%- set preview_title = page.meta.title if page.meta and page.meta.title else page.title %}
+  {%- if page.meta and page.meta.html_title %}{% set preview_title = page.meta.html_title %}{% endif %}
   {%- set preview_description = page.meta.description if page.meta and page.meta.description else config.site_description %}
   <meta property="og:type" content="{{ 'article' if page.meta and page.meta.date else 'website' }}">
   <meta property="og:site_name" content="{{ config.site_name | e }}">
@@ -37,8 +38,8 @@
   <link rel="apple-touch-icon" href="{{ 'assets/apple-touch-icon.png' | url }}">
 {% endblock %}
 {% block htmltitle %}
-  {%- if page.meta and page.meta.title == config.site_name -%}
-    <title>{{ config.site_name }}</title>
+  {%- if page.meta and page.meta.html_title -%}
+    <title>{{ page.meta.html_title | e }}</title>
   {%- else -%}
     {{ super() }}
   {%- endif -%}
