@@ -165,6 +165,8 @@ def file_kind(path: Path, fallback: str | None = None) -> str:
         return "Cargo.toml"
     if path.suffix.lower() == ".opml":
         return "OPML"
+    if path.suffix.lower() == ".json" and _looks_like_winget_export(path):
+        return "winget"
     if fallback is not None:
         return fallback
     raise ConfigError(
@@ -1108,6 +1110,46 @@ def _youtube_entry(url: str) -> str | None:
     return None
 
 
+
+_WINGET_EXPORT_SCHEMA = "https://aka.ms/winget-packages.schema.2.0.json"
+
+
+def _looks_like_winget_export(path: Path) -> bool:
+    """True when a JSON file is a winget export (by $schema)."""
+    try:
+        doc = json.loads(_read(path))
+    except (ConfigError, json.JSONDecodeError):
+        return False
+    return isinstance(doc, dict) and doc.get("$schema") == _WINGET_EXPORT_SCHEMA
+
+
+def read_winget_export(path: Path, found: Found) -> None:
+    """packages from a `winget export` JSON file"""
+    try:
+        doc = json.loads(_read(path))
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"cannot read {path}: it is not valid JSON ({exc.msg})") from exc
+    if not isinstance(doc, dict):
+        raise ConfigError(f"cannot read {path}: expected a winget export object")
+    for source in doc.get("Sources") or []:
+        if not isinstance(source, dict):
+            continue
+        details = source.get("SourceDetails")
+        name = details.get("Name") if isinstance(details, dict) else None
+        packages = source.get("Packages") or []
+        if name != "winget":
+            for pkg in packages:
+                if isinstance(pkg, dict):
+                    ident = pkg.get("PackageIdentifier")
+                    if isinstance(ident, str) and ident.strip():
+                        found.skip(ident, f"from winget source `{name or 'unknown'}`, not winget")
+            continue
+        for pkg in packages:
+            if not isinstance(pkg, dict):
+                continue
+            ident = pkg.get("PackageIdentifier")
+            if isinstance(ident, str) and ident.strip():
+                found.add("winget", ident.strip())
 READERS: dict[str, Callable[[Path, Found], None]] = {
     "package.json": read_package_json,
     "composer.json": read_composer_json,
@@ -1118,4 +1160,5 @@ READERS: dict[str, Callable[[Path, Found], None]] = {
     "Brewfile": read_brewfile,
     "Gemfile": read_gemfile,
     "OPML": read_opml,
+    "winget": read_winget_export,
 }
