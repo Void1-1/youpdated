@@ -62,6 +62,8 @@ To open a PR before it's ready without running CI on every push, add the `skip-a
 
 A bot checks issues and PRs from people without write access. It comments, and can label the issue or PR `needs template`, when the description skips a section of the [PR template](.github/PULL_REQUEST_TEMPLATE.md) or an issue leaves a required field of its form empty. Editing the issue or PR reruns it. It can also label PRs `security review` and mention a maintainer when the change is very large or touches something sensitive, and it closes the PR when the change does something an ordinary contribution never needs, such as changing a workflow. A maintainer can reopen it. The rules are at the top of [`.github/gatekeeper/gatekeeper.py`](.github/gatekeeper/gatekeeper.py).
 
+The same bot assigns you the issues your PR closes if nobody has them yet. GitHub only allows that once you've commented on the issue, so if you haven't, the bot will ask you to comment on the issue, and assigns you when you reply. If an issue is already closed or assigned to someone else, the bot says so on the PR.
+
 ## Tests
 
 The suite is **fully offline**. `respx` intercepts HTTP and fails on any unmocked request, so a green run proves the parsers work rather than that the network happened to be up. Keep it that way: capture a real payload into [tests/fixtures/](tests/fixtures/) and test against that.

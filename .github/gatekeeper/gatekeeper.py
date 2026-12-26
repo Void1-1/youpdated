@@ -1,4 +1,5 @@
-"""Check issues and pull requests from people without write access to the repo.
+"""Check issues and pull requests from people without write access to the repo, and
+match every pull request with the issues it closes.
 
 Run by .github/workflows/gatekeeper.yml. It reads the event GitHub saved for the
 run, can ask the API for the rest, and answers with a comment that it keeps up to
@@ -22,6 +23,23 @@ a PR's code: it reads the diff as text, through the API.
 
 A maintainer who reopens one, or adds the "maintainer cleared" label, overrides
 closing: findings on it from then on are only reported.
+
+For a PR from anyone but a bot, each issue that merging it closes and that is
+
+    open, with nobody assigned                      -> assigned to the PR's author
+    the same, but GitHub won't let them be assigned -> comment on the issue, asking them
+      (without write access, they have to have         to reply there. Any comment of
+      commented on the issue first)                    theirs on it then assigns them
+    closed                                          -> comment: may be handled already
+    assigned to someone else                        -> comment: may be in progress
+
+GitHub decides which issues those are: the ones it links to the PR (from its description,
+or by hand in the sidebar), and the ones it marks as closed by the PR's commits, which it
+doesn't link. Linking in the sidebar starts no workflow, so that waits for the next event.
+
+It's done here so that it comes after the checks above: a PR they closed gets none of
+it, and one waiting for a security review isn't given the issue. Being assigned gives
+no access to anything, but it does tell other contributors the issue is taken.
 
 The issue triage workflow copies a PR's labels to the issues it closes, so a PR's
 "needs template" reaches its issue too. When the PR's description passes, the label
@@ -82,6 +100,16 @@ WRITE_ROLES = {"admin", "maintain", "write"}
 CLOSE, FLAG = "close", "flag"
 
 MARKER = "<!-- gatekeeper -->"
+# On the separate comment about the issues a PR closes, which maintainers' PRs can get too
+LINKED_MARKER = "<!-- linked-issues -->"
+
+# Issues one PR can have the bot comment on, so that listing dozens can't make it spam them
+INVITE_LIMIT = 3
+# Issues looked up from a PR's commits, each a request. GitHub's own list is read up to 50
+COMMIT_ISSUES_LIMIT = 20
+# How GitHub renders a closing keyword it recognized in a commit message, then the issue's link
+COMMIT_CLOSES = re.compile(r'aria-label="This commit closes issue #\d+\."[^>]*>[^<]*</span>[^<]*'
+                           r'<a [^>]*\bhref="https://github\.com/([^/"]+/[^/"]+)/issues/(\d+)"')
 STATE = re.compile(r"<!-- gatekeeper-state (\{.*?\}) -->")
 BOT = "github-actions[bot]"
 
@@ -473,6 +501,35 @@ def issue_comment(repo: str, form: Form | None, problems: list[str], *, closed: 
     return "\n\n".join([MARKER, text] + _footer(mention, pinged))
 
 
+CLOSED_AS = {"COMPLETED": " as completed", "NOT_PLANNED": " as not planned", "DUPLICATE": " as a duplicate"}
+
+
+def linked_comment(closed: list[tuple[int, str | None]], taken: list[tuple[int, list[str]]]) -> str:
+    """`closed` is (issue, state reason) and `taken` is (issue, assignees). Logins go in code
+    spans, so that opening a PR can't be used to ping people."""
+    parts = [LINKED_MARKER]
+    for number, reason in closed:
+        parts.append(f"#{number} was already closed{CLOSED_AS.get(reason or '', '')}, so this pull request may "
+                     "be introducing something that has already been handled. Please check the issue and the "
+                     "latest code. If something is still missing, say what in the description.")
+    for number, logins in taken:
+        parts.append(f"#{number} is already assigned to {', '.join(f'`{login}`' for login in logins)}, who may "
+                     "be working on it. Please check on the issue first, so the work isn't done twice.")
+    if not closed and not taken:
+        parts.append("There's nothing to point out about the linked issues any more.")
+    return "\n\n".join(parts)
+
+
+def invite_marker(login: str) -> str:
+    return f"<!-- assignment-invite {login} -->"
+
+
+def invite_comment(login: str, pr: int) -> str:
+    return (f"{invite_marker(login)}\n\n@{login}, thanks for opening #{pr} for this! GitHub only lets someone be "
+            "assigned to an issue once they've commented on it. If you'd like this one assigned to you, so "
+            "others know it's being worked on, reply here with any comment and it will be.")
+
+
 def maintainers(setting: str, owner: str) -> list[str]:
     """Logins (or org/team) from the GATEKEEPER_MAINTAINERS variable, or the owner."""
     logins = [m.strip().lstrip("@") for m in re.split(r"[,\s]+", setting) if m.strip()]
@@ -491,10 +548,12 @@ class GitHub:
         return self._send(method, url, body)
 
     def graphql(self, query: str, **variables: Any) -> Any:
-        """A query's `data`. GraphQL answers errors with a 200, so they're raised here."""
+        """A query's `data`, with None for what doesn't exist. GraphQL answers errors with a 200,
+        so the others are raised here."""
         answer = self._send("POST", self.graphql_url, {"query": query, "variables": variables})
-        if answer.get("errors"):
-            raise RuntimeError(f"GraphQL: {answer['errors']}")
+        errors = [e for e in answer.get("errors") or [] if e.get("type") != "NOT_FOUND"]
+        if errors:
+            raise RuntimeError(f"GraphQL: {errors}")
         return answer["data"]
 
     def _send(self, method: str, url: str, body: Any) -> Any:
@@ -536,9 +595,9 @@ def can_write(gh: GitHub, user: dict[str, Any], association: str | None) -> bool
     return found.get("role_name") in WRITE_ROLES or found.get("permission") in ("admin", "write")
 
 
-def our_comment(gh: GitHub, number: int) -> dict[str, Any] | None:
+def our_comment(gh: GitHub, number: int, marker: str = MARKER) -> dict[str, Any] | None:
     for comment in gh.pages(f"issues/{number}/comments"):
-        if comment["user"]["login"] == BOT and MARKER in (comment.get("body") or ""):
+        if comment["user"]["login"] == BOT and marker in (comment.get("body") or ""):
             return comment
     return None
 
@@ -569,21 +628,54 @@ def form_problems(body: str, form: Form | None) -> list[str]:
     return issue_problems(body, form) if form else ["It doesn't follow an issue form."]
 
 
+ISSUE_FIELDS = """
+fragment issueFields on Issue {
+  number state stateReason body authorAssociation
+  author { __typename login }
+  repository { nameWithOwner }
+  labels(first: 100) { nodes { name } }
+  assignees(first: 20) { nodes { login } }
+  unassigned: timelineItems(last: 50, itemTypes: [UNASSIGNED_EVENT]) {
+    nodes { ... on UnassignedEvent { assignee { ... on User { login } } } }
+  }
+}"""
+
 CLOSING_ISSUES = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
     pullRequest(number: $number) {
-      closingIssuesReferences(first: 50) {
-        nodes {
-          number state body authorAssociation
-          author { __typename login }
-          repository { nameWithOwner }
-          labels(first: 100) { nodes { name } }
-        }
-      }
+      state baseRefName
+      closingIssuesReferences(first: 50) { nodes { ...issueFields } }
+      commits(last: 100) { nodes { commit { messageHeadlineHTML messageBodyHTML } } }
     }
   }
-}"""
+}""" + ISSUE_FIELDS
+
+ONE_ISSUE = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { issue(number: $number) { ...issueFields } }
+}""" + ISSUE_FIELDS
+
+
+def closing_issues(gh: GitHub, number: int) -> tuple[str, list[dict[str, Any]]]:
+    """The state of PR `number`, and the issues of this repository that merging it closes"""
+    owner, name = gh.repo.split("/")
+    repo = gh.graphql(CLOSING_ISSUES, owner=owner, name=name, number=number)["repository"]
+    pr = repo["pullRequest"]
+    issues = {issue["number"]: issue for issue in pr["closingIssuesReferences"]["nodes"]
+              if issue["repository"]["nameWithOwner"] == gh.repo}
+    # A commit closes issues when it reaches the default branch, but GitHub doesn't link those to the PR
+    if pr["baseRefName"] == repo["defaultBranchRef"]["name"]:
+        html = "\n".join(part for node in pr["commits"]["nodes"]
+                         for part in (node["commit"]["messageHeadlineHTML"], node["commit"]["messageBodyHTML"]))
+        found = dict.fromkeys(int(m.group(2)) for m in COMMIT_CLOSES.finditer(html)
+                              if m.group(1).casefold() == gh.repo.casefold())
+        for extra in [n for n in found if n not in issues][:COMMIT_ISSUES_LIMIT]:
+            issue = gh.graphql(ONE_ISSUE, owner=owner, name=name, number=extra)["repository"]["issue"]
+            if issue:
+                issues[extra] = issue
+    return pr["state"], list(issues.values())
 
 
 def clear_closed_issues(gh: GitHub, number: int) -> list[str]:
@@ -609,13 +701,79 @@ def clear_closed_issues(gh: GitHub, number: int) -> list[str]:
     return report
 
 
+def can_be_assigned(gh: GitHub, number: int, login: str) -> bool:
+    """GitHub drops an assignee it doesn't allow without an error, so ask first"""
+    try:
+        gh.request("GET", f"issues/{number}/assignees/{urllib.parse.quote(login)}")
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+    return True
+
+
+def match_linked_issues(gh: GitHub, pr: dict[str, Any], *, assign: bool) -> list[str]:
+    """Assigns the author of `pr` to the issues it closes that are free, or asks them to comment
+    where GitHub needs that first, and comments on the PR about those that are closed or someone
+    else's. With `assign` off, it only does the last."""
+    if pr["user"].get("type") == "Bot":
+        return []
+    login = pr["user"]["login"]
+    state, issues = closing_issues(gh, pr["number"])
+    # The event can be older than a merge, which closed these issues itself
+    if state != "OPEN":
+        return []
+
+    closed: list[tuple[int, str | None]] = []
+    taken: list[tuple[int, list[str]]] = []
+    invites = 0
+    report = []
+    for issue in issues:
+        number = issue["number"]
+        assignees = [user["login"] for user in issue["assignees"]["nodes"]]
+        if issue["state"] != "OPEN":
+            closed.append((number, issue["stateReason"]))
+            report.append(f"#{number}: already closed")
+        elif login in assignees:
+            continue
+        elif assignees:
+            taken.append((number, assignees))
+            report.append(f"#{number}: already assigned to {', '.join(assignees)}")
+        elif not assign:
+            report.append(f"#{number}: not assigned, as a maintainer should look at the PR first")
+        # Someone took them off on purpose, and the next push shouldn't undo that
+        elif login in {(event["assignee"] or {}).get("login") for event in issue["unassigned"]["nodes"]}:
+            report.append(f"#{number}: not assigned, as {login} was unassigned from it before")
+        elif not can_be_assigned(gh, number, login):
+            report.append(f"#{number}: not assigned, as GitHub needs {login} to comment on it first")
+            invites += 1
+            if invites <= INVITE_LIMIT and not our_comment(gh, number, invite_marker(login)):
+                post(gh, number, None, invite_comment(login, pr["number"]))
+        else:
+            gh.request("POST", f"issues/{number}/assignees", {"assignees": [login]})
+            report.append(f"#{number}: assigned to {login}")
+
+    existing = our_comment(gh, pr["number"], LINKED_MARKER)
+    if existing or closed or taken:
+        post(gh, pr["number"], existing, linked_comment(closed, taken))
+    return report
+
+
+def pr_findings(gh: GitHub, pr: dict[str, Any], files: list[dict[str, Any]]) -> list[Finding]:
+    lines = pr.get("additions", 0) + pr.get("deletions", 0) or sum(f.get("changes", 0) for f in files)
+    user = gh.request("GET", f"/users/{urllib.parse.quote(pr['user']['login'])}")
+    return (review_files(files, lines=lines, count=pr.get("changed_files") or len(files))
+            + review_account(user["created_at"], datetime.now(timezone.utc)))
+
+
 def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str]:
     pr = event["pull_request"]
     number = pr["number"]
     if pr["state"] != "open":
         return [f"#{number} is closed"]
     if can_write(gh, pr["user"], pr.get("author_association")):
-        return [f"#{number} is from {pr['user']['login']}, who can write to the repository"]
+        return ([f"#{number} is from {pr['user']['login']}, who can write to the repository"]
+                + match_linked_issues(gh, pr, assign=True))
 
     have = {l["name"] for l in pr["labels"]}
     sender = event["sender"]
@@ -626,10 +784,7 @@ def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str
     was_cleared = CLEARED in have
 
     files = gh.pages(f"pulls/{number}/files")
-    lines = pr.get("additions", 0) + pr.get("deletions", 0) or sum(f.get("changes", 0) for f in files)
-    findings = review_files(files, lines=lines, count=pr.get("changed_files") or len(files))
-    user = gh.request("GET", f"/users/{urllib.parse.quote(pr['user']['login'])}")
-    findings += review_account(user["created_at"], datetime.now(timezone.utc))
+    findings = pr_findings(gh, pr, files)
     if was_cleared:
         findings = cleared(findings)
     template = [] if pr.get("draft") else pr_template_problems(pr.get("body") or "", [f["filename"] for f in files])
@@ -652,11 +807,12 @@ def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str
     closing = any(f.level == CLOSE for f in findings)
     if closing:
         gh.request("PATCH", f"pulls/{number}", {"state": "closed"})
+    linked = [] if closing else match_linked_issues(gh, pr, assign=was_cleared or not findings)
 
     report = [f"#{number}: {'closed' if closing else 'open'}"]
     report += [f"template: {p}" for p in template] + [f"{f.level}: {f.text}" for f in findings]
     report += [f"unsigned: {sha}" for sha in unsigned]
-    return report + cleared_issues
+    return report + cleared_issues + linked
 
 
 def handle_issue(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str]:
@@ -691,6 +847,26 @@ def handle_issue(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[
     return [f"#{number}: {form.name if form else 'no form'}{', closed' if closing else ''}"] + problems
 
 
+def handle_comment(gh: GitHub, event: dict[str, Any]) -> list[str]:
+    """Assigns a free issue to someone who comments on it, if they have an open PR that closes it"""
+    issue, user = event["issue"], event["comment"]["user"]
+    number, login = issue["number"], user["login"]
+    if issue.get("pull_request") or issue["state"] != "open" or issue["assignees"] or user.get("type") == "Bot":
+        return [f"#{number} is a pull request, closed, or assigned already, or {login} is a bot"]
+    report = [f"#{number}: {login} commented"]
+    for pr in gh.pages("pulls?state=open"):
+        if (pr["user"] or {}).get("login") != login:
+            continue
+        if number not in {closing["number"] for closing in closing_issues(gh, pr["number"])[1]}:
+            continue
+        # Checked again rather than read off the label, which the PR's own run may not have added yet
+        safe = (can_write(gh, pr["user"], pr.get("author_association"))
+                or CLEARED in {l["name"] for l in pr["labels"]}
+                or not pr_findings(gh, pr, gh.pages(f"pulls/{pr['number']}/files")))
+        report += match_linked_issues(gh, pr, assign=safe)
+    return report
+
+
 def main() -> int:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     gh = GitHub(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
@@ -702,6 +878,8 @@ def main() -> int:
         report = handle_pr(gh, event, mention)
     elif name == "issues":
         report = handle_issue(gh, event, mention)
+    elif name == "issue_comment":
+        report = handle_comment(gh, event)
     else:
         report = [f"nothing to do for {name}"]
 
