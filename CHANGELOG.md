@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.0.0] — 2027-01-01
+
+The first stable release, along with 1.0.0 of the Mac and Windows apps. **Upgrading from a beta (0.x)?** Run `youpdated migrate` with v0.7.0 first, or open app 0.11 once. See [Upgrading to v1](https://void1-1.github.io/youpdated/configuration/#upgrading-to-v1).
+
 ### Added
 
 - **Choose, rename, and merge configs** (#174). `youpdated configs set-default NAME` makes any config the one that can be used without `-c`, and the one the desktop apps show by default. `youpdated configs rename OLD NEW` renames a config and its history. `youpdated configs merge NAME...` adds what configs follow, with their rules and history, to the default config or to `--into NAME`. `youpdated configs` shows which config is the default. The engine has `configs.list`, `configs.set_default`, `configs.rename`, `configs.remove`, and `configs.merge` for the apps. See [Multiple configs](https://void1-1.github.io/youpdated/configuration/#multiple-configs).
@@ -25,6 +29,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - **Updates and Following work with VoiceOver and Narrator.** In the Mac app, an expanded update was read as one item and accessibility presses were broken. Now pressing an update expands or collapses it and says which it is, and its notes, links, **Open**, **Mark Read**, and the priority menu are each reached on their own. Pressing an upcoming item opens its page, and pressing a target in Following shows its updates. In the Windows app, Narrator can expand and collapse updates and open a target's updates from Following, and reads the names of **Open**, the links to GitHub, and the button that removes a webhook header.
 - **The Windows app's notification area menu.** **Open Youpdated**, **Settings**, **Quit Youpdated**, **Unlock**, the update, and the recent updates did nothing when chosen.
+- **The Mac app's window opens in front.** Opened from the menu bar, it could end up behind other apps.
+- In the Mac app, a long config path in **Settings → About** stays on one line, with the full path on hover, and hovering over an older, dimmed update no longer shows its shadow through the card.
 - `youpdated add` says which option Enter picks when it asks `Add which?`.
 
 ### Changed
@@ -384,6 +390,7 @@ First release.
 - Firefox publishes current versions, so it reports one item per channel.
 - Edge exposes release notes only for the stable and beta channels. (But like, it's Edge, why do you want to know when it updates?)
 
+[1.0.0]: https://github.com/Void1-1/youpdated/releases/tag/v1.0.0
 [0.7.0]: https://github.com/Void1-1/youpdated/releases/tag/v0.7.0
 [0.6.0]: https://github.com/Void1-1/youpdated/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Void1-1/youpdated/releases/tag/v0.5.0
