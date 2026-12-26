@@ -7,7 +7,7 @@ They follow semantic versioning from v1.0.0, except the ones for writing sources
 
 from __future__ import annotations
 
-__version__ = "0.7.0"
+__version__ = "1.0.0"
 
 from typing import TYPE_CHECKING, Any
 

@@ -1,5 +1,5 @@
 name: Mac app bug
-description: Something in Youpdated for Mac (beta) doesn't work as it should
+description: Something in Youpdated for Mac doesn't work as it should
 type: Bug
 labels: ["app"]
 body:
@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for the report. [Youpdated for Mac](https://void1-1.github.io/youpdated/macos-app/)
-        lists what isn't in this version yet.
+        lists what it doesn't support.
 
         **Please don't paste API keys, tokens, or webhook addresses**, and check
         screenshots for them too.
@@ -47,7 +47,7 @@ body:
     attributes:
       label: App and engine version
       description: App version and Engine version, from the bottom of Settings.
-      placeholder: App 0.11.0, Engine 0.7.0
+      placeholder: App 1.0.0, Engine 1.0.0
     validations:
       required: true
 

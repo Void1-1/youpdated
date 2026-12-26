@@ -1,5 +1,5 @@
 name: Windows app bug
-description: Something in Youpdated for Windows (beta) doesn't work as it should
+description: Something in Youpdated for Windows doesn't work as it should
 type: Bug
 labels: ["app"]
 body:
@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for the report. [Youpdated for Windows](https://void1-1.github.io/youpdated/windows-app/)
-        lists what isn't in this version yet.
+        lists what it doesn't support.
 
         **Please don't paste API keys, tokens, or webhook addresses**, and check
         screenshots for them too.
@@ -47,7 +47,7 @@ body:
     attributes:
       label: App and engine version
       description: The Version and Engine lines from About, at the bottom of Settings.
-      placeholder: Version 0.11.0, Engine 0.7.0
+      placeholder: Version 1.0.0, Engine 1.0.0
     validations:
       required: true
 

@@ -1,6 +1,6 @@
-# Youpdated for Windows (beta)
+# Youpdated for Windows
 
-Youpdated for Windows lives in your notification area (system tray), and tells you when the things you follow have updates automatically. It's an early test version, so expect rough edges and please [report any issues](#reporting-a-problem).
+Youpdated for Windows lives in your notification area (system tray), and tells you when the things you follow have updates automatically. If something doesn't work, please [report it](#reporting-a-problem).
 
 It needs Windows 10 22H2 or Windows 11. It's built for x64 PCs, and Arm PCs run it through Windows' x64 emulation. Python isn't required.
 
@@ -32,7 +32,7 @@ Closing the window keeps Youpdated running. Look for the bell in the notificatio
 - Give targets different priorities, and set a daily digest in Settings.
 - Right-click something you follow and choose **Filters...** to see only some of its versions.
 - Add a webhook or command in **Settings → Notifications**, and use **Send test** before saving.
-- Turn on **Start Youpdated when you sign in**, then sign out and back in.
+- Turn on **Start Youpdated when you sign in**, so checks run without opening the app yourself.
 - Right-click Youpdated on the taskbar for **Check now** and **Add**.
 - Open a `youpdated://add?url=<link>` link from your browser.
 - Turn on **Settings → View → Show Add to Youpdated buttons**, and an update whose notes link to something to follow will have a Follow button for it.
@@ -64,13 +64,13 @@ Anything you follow while offline (**Follow later** in +) goes under **Pending**
 
 A daily digest that can't reach any of its webhooks also waits, with its notification and command, and goes out once there's a connection. If other things can be reached but its webhooks still can't, it goes out anyway, and the webhooks are listed as problems. A digest with no webhooks goes out on time.
 
-## Not in this version
+## Good to know
 
 - **Updates install when you choose.** When there's a new version (you need to follow Youpdated's GitHub repo), **Update...** shows its release notes. **Install and Restart** downloads the zip, checks it against the SHA-256 in the release, swaps it in for your `Youpdated` folder, and starts the new version, with your updates and settings kept. The release notes are shown again after it starts, and are under **Settings → About** at any time. If Youpdated can't change the folder it's in (such as under Program Files), the zip goes to your Downloads folder for you to replace the files with, and is deleted once the new version runs.
 - **No notifications while running as administrator.** Windows might not show notifications from an app running as administrator, which is every app if User Account Control is turned off.
 - **No installer.** The app is a folder you keep and run from.
 
-Youpdated's own entry follows only the Windows app's releases. To see the command-line tool also, tick `v…` in its **Filters...**. If you followed Youpdated with 0.9.0, the entry has no filter yet, and every release shows up.
+Youpdated's own entry follows only the Windows app's releases. To see the command-line tool also, tick `v…` in its **Filters...**. If every release shows up, the entry has no filter: choose **Only versions like…** there and tick `app-windows-v…`.
 
 ## If you also use the command line
 

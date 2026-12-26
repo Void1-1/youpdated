@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "youpdated"
-version = "0.7.0"
+version = "1.0.0"
 description = "Simple update tracker for games, apps, and packages"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,7 +30,7 @@ keywords = [
     "youpdated",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Intended Audience :: End Users/Desktop",
     "Intended Audience :: Developers",

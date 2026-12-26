@@ -24,8 +24,8 @@
 <p align="center">
   <a href="#get-started">Get started</a> ·
   <a href="#sources">Sources</a> ·
-  <a href="https://void1-1.github.io/youpdated/macos-app/">Youpdated MacOS App (beta)</a> ·
-  <a href="https://void1-1.github.io/youpdated/windows-app/">Youpdated Windows App (beta)</a> ·
+  <a href="https://void1-1.github.io/youpdated/macos-app/">Youpdated MacOS App</a> ·
+  <a href="https://void1-1.github.io/youpdated/windows-app/">Youpdated Windows App</a> ·
   <a href="https://void1-1.github.io/youpdated/changelog/">Changelog</a> ·
   <a href="https://void1-1.github.io/youpdated/">Docs</a>
 </p>
@@ -76,9 +76,9 @@
 
 ## Get started
 
-Want an app version? [Youpdated for Mac](https://void1-1.github.io/youpdated/macos-app/) and [Youpdated for Windows](https://void1-1.github.io/youpdated/windows-app/) are in beta.
+Want an app version? Get [Youpdated for Mac](https://void1-1.github.io/youpdated/macos-app/) or [Youpdated for Windows](https://void1-1.github.io/youpdated/windows-app/).
 
-> Youpdated CLI v1.0.0 and full App releases are planned for January 1, 2027!
+> Used a beta (0.x)? Run `youpdated migrate` with v0.7.0 before upgrading. See [Upgrading to v1](https://void1-1.github.io/youpdated/configuration/#upgrading-to-v1).
 
 ### 1. Install
 
@@ -202,8 +202,8 @@ youpdated uninstall          # remove Youpdated and its files
 
 Everything is also on the [docs site](https://void1-1.github.io/youpdated/).
 
-- [Youpdated for Mac](https://void1-1.github.io/youpdated/macos-app/): the menu bar app, in beta
-- [Youpdated for Windows](https://void1-1.github.io/youpdated/windows-app/): the notification area app, in beta
+- [Youpdated for Mac](https://void1-1.github.io/youpdated/macos-app/): the menu bar app
+- [Youpdated for Windows](https://void1-1.github.io/youpdated/windows-app/): the notification area app
 - [Configuration](https://void1-1.github.io/youpdated/configuration/): all options, ignoring update types, and how long history is kept
 - [Usage](https://void1-1.github.io/youpdated/usage/): all commands, JSON and RSS output, and running on a schedule
 - [Notifications](https://void1-1.github.io/youpdated/notifications/): get updates on your phone, Discord, Slack, or to a script
