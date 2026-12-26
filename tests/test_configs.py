@@ -745,7 +745,7 @@ def test_a_saved_key_still_opens_a_renamed_config(app, fake, monkeypatch):
 
 def test_the_apps_agree_on_config_names():
     """apps/shared/presentation-cases.json, which the apps check typed names against"""
-    cases = json.loads((Path(__file__).parents[1] / "apps/shared/presentation-cases.json").read_text())
+    cases = json.loads((Path(__file__).parents[1] / "apps/shared/presentation-cases.json").read_text(encoding="utf-8"))
     for case in cases["config_name"]:
         try:
             name = configs.check_name(case["typed"])

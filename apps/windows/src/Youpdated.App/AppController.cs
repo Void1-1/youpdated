@@ -19,7 +19,7 @@ public interface IMainWindow
     void ShowPage(AppPage page);
 
     /// <summary>A config is locked: focus the passphrase field if it's on screen</summary>
-    void ShowUnlock(AppViewModel locked);
+    void ShowUnlock(AppViewModel locked, bool wasOpen = false);
 
     void ShowNotice(Notice notice);
 
