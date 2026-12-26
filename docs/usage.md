@@ -69,6 +69,7 @@ youpdated installed pypi django 5.1.4  # the version you have: only later releas
 youpdated installed pypi django --clear # forget it
 youpdated add pypi django --installed 5.1.4 # watch something, starting from the version you have
 youpdated import package.json Brewfile Gemfile # watch everything listed in dependency files
+youpdated import packages.json              # a `winget export` file
 youpdated import --test requirements.txt # show what it would add without writing
 youpdated import --format requirements.txt <(pip freeze) # a pipe works too
 youpdated import subscriptions.opml    # the feeds a feed reader exported
@@ -125,7 +126,7 @@ If the config is written in a way these can't edit safely, they refuse and say t
 
 `edit` opens the config in the [`settings.editor`](configuration.md#where-is-the-config) if set, then `$VISUAL`, then `$EDITOR`, then your device default text editor, and saves it once closed. Over SSH or without a desktop, the fallback is `nano` or `vi`. An editor that opens a window and returns immediately, like the defaults or `code`, is waited for: save, then press Enter in the cli. It edits a copy, so nothing is saved if the editor exits with an error. Before saving, common issues an editor or a paste can make are fixed and listed: smart quotes around a value (`“@NASA”`), a value starting with `@` or a backtick that needs quotes, and no-break or invisible spaces. The copy is checked with `check --test`: if it doesn't load or has an entry no source can read, it asks to edit again (keeping changes), save anyway, or discard. For an encrypted config, see [Encryption](encryption.md).
 
-`import` reads a `package.json`, `composer.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Gemfile`, or `Brewfile` and adds what it lists, or feeds in a feed reader's OPML export. A file is recognized by its name (`requirements-dev.txt`, `requirements/base.txt`, `~/.Brewfile`, `gems.rb`, and any `.opml` count); `--format` reads one named otherwise.
+`import` reads a `package.json`, `composer.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Gemfile`, or `Brewfile` and adds what it lists, feeds in a feed reader's OPML export, or packages from a `winget export` JSON file. A file is recognized by its name (`requirements-dev.txt`, `requirements/base.txt`, `~/.Brewfile`, `gems.rb`, and any `.opml` count) or by its winget export `$schema`; `--format` reads one named otherwise.
 
 - **package.json**: `dependencies`, `devDependencies`, `optionalDependencies`, and `peerDependencies`, under `npm`. An alias (`npm:lodash@^4`) watches the package it installs.
 - **composer.json**: `require` and `require-dev`, under `packagist`. Platform packages (`php` and its variants, `ext-*`, `lib-*`, `composer`, `composer-plugin-api`, `composer-runtime-api`, `hhvm`) are skipped, since PHP or Composer provides them.
@@ -135,6 +136,7 @@ If the config is written in a way these can't edit safely, they refuse and say t
 - **Brewfile**: `brew` lines as formulae and `cask` lines as casks, under `homebrew`.
 - **Gemfile**: `gem` lines, including those inside `group` blocks, under `rubygems`. A gem installed from git, GitHub, a gist, Bitbucket, a path, a custom `git_source`, or a source other than rubygems.org is skipped. `gemspec` and `eval_gemfile` lines aren't read, with a warning.
 - **OPML**: every feed, in any folder, under `feed`. A YouTube channel's or playlist's feed goes under `youtube`, which keeps working through the YouTube feed's outages, and a feed another source is built for, like a Steam game's news, goes under that source. A GitHub repo's releases, tags, and commits feeds go under `git`, as one entry watching each kind, and an itch.io devlog under `itch`.
+- **winget export**: `PackageIdentifier` values from each source whose `SourceDetails.Name` is `winget`, under `winget`. Packages from other sources (like `msstore`) are skipped. Pick a file with `--format winget`, or let Youpdated detect the `https://aka.ms/winget-packages.schema.2.0.json` schema.
 
 If a dependency is found that no source can watch, it is listed as skipped: a dependency installed from a path, URL, git repo, or editable install; a formula from a third-party tap; `mas` or `vscode` Brewfile lines; a Go module replaced by a local path; a crate from a path, git repo, or another registry; a gem from git, GitHub, a gist, Bitbucket, a path, a custom `git_source`, or another source; Composer platform packages (`php`, `ext-*`, `lib-*`, `composer-*`); or packages skipped when `packagist.org` is turned off in `composer.json`.
 

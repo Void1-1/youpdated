@@ -1464,6 +1464,41 @@ def test_import_without_a_file_is_a_usage_error(config, capsys):
 
 
 @pytest.mark.skipif(not crypto.available(), reason="cryptography is not installed")
+
+# winget export
+
+def winget_export(tmp_path, name="packages.json") -> Path:
+    path = tmp_path / name
+    path.write_text((Path(__file__).parent / "fixtures" / "winget-export.json").read_text(encoding="utf-8"), encoding="utf-8")
+    return path
+
+
+def test_winget_export_adds_winget_packages_and_skips_other_sources(tmp_path):
+    found = read(winget_export(tmp_path))
+    assert found.entries == {"winget": ["Git.Git", "Microsoft.PowerShell"]}
+    assert found.skipped == [("9NKSQGP7F2NH", "from winget source `msstore`, not winget")]
+
+
+def test_winget_export_is_detected_by_schema(tmp_path):
+    path = winget_export(tmp_path, name="my-export.json")
+    assert file_kind(path) == "winget"
+    assert read(path).entries == {"winget": ["Git.Git", "Microsoft.PowerShell"]}
+
+
+def test_winget_export_can_be_read_with_format(tmp_path):
+    path = tmp_path / "packages.txt"
+    path.write_text((Path(__file__).parent / "fixtures" / "winget-export.json").read_text(encoding="utf-8"), encoding="utf-8")
+    found = read(path, "winget")
+    assert found.entries == {"winget": ["Git.Git", "Microsoft.PowerShell"]}
+
+
+def test_winget_export_that_is_not_json_is_an_error(tmp_path):
+    path = tmp_path / "packages.json"
+    path.write_text("{ nope", encoding="utf-8")
+    with pytest.raises(ConfigError, match="is not valid JSON"):
+        read(path, "winget")
+
+
 def test_an_encrypted_config_stays_encrypted(config, project, monkeypatch):
     monkeypatch.setenv(crypto.PASSPHRASE_ENV, PASSPHRASE)
     config.write_bytes(crypto.encrypt(EXAMPLE_CONFIG.encode("utf-8"), PASSPHRASE))
