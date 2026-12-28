@@ -64,6 +64,8 @@ A bot checks issues and PRs from people without write access. It comments, and c
 
 The same bot assigns you the issues your PR closes if nobody has them yet. GitHub only allows that once you've commented on the issue, so if you haven't, the bot will ask you to comment on the issue, and assigns you when you reply. If an issue is already closed or assigned to someone else, the bot says so on the PR.
 
+A PR is labeled `stale`, with a comment that mentions you, after a week without an answer to a maintainer's review, a week with `needs template` or `needs signing` still on it, or a month without any activity. Pushing, replying, or editing the PR takes the label off, and nothing is closed for being stale. If it was a maintainer's turn, the comment mentions them too. A maintainer can add the `on hold` label to a PR that's waiting on purpose, so it's never marked.
+
 ## Tests
 
 The suite is **fully offline**. `respx` intercepts HTTP and fails on any unmocked request, so a green run proves the parsers work rather than that the network happened to be up. Keep it that way: capture a real payload into [tests/fixtures/](tests/fixtures/) and test against that.
