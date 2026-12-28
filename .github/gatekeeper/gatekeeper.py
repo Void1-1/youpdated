@@ -45,6 +45,24 @@ The issue triage workflow copies a PR's labels to the issues it closes, so a PR'
 "needs template" reaches its issue too. When the PR's description passes, the label
 comes off those issues as well, unless an issue fails its own form. Triage can't do
 this itself: a label removed with the workflow token starts no other workflow.
+
+Once a day, every open PR that isn't a bot's (maintainers' PRs too) is labeled "stale",
+with a new comment that mentions its author, when
+
+    a maintainer's review asked for something, and   -> ANSWER_DAYS after the review, or after
+      the author hasn't answered                        the maintainer's last comment since
+    it still "needs template" or "needs signing"     -> ANSWER_DAYS after the label, or after
+      (not for a draft)                                 the author's last activity since
+    nothing at all has happened on it                -> QUIET_DAYS after the last activity. If
+                                                        it was the maintainers' turn, they're
+                                                        mentioned too
+
+An answer is a push, comment, review reply, edit, or review request. After one, or an
+approval, it's the maintainers' turn, so only the last rule applies. What bots do never
+counts as activity. "stale" comes off by itself once no rule applies: at once for a push,
+edit or comment, and with the next daily run for a review, which can't start a workflow
+that may change labels on a PR from a fork. Taking the label off by hand starts every
+clock again, and a PR labeled "on hold" is never stale. Nothing is closed for being stale.
 """
 
 from __future__ import annotations
@@ -58,7 +76,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence
 
@@ -72,11 +90,14 @@ NEEDS_TEMPLATE = "needs template"
 NEEDS_SIGNING = "needs signing"
 SECURITY_REVIEW = "security review"
 CLEARED = "maintainer cleared"
+STALE = "stale"
+ON_HOLD = "on hold"
 LABELS = {
     NEEDS_TEMPLATE: ("fbca04", "Missing part of the PR template or issue form"),
     NEEDS_SIGNING: ("fbca04", "Has commits without a verified signature"),
     SECURITY_REVIEW: ("b60205", "Gatekeeper found something a maintainer should look at"),
     CLEARED: ("0e8a16", "A maintainer looked: gatekeeper reports but won't close"),
+    STALE: ("ededed", "Nothing has happened on this pull request for a while"),
 }
 
 # Unsigned commits named in the comment before the rest are only counted
@@ -92,6 +113,10 @@ SOURCE_SECTION = "If this adds or changes a source"
 FLAG_LINES, CLOSE_LINES = 1500, 5000
 FLAG_FILES, CLOSE_FILES = 40, 150
 NEW_ACCOUNT_DAYS = 7
+
+# A PR is stale after this long without any activity, or without an answer to what it was asked for
+QUIET_DAYS = 30
+ANSWER_DAYS = 7
 
 # Dependabot bumps actions in workflows
 TRUSTED_BOTS = {"dependabot[bot]"}
@@ -279,9 +304,12 @@ def review_files(files: list[dict[str, Any]], *, lines: int, count: int) -> list
     return sorted(found.values(), key=lambda f: f.level != CLOSE)
 
 
+def parse_time(stamp: str) -> datetime:
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
 def review_account(created_at: str, now: datetime) -> list[Finding]:
-    created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
-    days = max(0, (now - created).days)
+    days = max(0, (now - parse_time(created_at)).days)
     if days >= NEW_ACCOUNT_DAYS:
         return []
     age = "today" if days == 0 else f"{days} day{'s' if days != 1 else ''} ago"
@@ -528,6 +556,20 @@ def invite_comment(login: str, pr: int) -> str:
     return (f"{invite_marker(login)}\n\n@{login}, thanks for opening #{pr} for this! GitHub only lets someone be "
             "assigned to an issue once they've commented on it. If you'd like this one assigned to you, so "
             "others know it's being worked on, reply here with any comment and it will be.")
+
+
+def stale_comment(author: str, reasons: list[str], *, mention: Sequence[str] = (), conflicts: str | None = None) -> str:
+    """`mention` is the maintainers, when it's them the PR waits for, and `conflicts` the branch it conflicts with"""
+    parts = [f"@{author}, this pull request was marked `{STALE}`:\n\n{_bullets(reasons)}"]
+    if conflicts:
+        parts.append(f"It also has conflicts with `{conflicts}`, which need resolving before it can be merged.")
+    if mention:
+        parts.append(f"It looks like it's waiting for a maintainer, not for you. cc {' '.join(f'@{m}' for m in mention)}")
+    else:
+        parts.append("Are you still working on it? Pushing a commit or replying here takes the label off. If you "
+                     "won't get to it, that's fine too: say so, and someone else can pick it up.")
+    parts.append("It won't be closed automatically.")
+    return "\n\n".join(parts)
 
 
 def maintainers(setting: str, owner: str) -> list[str]:
@@ -867,17 +909,195 @@ def handle_comment(gh: GitHub, event: dict[str, Any]) -> list[str]:
     return report
 
 
+ACTIVITY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      state isDraft createdAt lastEditedAt body baseRefName mergeable authorAssociation
+      author { ...who }
+      editor { ...who }
+      labels(first: 100) { nodes { name } }
+      commits(last: 1) { nodes { commit { committedDate checkSuites(first: 1) { nodes { createdAt } } } } }
+      timelineItems(last: 100, itemTypes: [
+        ISSUE_COMMENT, PULL_REQUEST_REVIEW, HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_REQUESTED_EVENT, REOPENED_EVENT,
+        READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, RENAMED_TITLE_EVENT, LABELED_EVENT, UNLABELED_EVENT
+      ]) {
+        nodes {
+          __typename
+          ... on IssueComment { createdAt authorAssociation by: author { ...who } }
+          ... on PullRequestReview { submittedAt state authorAssociation by: author { ...who } }
+          ... on HeadRefForcePushedEvent { createdAt by: actor { ...who } }
+          ... on ReviewRequestedEvent { createdAt by: actor { ...who } }
+          ... on ReopenedEvent { createdAt by: actor { ...who } }
+          ... on ReadyForReviewEvent { createdAt by: actor { ...who } }
+          ... on ConvertToDraftEvent { createdAt by: actor { ...who } }
+          ... on RenamedTitleEvent { createdAt by: actor { ...who } }
+          ... on LabeledEvent { createdAt by: actor { ...who } label { name } }
+          ... on UnlabeledEvent { createdAt by: actor { ...who } label { name } }
+        }
+      }
+    }
+  }
+}
+fragment who on Actor { __typename login }"""
+
+
+@dataclass(frozen=True)
+class Activity:
+    """What the staleness rules need to know about a PR"""
+    # The last time anyone did something, and the last time the author did (or anyone pushed)
+    anyone: datetime
+    author: datetime
+    # Comments and reviews by others since the author's last activity, oldest first
+    since: list[dict[str, Any]]
+    # When each label it has was added, as far back as the timeline was read
+    labeled: dict[str, datetime]
+
+
+def pushed_at(pr: dict[str, Any]) -> datetime:
+    """When the PR's last commit was pushed. GitHub only says so for a force-push, and a commit's
+    own date can be weeks older, but each push starts check suites."""
+    commit = pr["commits"]["nodes"][0]["commit"]
+    suites = commit["checkSuites"]["nodes"]
+    return parse_time(suites[0]["createdAt"] if suites else commit["committedDate"])
+
+
+def activity(pr: dict[str, Any]) -> Activity:
+    login = pr["author"]["login"]
+    anyone = author = parse_time(pr["createdAt"])
+    if pr["commits"]["nodes"]:
+        anyone = author = max(author, pushed_at(pr))
+    if pr["lastEditedAt"] and pr["editor"] and pr["editor"]["__typename"] != "Bot":
+        edited = parse_time(pr["lastEditedAt"])
+        anyone = max(anyone, edited)
+        if pr["editor"]["login"] == login:
+            author = max(author, edited)
+
+    said: list[dict[str, Any]] = []
+    labeled: dict[str, datetime] = {}
+    for item in pr["timelineItems"]["nodes"]:
+        stamp = item["submittedAt"] if item["__typename"] == "PullRequestReview" else item["createdAt"]
+        # A review nobody submitted yet
+        if stamp is None:
+            continue
+        at, by = parse_time(stamp), item["by"] or {"__typename": "User", "login": "ghost"}
+        kind, person = item["__typename"], by["__typename"] != "Bot"
+        if kind == "LabeledEvent":
+            labeled[item["label"]["name"]] = at
+        elif kind == "UnlabeledEvent":
+            labeled.pop(item["label"]["name"], None)
+            # Someone decided it isn't stale, or that the wait is over
+            if person and item["label"]["name"] in (STALE, ON_HOLD):
+                anyone, author = max(anyone, at), max(author, at)
+        elif person:
+            anyone = max(anyone, at)
+            if by["login"] == login or kind == "HeadRefForcePushedEvent":
+                author = max(author, at)
+            elif kind in ("IssueComment", "PullRequestReview"):
+                said.append({**item, "at": at, "by": by})
+    since = sorted((item for item in said if item["at"] > author), key=lambda item: item["at"])
+    return Activity(anyone, author, since, labeled)
+
+
+def staleness(gh: GitHub, number: int, pr: dict[str, Any], now: datetime) -> tuple[list[str], bool]:
+    """Why the PR is stale, if it is, and whether it's a maintainer it waits for rather than its author"""
+    seen = activity(pr)
+    writers: dict[str, bool] = {}
+
+    def writes(user: dict[str, Any], association: str) -> bool:
+        login = user["login"]
+        if login not in writers:
+            writers[login] = can_write(gh, {"login": login, "type": user["__typename"]}, association)
+        return writers[login]
+
+    def overdue(start: datetime, days: int) -> bool:
+        return now - start >= timedelta(days=days)
+
+    # Always plural, as no rule applies sooner than ANSWER_DAYS
+    def age(start: datetime) -> str:
+        return f"{(now - start).days} days"
+
+    # Anyone can review a PR here, but only a maintainer's review is one to act on
+    asked = [item for item in seen.since if writes(item["by"], item["authorAssociation"])]
+    reviews = [item for item in asked if item["__typename"] == "PullRequestReview"
+               and item["state"] in ("APPROVED", "CHANGES_REQUESTED", "COMMENTED")]
+    approved = bool(reviews) and reviews[-1]["state"] == "APPROVED"
+
+    reasons = []
+    if reviews and not approved and overdue(asked[-1]["at"], ANSWER_DAYS):
+        reasons.append(f"It was reviewed {age(reviews[-1]['at'])} ago, and the review hasn't been answered.")
+
+    from_writer = writes(pr["author"], pr["authorAssociation"])
+    # The checks skip these PRs, so on one of them the label was copied from an issue
+    if not from_writer and not pr["isDraft"]:
+        def still(name: str) -> bool:
+            return name in seen.labeled and overdue(max(seen.labeled[name], seen.author), ANSWER_DAYS)
+
+        # Issue triage can copy this one from an issue too, so the description is checked again
+        if still(NEEDS_TEMPLATE) and pr_template_problems(
+                pr["body"] or "", [f["filename"] for f in gh.pages(f"pulls/{number}/files")]):
+            reasons.append("Its description has been missing parts of the template for "
+                           f"{age(seen.labeled[NEEDS_TEMPLATE])}.")
+        if still(NEEDS_SIGNING):
+            reasons.append("It has had commits without a verified signature for "
+                           f"{age(seen.labeled[NEEDS_SIGNING])}.")
+    if reasons:
+        return reasons, False
+
+    if overdue(seen.anyone, QUIET_DAYS):
+        ours = not from_writer and not pr["isDraft"] and (approved or not asked)
+        return [f"The last activity on it was {age(seen.anyone)} ago."], ours
+    return [], False
+
+
+def update_stale(gh: GitHub, number: int, mention: list[str], now: datetime, *, mark: bool) -> list[str]:
+    """Adds or takes off "stale". With `mark` off, it only takes it off."""
+    owner, name = gh.repo.split("/")
+    pr = gh.graphql(ACTIVITY, owner=owner, name=name, number=number)["repository"]["pullRequest"]
+    # Nobody to wait for: a bot, or an account that's gone
+    if pr["state"] != "OPEN" or not pr["author"] or pr["author"]["__typename"] == "Bot":
+        return []
+    have = {l["name"] for l in pr["labels"]["nodes"]}
+    reasons, ours = ([], False) if ON_HOLD in have else staleness(gh, number, pr, now)
+    if not reasons:
+        label(gh, number, have, STALE, False)
+        return [f"#{number}: no longer {STALE}"] if STALE in have else []
+    if STALE in have:
+        return [f"#{number}: still {STALE}"]
+    if not mark:
+        return []
+    # The comment goes first: if one of the two fails, being told twice beats never being told
+    post(gh, number, None, stale_comment(pr["author"]["login"], reasons, mention=mention if ours else [],
+                                         conflicts=pr["baseRefName"] if pr["mergeable"] == "CONFLICTING" else None))
+    label(gh, number, have, STALE, True)
+    return [f"#{number}: marked {STALE}"] + reasons
+
+
+def sweep(gh: GitHub, mention: list[str], now: datetime) -> list[str]:
+    numbers = [pr["number"] for pr in gh.pages("pulls?state=open")]
+    report = [line for number in numbers for line in update_stale(gh, number, mention, now, mark=True)]
+    return [f"{len(numbers)} open pull requests"] + report
+
+
 def main() -> int:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     gh = GitHub(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
                 os.environ.get("GITHUB_API_URL", "https://api.github.com"),
                 os.environ.get("GITHUB_GRAPHQL_URL", "https://api.github.com/graphql"))
-    mention = maintainers(os.environ.get("MAINTAINERS", ""), event["repository"]["owner"]["login"])
+    # Not from the event, as GitHub documents no payload for a scheduled run
+    mention = maintainers(os.environ.get("MAINTAINERS", ""), gh.repo.split("/")[0])
     name = os.environ["GITHUB_EVENT_NAME"]
-    if name == "pull_request_target":
+    now = datetime.now(timezone.utc)
+    if name in ("schedule", "workflow_dispatch"):
+        report = sweep(gh, mention, now)
+    elif name == "pull_request_target":
         report = handle_pr(gh, event, mention)
+        if STALE in {l["name"] for l in event["pull_request"]["labels"]}:
+            report += update_stale(gh, event["pull_request"]["number"], mention, now, mark=False)
     elif name == "issues":
         report = handle_issue(gh, event, mention)
+    elif name == "issue_comment" and event["issue"].get("pull_request"):
+        report = update_stale(gh, event["issue"]["number"], mention, now, mark=False)
     elif name == "issue_comment":
         report = handle_comment(gh, event)
     else:
