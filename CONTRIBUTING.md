@@ -66,6 +66,8 @@ The same bot assigns you the issues your PR closes if nobody has them yet. GitHu
 
 A PR is labeled `stale`, with a comment that mentions you, after a week without an answer to a maintainer's review, a week with `needs template` or `needs signing` still on it, or a month without any activity. Pushing, replying, or editing the PR takes the label off, and nothing is closed for being stale. If it was a maintainer's turn, the comment mentions them too. A maintainer can add the `on hold` label to a PR that's waiting on purpose, so it's never marked.
 
+GitHub often runs short of macOS runners, and cancels a job that has waited too long for one. That isn't your PR's fault, and there's nothing you need to do: once a maintainer has started or approved the run, the bot restarts it right away, then after 30 minutes, then after an hour. If there's still no runner, it comments and leaves the rest to a maintainer.
+
 ## Tests
 
 The suite is **fully offline**. `respx` intercepts HTTP and fails on any unmocked request, so a green run proves the parsers work rather than that the network happened to be up. Keep it that way: capture a real payload into [tests/fixtures/](tests/fixtures/) and test against that.

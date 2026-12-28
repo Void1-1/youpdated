@@ -63,6 +63,24 @@ counts as activity. "stale" comes off by itself once no rule applies: at once fo
 edit or comment, and with the next daily run for a review, which can't start a workflow
 that may change labels on a PR from a fork. Taking the label off by hand starts every
 clock again, and a PR labeled "on hold" is never stale. Nothing is closed for being stale.
+
+GitHub often has no macOS runner free, and gives up on a job that has waited 15 minutes or
+so for one. When a CI run ends with macOS jobs like that, they're restarted:
+
+    on a pull request     -> after each wait in PR_WAITS, then a comment that mentions the
+                             maintainers
+    on the default branch -> after each wait in MAIN_WAITS, which are more and go on for
+                             longer, then the same comment on the PR the commit came from
+
+A PR's run is only restarted if someone with write access started it. For a PR from outside,
+that's the maintainer who approved the run: a restart repeats the commit they approved, and a
+new push needs a new approval. A run is left alone once the PR is closed or has a newer one.
+Restarting a run by hand starts the waits over.
+
+A job that really failed is never restarted, as that could hide a test that only fails
+sometimes. GitHub restarts either one job or all that didn't pass, and nothing else while the
+run goes on. So when something else failed too, the macOS jobs are restarted one after the
+other: the next one right away if the last got a runner, or else after the next wait.
 """
 
 from __future__ import annotations
@@ -72,6 +90,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -117,6 +136,11 @@ NEW_ACCOUNT_DAYS = 7
 # A PR is stale after this long without any activity, or without an answer to what it was asked for
 QUIET_DAYS = 30
 ANSWER_DAYS = 7
+
+# Minutes to wait before each restart of a run whose macOS jobs got no runner. The job sleeps through them,
+# so none can be longer than its timeout in gatekeeper.yml. GitHub allows 50 restarts of a run
+PR_WAITS = (0, 30, 60)
+MAIN_WAITS = (0, 15, 15, 30, 30, 60, 60, 120, 120, 120)
 
 # Dependabot bumps actions in workflows
 TRUSTED_BOTS = {"dependabot[bot]"}
@@ -570,6 +594,14 @@ def stale_comment(author: str, reasons: list[str], *, mention: Sequence[str] = (
                      "won't get to it, that's fine too: say so, and someone else can pick it up.")
     parts.append("It won't be closed automatically.")
     return "\n\n".join(parts)
+
+
+def gave_up_comment(run: dict[str, Any], jobs: list[str], times: int, mention: list[str]) -> str:
+    where = "" if run["event"] == "pull_request" else f" on `{run['head_branch']}` ({run['head_sha'][:7]})"
+    return (f"GitHub had no macOS runner free for [{run['name']}]({run['html_url']}){where} {times} times, so these "
+            f"jobs timed out without starting:\n\n{_bullets([code(job) for job in jobs])}\n\nThey won't be restarted "
+            "automatically again. Nothing in this pull request caused the timeouts, and a maintainer can restart "
+            f"the jobs once runners are free.\n\ncc {' '.join(f'@{login}' for login in mention)}")
 
 
 def maintainers(setting: str, owner: str) -> list[str]:
@@ -1079,6 +1111,95 @@ def sweep(gh: GitHub, mention: list[str], now: datetime) -> list[str]:
     return [f"{len(numbers)} open pull requests"] + report
 
 
+def attempt_jobs(gh: GitHub, run: dict[str, Any]) -> list[dict[str, Any]]:
+    path = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100"
+    return gh.request("GET", path)["jobs"]
+
+
+def got_no_runner(job: dict[str, Any]) -> bool:
+    """Whether GitHub gave up on a macOS job of a failed run before a runner took it.
+
+    It's cancelled without a single step, while the run counts as failed. When a person or a
+    newer push cancels a run, the run counts as cancelled, even if some of its jobs failed.
+    """
+    return (job["conclusion"] == "cancelled" and not job["steps"]
+            and any(name.startswith("macos") for name in job["labels"]))
+
+
+def timed_out_now(jobs: list[dict[str, Any]]) -> bool:
+    """Whether a macOS job got no runner in this attempt, rather than in one before it. A restart copies
+    the jobs it leaves alone into the new attempt, where one like that ended before it started."""
+    return any(got_no_runner(job) and job["completed_at"] >= job["started_at"] for job in jobs)
+
+
+def timeouts(gh: GitHub, run: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """How many of gatekeeper's restarts of `run` timed out again, and who started it before those.
+
+    Approving a run from outside also starts a new attempt, in the name of who approved it.
+    """
+    count, attempt = 0, run
+    while attempt["triggering_actor"]["login"] == BOT and attempt["run_attempt"] > 1:
+        count += timed_out_now(attempt_jobs(gh, attempt))
+        attempt = gh.request("GET", f"actions/runs/{run['id']}/attempts/{attempt['run_attempt'] - 1}")
+    return count, attempt["triggering_actor"]
+
+
+def pr_of_run(gh: GitHub, run: dict[str, Any]) -> int | None:
+    """The open PR that `run` is the latest run of its workflow for. The run itself doesn't name a fork's PR"""
+    # The fork can be gone
+    if not run["head_repository"]:
+        return None
+    head = urllib.parse.quote(f"{run['head_repository']['owner']['login']}:{run['head_branch']}", safe="")
+    number = next((pr["number"] for pr in gh.request("GET", f"pulls?state=open&head={head}")
+                   if pr["head"]["sha"] == run["head_sha"]), None)
+    # A label change starts another run on the same commit, which restarting this one would cancel
+    same = gh.request("GET", f"actions/workflows/{run['workflow_id']}/runs?event=pull_request"
+                             f"&head_sha={run['head_sha']}&per_page=100")["workflow_runs"]
+    # One that waits for approval hasn't started
+    newer = any(r["run_number"] > run["run_number"] and r["conclusion"] != "action_required" for r in same)
+    return None if newer else number
+
+
+def handle_run(gh: GitHub, event: dict[str, Any], mention: list[str],
+               sleep: Callable[[float], None] = time.sleep) -> list[str]:
+    """Restarts the macOS jobs of a CI run that got no runner, or says on the PR that it gave up"""
+    run = event["workflow_run"]
+    name = f"{run['name']} ({run['html_url']})"
+    jobs = attempt_jobs(gh, run) if run["conclusion"] == "failure" else []
+    waiting = [job for job in jobs if got_no_runner(job)]
+    if not waiting:
+        return [f"{name}: no macOS job timed out waiting for a runner"]
+    on_pr = run["event"] == "pull_request"
+    count, starter = timeouts(gh, run)
+    if on_pr and not can_write(gh, starter, None):
+        return [f"{name}: not restarted, as {starter['login']}, who started it, can't write to the repository"]
+
+    waits = PR_WAITS if on_pr else MAIN_WAITS
+    if count < len(waits):
+        # The last job it restarted got a runner, so there may be one for the next
+        wait = waits[count] if timed_out_now(jobs) else 0
+        print(f"{name}: restarting in {wait} minutes", flush=True)
+        sleep(wait * 60)
+    latest = gh.request("GET", f"actions/runs/{run['id']}")
+    if latest["status"] != "completed" or latest["run_attempt"] != run["run_attempt"]:
+        return [f"{name}: someone else restarted it"]
+    number = pr_of_run(gh, run) if on_pr else None
+    if on_pr and number is None:
+        return [f"{name}: not restarted, as its pull request is closed or has a newer run"]
+
+    if count < len(waits):
+        alone = all(job in waiting or job["conclusion"] in ("success", "skipped", "neutral") for job in jobs)
+        restarted = waiting if alone else waiting[:1]
+        gh.request("POST", f"actions/runs/{run['id']}/rerun-failed-jobs" if alone
+                   else f"actions/jobs/{restarted[0]['id']}/rerun")
+        return [f"{name}: restarted after {count + 1} of {len(waits) + 1} timeouts"] + [j["name"] for j in restarted]
+    if not on_pr:
+        number = next((pr["number"] for pr in gh.request("GET", f"commits/{run['head_sha']}/pulls")), None)
+    if number is not None:
+        post(gh, number, None, gave_up_comment(run, [job["name"] for job in waiting], count + 1, mention))
+    return [f"{name}: gave up after {count + 1} timeouts"] + [job["name"] for job in waiting]
+
+
 def main() -> int:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     gh = GitHub(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
@@ -1090,6 +1211,8 @@ def main() -> int:
     now = datetime.now(timezone.utc)
     if name in ("schedule", "workflow_dispatch"):
         report = sweep(gh, mention, now)
+    elif name == "workflow_run":
+        report = handle_run(gh, event, mention)
     elif name == "pull_request_target":
         report = handle_pr(gh, event, mention)
         if STALE in {l["name"] for l in event["pull_request"]["labels"]}:
