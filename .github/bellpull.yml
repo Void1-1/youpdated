@@ -1,0 +1,55 @@
+# Settings for https://github.com/Void1-1/bellpull, run by .github/workflows/bellpull.yml.
+# Only what differs from its defaults, which are all listed in
+# https://github.com/Void1-1/bellpull/blob/main/templates/config.yml
+
+version: 1
+
+# PRs that trip a `close` rule, and issues that follow no form, are closed
+close: true
+
+# The headings of PULL_REQUEST_TEMPLATE.md a description has to fill
+template:
+  sections:
+    - What this changes
+    - Why
+    - How it was verified
+    - heading: If this adds or changes a source
+      paths: ["youpdated/sources/**"]
+      ticked: true
+
+# Lockfiles count too
+size:
+  ignore: []
+
+rules:
+  packaging: { match: ["pyproject.toml", "scanning/pyproject.toml"] }
+  telemetry:
+    level: flag
+    reason: >-
+      names an analytics or crash-reporting service, when nothing may leave the machine but requests to
+      configured sources (CONTRIBUTING.md, constraint 2)
+
+path_rules:
+  - key: canary
+    match: [".github/canary/**"]
+    reason: changes repository automation
+  - key: release
+    match: ["apps/engine/**", "apps/macos/scripts/**"]
+    reason: changes how releases are built
+
+line_rules:
+  - key: http-path
+    match: ["youpdated/**/*.py", "scanning/youpdated_scanning/**/*.py"]
+    except: ["youpdated/http.py"]
+    pattern: >-
+      \bhttpx\.(get|post|put|patch|delete|head|options|request|stream|Client|AsyncClient)\s*\(|\brequests\.(get|post|put|patch|delete|head|request|Session)\s*\(|\burlopen\s*\(|\bhttp\.client\b|\bsocket\.(socket|create_connection)\s*\(|\baiohttp\b
+    reason: >-
+      makes a request without `Client.get()` in `youpdated/http.py`, the one HTTP path (CONTRIBUTING.md, constraint 3)
+
+# issue-triage.yml copies a PR's labels to the issues it closes, so "needs template" has to come off those too
+linked_issues:
+  labels_copied: true
+
+# Only macOS jobs are restarted when GitHub has no runner for them. bellpull.yml lists the workflows that have any
+restarts:
+  runners: [macos]

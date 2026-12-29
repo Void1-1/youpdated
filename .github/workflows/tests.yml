@@ -250,6 +250,17 @@ jobs:
           name: dist
           path: dist/
 
+  # Fails when bellpull's settings have a mistake, or no longer match the PR template or
+  # the names of the workflows it restarts. Otherwise the bot would only fail once merged.
+  # Not in a release, which calls this file
+  bellpull:
+    name: bellpull settings
+    if: ${{ github.workflow == 'tests' && !contains(github.event.pull_request.labels.*.name, 'skip-actions') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Void1-1/bellpull/check@v1
+
   # CodeQL only runs once everything above has passed: there is no point
   # scanning code that doesn't work yet. This replaces GitHub's CodeQL
   # "default setup", which can't be made to wait on other jobs, and must stay
