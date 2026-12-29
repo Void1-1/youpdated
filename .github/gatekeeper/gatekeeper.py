@@ -1,4 +1,5 @@
-"""Check issues and pull requests from people without write access to the repo.
+"""Check issues and pull requests from people without write access to the repo, and
+match every pull request with the issues it closes.
 
 Run by .github/workflows/gatekeeper.yml. It reads the event GitHub saved for the
 run, can ask the API for the rest, and answers with a comment that it keeps up to
@@ -23,10 +24,63 @@ a PR's code: it reads the diff as text, through the API.
 A maintainer who reopens one, or adds the "maintainer cleared" label, overrides
 closing: findings on it from then on are only reported.
 
+For a PR from anyone but a bot, each issue that merging it closes and that is
+
+    open, with nobody assigned                      -> assigned to the PR's author
+    the same, but GitHub won't let them be assigned -> comment on the issue, asking them
+      (without write access, they have to have         to reply there. Any comment of
+      commented on the issue first)                    theirs on it then assigns them
+    closed                                          -> comment: may be handled already
+    assigned to someone else                        -> comment: may be in progress
+
+GitHub decides which issues those are: the ones it links to the PR (from its description,
+or by hand in the sidebar), and the ones it marks as closed by the PR's commits, which it
+doesn't link. Linking in the sidebar starts no workflow, so that waits for the next event.
+
+It's done here so that it comes after the checks above: a PR they closed gets none of
+it, and one waiting for a security review isn't given the issue. Being assigned gives
+no access to anything, but it does tell other contributors the issue is taken.
+
 The issue triage workflow copies a PR's labels to the issues it closes, so a PR's
 "needs template" reaches its issue too. When the PR's description passes, the label
 comes off those issues as well, unless an issue fails its own form. Triage can't do
 this itself: a label removed with the workflow token starts no other workflow.
+
+Once a day, every open PR that isn't a bot's (maintainers' PRs too) is labeled "stale",
+with a new comment that mentions its author, when
+
+    a maintainer's review asked for something, and   -> ANSWER_DAYS after the review, or after
+      the author hasn't answered                        the maintainer's last comment since
+    it still "needs template" or "needs signing"     -> ANSWER_DAYS after the label, or after
+      (not for a draft)                                 the author's last activity since
+    nothing at all has happened on it                -> QUIET_DAYS after the last activity. If
+                                                        it was the maintainers' turn, they're
+                                                        mentioned too
+
+An answer is a push, comment, review reply, edit, or review request. After one, or an
+approval, it's the maintainers' turn, so only the last rule applies. What bots do never
+counts as activity. "stale" comes off by itself once no rule applies: at once for a push,
+edit or comment, and with the next daily run for a review, which can't start a workflow
+that may change labels on a PR from a fork. Taking the label off by hand starts every
+clock again, and a PR labeled "on hold" is never stale. Nothing is closed for being stale.
+
+GitHub often has no macOS runner free, and gives up on a job that has waited 15 minutes or
+so for one. When a CI run ends with macOS jobs like that, they're restarted:
+
+    on a pull request     -> after each wait in PR_WAITS, then a comment that mentions the
+                             maintainers
+    on the default branch -> after each wait in MAIN_WAITS, which are more and go on for
+                             longer, then the same comment on the PR the commit came from
+
+A PR's run is only restarted if someone with write access started it. For a PR from outside,
+that's the maintainer who approved the run: a restart repeats the commit they approved, and a
+new push needs a new approval. A run is left alone once the PR is closed or has a newer one.
+Restarting a run by hand starts the waits over.
+
+A job that really failed is never restarted, as that could hide a test that only fails
+sometimes. GitHub restarts either one job or all that didn't pass, and nothing else while the
+run goes on. So when something else failed too, the macOS jobs are restarted one after the
+other: the next one right away if the last got a runner, or else after the next wait.
 """
 
 from __future__ import annotations
@@ -36,11 +90,12 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence
 
@@ -54,11 +109,14 @@ NEEDS_TEMPLATE = "needs template"
 NEEDS_SIGNING = "needs signing"
 SECURITY_REVIEW = "security review"
 CLEARED = "maintainer cleared"
+STALE = "stale"
+ON_HOLD = "on hold"
 LABELS = {
     NEEDS_TEMPLATE: ("fbca04", "Missing part of the PR template or issue form"),
     NEEDS_SIGNING: ("fbca04", "Has commits without a verified signature"),
     SECURITY_REVIEW: ("b60205", "Gatekeeper found something a maintainer should look at"),
     CLEARED: ("0e8a16", "A maintainer looked: gatekeeper reports but won't close"),
+    STALE: ("ededed", "Nothing has happened on this pull request for a while"),
 }
 
 # Unsigned commits named in the comment before the rest are only counted
@@ -75,6 +133,15 @@ FLAG_LINES, CLOSE_LINES = 1500, 5000
 FLAG_FILES, CLOSE_FILES = 40, 150
 NEW_ACCOUNT_DAYS = 7
 
+# A PR is stale after this long without any activity, or without an answer to what it was asked for
+QUIET_DAYS = 30
+ANSWER_DAYS = 7
+
+# Minutes to wait before each restart of a run whose macOS jobs got no runner. The job sleeps through them,
+# so none can be longer than its timeout in gatekeeper.yml. GitHub allows 50 restarts of a run
+PR_WAITS = (0, 30, 60)
+MAIN_WAITS = (0, 15, 15, 30, 30, 60, 60, 120, 120, 120)
+
 # Dependabot bumps actions in workflows
 TRUSTED_BOTS = {"dependabot[bot]"}
 WRITE_ROLES = {"admin", "maintain", "write"}
@@ -82,6 +149,16 @@ WRITE_ROLES = {"admin", "maintain", "write"}
 CLOSE, FLAG = "close", "flag"
 
 MARKER = "<!-- gatekeeper -->"
+# On the separate comment about the issues a PR closes, which maintainers' PRs can get too
+LINKED_MARKER = "<!-- linked-issues -->"
+
+# Issues one PR can have the bot comment on, so that listing dozens can't make it spam them
+INVITE_LIMIT = 3
+# Issues looked up from a PR's commits, each a request. GitHub's own list is read up to 50
+COMMIT_ISSUES_LIMIT = 20
+# How GitHub renders a closing keyword it recognized in a commit message, then the issue's link
+COMMIT_CLOSES = re.compile(r'aria-label="This commit closes issue #\d+\."[^>]*>[^<]*</span>[^<]*'
+                           r'<a [^>]*\bhref="https://github\.com/([^/"]+/[^/"]+)/issues/(\d+)"')
 STATE = re.compile(r"<!-- gatekeeper-state (\{.*?\}) -->")
 BOT = "github-actions[bot]"
 
@@ -251,9 +328,12 @@ def review_files(files: list[dict[str, Any]], *, lines: int, count: int) -> list
     return sorted(found.values(), key=lambda f: f.level != CLOSE)
 
 
+def parse_time(stamp: str) -> datetime:
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
 def review_account(created_at: str, now: datetime) -> list[Finding]:
-    created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
-    days = max(0, (now - created).days)
+    days = max(0, (now - parse_time(created_at)).days)
     if days >= NEW_ACCOUNT_DAYS:
         return []
     age = "today" if days == 0 else f"{days} day{'s' if days != 1 else ''} ago"
@@ -473,6 +553,57 @@ def issue_comment(repo: str, form: Form | None, problems: list[str], *, closed: 
     return "\n\n".join([MARKER, text] + _footer(mention, pinged))
 
 
+CLOSED_AS = {"COMPLETED": " as completed", "NOT_PLANNED": " as not planned", "DUPLICATE": " as a duplicate"}
+
+
+def linked_comment(closed: list[tuple[int, str | None]], taken: list[tuple[int, list[str]]]) -> str:
+    """`closed` is (issue, state reason) and `taken` is (issue, assignees). Logins go in code
+    spans, so that opening a PR can't be used to ping people."""
+    parts = [LINKED_MARKER]
+    for number, reason in closed:
+        parts.append(f"#{number} was already closed{CLOSED_AS.get(reason or '', '')}, so this pull request may "
+                     "be introducing something that has already been handled. Please check the issue and the "
+                     "latest code. If something is still missing, say what in the description.")
+    for number, logins in taken:
+        parts.append(f"#{number} is already assigned to {', '.join(f'`{login}`' for login in logins)}, who may "
+                     "be working on it. Please check on the issue first, so the work isn't done twice.")
+    if not closed and not taken:
+        parts.append("There's nothing to point out about the linked issues any more.")
+    return "\n\n".join(parts)
+
+
+def invite_marker(login: str) -> str:
+    return f"<!-- assignment-invite {login} -->"
+
+
+def invite_comment(login: str, pr: int) -> str:
+    return (f"{invite_marker(login)}\n\n@{login}, thanks for opening #{pr} for this! GitHub only lets someone be "
+            "assigned to an issue once they've commented on it. If you'd like this one assigned to you, so "
+            "others know it's being worked on, reply here with any comment and it will be.")
+
+
+def stale_comment(author: str, reasons: list[str], *, mention: Sequence[str] = (), conflicts: str | None = None) -> str:
+    """`mention` is the maintainers, when it's them the PR waits for, and `conflicts` the branch it conflicts with"""
+    parts = [f"@{author}, this pull request was marked `{STALE}`:\n\n{_bullets(reasons)}"]
+    if conflicts:
+        parts.append(f"It also has conflicts with `{conflicts}`, which need resolving before it can be merged.")
+    if mention:
+        parts.append(f"It looks like it's waiting for a maintainer, not for you. cc {' '.join(f'@{m}' for m in mention)}")
+    else:
+        parts.append("Are you still working on it? Pushing a commit or replying here takes the label off. If you "
+                     "won't get to it, that's fine too: say so, and someone else can pick it up.")
+    parts.append("It won't be closed automatically.")
+    return "\n\n".join(parts)
+
+
+def gave_up_comment(run: dict[str, Any], jobs: list[str], times: int, mention: list[str]) -> str:
+    where = "" if run["event"] == "pull_request" else f" on `{run['head_branch']}` ({run['head_sha'][:7]})"
+    return (f"GitHub had no macOS runner free for [{run['name']}]({run['html_url']}){where} {times} times, so these "
+            f"jobs timed out without starting:\n\n{_bullets([code(job) for job in jobs])}\n\nThey won't be restarted "
+            "automatically again. Nothing in this pull request caused the timeouts, and a maintainer can restart "
+            f"the jobs once runners are free.\n\ncc {' '.join(f'@{login}' for login in mention)}")
+
+
 def maintainers(setting: str, owner: str) -> list[str]:
     """Logins (or org/team) from the GATEKEEPER_MAINTAINERS variable, or the owner."""
     logins = [m.strip().lstrip("@") for m in re.split(r"[,\s]+", setting) if m.strip()]
@@ -491,10 +622,12 @@ class GitHub:
         return self._send(method, url, body)
 
     def graphql(self, query: str, **variables: Any) -> Any:
-        """A query's `data`. GraphQL answers errors with a 200, so they're raised here."""
+        """A query's `data`, with None for what doesn't exist. GraphQL answers errors with a 200,
+        so the others are raised here."""
         answer = self._send("POST", self.graphql_url, {"query": query, "variables": variables})
-        if answer.get("errors"):
-            raise RuntimeError(f"GraphQL: {answer['errors']}")
+        errors = [e for e in answer.get("errors") or [] if e.get("type") != "NOT_FOUND"]
+        if errors:
+            raise RuntimeError(f"GraphQL: {errors}")
         return answer["data"]
 
     def _send(self, method: str, url: str, body: Any) -> Any:
@@ -536,9 +669,9 @@ def can_write(gh: GitHub, user: dict[str, Any], association: str | None) -> bool
     return found.get("role_name") in WRITE_ROLES or found.get("permission") in ("admin", "write")
 
 
-def our_comment(gh: GitHub, number: int) -> dict[str, Any] | None:
+def our_comment(gh: GitHub, number: int, marker: str = MARKER) -> dict[str, Any] | None:
     for comment in gh.pages(f"issues/{number}/comments"):
-        if comment["user"]["login"] == BOT and MARKER in (comment.get("body") or ""):
+        if comment["user"]["login"] == BOT and marker in (comment.get("body") or ""):
             return comment
     return None
 
@@ -569,21 +702,54 @@ def form_problems(body: str, form: Form | None) -> list[str]:
     return issue_problems(body, form) if form else ["It doesn't follow an issue form."]
 
 
+ISSUE_FIELDS = """
+fragment issueFields on Issue {
+  number state stateReason body authorAssociation
+  author { __typename login }
+  repository { nameWithOwner }
+  labels(first: 100) { nodes { name } }
+  assignees(first: 20) { nodes { login } }
+  unassigned: timelineItems(last: 50, itemTypes: [UNASSIGNED_EVENT]) {
+    nodes { ... on UnassignedEvent { assignee { ... on User { login } } } }
+  }
+}"""
+
 CLOSING_ISSUES = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
     pullRequest(number: $number) {
-      closingIssuesReferences(first: 50) {
-        nodes {
-          number state body authorAssociation
-          author { __typename login }
-          repository { nameWithOwner }
-          labels(first: 100) { nodes { name } }
-        }
-      }
+      state baseRefName
+      closingIssuesReferences(first: 50) { nodes { ...issueFields } }
+      commits(last: 100) { nodes { commit { messageHeadlineHTML messageBodyHTML } } }
     }
   }
-}"""
+}""" + ISSUE_FIELDS
+
+ONE_ISSUE = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { issue(number: $number) { ...issueFields } }
+}""" + ISSUE_FIELDS
+
+
+def closing_issues(gh: GitHub, number: int) -> tuple[str, list[dict[str, Any]]]:
+    """The state of PR `number`, and the issues of this repository that merging it closes"""
+    owner, name = gh.repo.split("/")
+    repo = gh.graphql(CLOSING_ISSUES, owner=owner, name=name, number=number)["repository"]
+    pr = repo["pullRequest"]
+    issues = {issue["number"]: issue for issue in pr["closingIssuesReferences"]["nodes"]
+              if issue["repository"]["nameWithOwner"] == gh.repo}
+    # A commit closes issues when it reaches the default branch, but GitHub doesn't link those to the PR
+    if pr["baseRefName"] == repo["defaultBranchRef"]["name"]:
+        html = "\n".join(part for node in pr["commits"]["nodes"]
+                         for part in (node["commit"]["messageHeadlineHTML"], node["commit"]["messageBodyHTML"]))
+        found = dict.fromkeys(int(m.group(2)) for m in COMMIT_CLOSES.finditer(html)
+                              if m.group(1).casefold() == gh.repo.casefold())
+        for extra in [n for n in found if n not in issues][:COMMIT_ISSUES_LIMIT]:
+            issue = gh.graphql(ONE_ISSUE, owner=owner, name=name, number=extra)["repository"]["issue"]
+            if issue:
+                issues[extra] = issue
+    return pr["state"], list(issues.values())
 
 
 def clear_closed_issues(gh: GitHub, number: int) -> list[str]:
@@ -609,13 +775,79 @@ def clear_closed_issues(gh: GitHub, number: int) -> list[str]:
     return report
 
 
+def can_be_assigned(gh: GitHub, number: int, login: str) -> bool:
+    """GitHub drops an assignee it doesn't allow without an error, so ask first"""
+    try:
+        gh.request("GET", f"issues/{number}/assignees/{urllib.parse.quote(login)}")
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+    return True
+
+
+def match_linked_issues(gh: GitHub, pr: dict[str, Any], *, assign: bool) -> list[str]:
+    """Assigns the author of `pr` to the issues it closes that are free, or asks them to comment
+    where GitHub needs that first, and comments on the PR about those that are closed or someone
+    else's. With `assign` off, it only does the last."""
+    if pr["user"].get("type") == "Bot":
+        return []
+    login = pr["user"]["login"]
+    state, issues = closing_issues(gh, pr["number"])
+    # The event can be older than a merge, which closed these issues itself
+    if state != "OPEN":
+        return []
+
+    closed: list[tuple[int, str | None]] = []
+    taken: list[tuple[int, list[str]]] = []
+    invites = 0
+    report = []
+    for issue in issues:
+        number = issue["number"]
+        assignees = [user["login"] for user in issue["assignees"]["nodes"]]
+        if issue["state"] != "OPEN":
+            closed.append((number, issue["stateReason"]))
+            report.append(f"#{number}: already closed")
+        elif login in assignees:
+            continue
+        elif assignees:
+            taken.append((number, assignees))
+            report.append(f"#{number}: already assigned to {', '.join(assignees)}")
+        elif not assign:
+            report.append(f"#{number}: not assigned, as a maintainer should look at the PR first")
+        # Someone took them off on purpose, and the next push shouldn't undo that
+        elif login in {(event["assignee"] or {}).get("login") for event in issue["unassigned"]["nodes"]}:
+            report.append(f"#{number}: not assigned, as {login} was unassigned from it before")
+        elif not can_be_assigned(gh, number, login):
+            report.append(f"#{number}: not assigned, as GitHub needs {login} to comment on it first")
+            invites += 1
+            if invites <= INVITE_LIMIT and not our_comment(gh, number, invite_marker(login)):
+                post(gh, number, None, invite_comment(login, pr["number"]))
+        else:
+            gh.request("POST", f"issues/{number}/assignees", {"assignees": [login]})
+            report.append(f"#{number}: assigned to {login}")
+
+    existing = our_comment(gh, pr["number"], LINKED_MARKER)
+    if existing or closed or taken:
+        post(gh, pr["number"], existing, linked_comment(closed, taken))
+    return report
+
+
+def pr_findings(gh: GitHub, pr: dict[str, Any], files: list[dict[str, Any]]) -> list[Finding]:
+    lines = pr.get("additions", 0) + pr.get("deletions", 0) or sum(f.get("changes", 0) for f in files)
+    user = gh.request("GET", f"/users/{urllib.parse.quote(pr['user']['login'])}")
+    return (review_files(files, lines=lines, count=pr.get("changed_files") or len(files))
+            + review_account(user["created_at"], datetime.now(timezone.utc)))
+
+
 def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str]:
     pr = event["pull_request"]
     number = pr["number"]
     if pr["state"] != "open":
         return [f"#{number} is closed"]
     if can_write(gh, pr["user"], pr.get("author_association")):
-        return [f"#{number} is from {pr['user']['login']}, who can write to the repository"]
+        return ([f"#{number} is from {pr['user']['login']}, who can write to the repository"]
+                + match_linked_issues(gh, pr, assign=True))
 
     have = {l["name"] for l in pr["labels"]}
     sender = event["sender"]
@@ -626,10 +858,7 @@ def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str
     was_cleared = CLEARED in have
 
     files = gh.pages(f"pulls/{number}/files")
-    lines = pr.get("additions", 0) + pr.get("deletions", 0) or sum(f.get("changes", 0) for f in files)
-    findings = review_files(files, lines=lines, count=pr.get("changed_files") or len(files))
-    user = gh.request("GET", f"/users/{urllib.parse.quote(pr['user']['login'])}")
-    findings += review_account(user["created_at"], datetime.now(timezone.utc))
+    findings = pr_findings(gh, pr, files)
     if was_cleared:
         findings = cleared(findings)
     template = [] if pr.get("draft") else pr_template_problems(pr.get("body") or "", [f["filename"] for f in files])
@@ -652,11 +881,12 @@ def handle_pr(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str
     closing = any(f.level == CLOSE for f in findings)
     if closing:
         gh.request("PATCH", f"pulls/{number}", {"state": "closed"})
+    linked = [] if closing else match_linked_issues(gh, pr, assign=was_cleared or not findings)
 
     report = [f"#{number}: {'closed' if closing else 'open'}"]
     report += [f"template: {p}" for p in template] + [f"{f.level}: {f.text}" for f in findings]
     report += [f"unsigned: {sha}" for sha in unsigned]
-    return report + cleared_issues
+    return report + cleared_issues + linked
 
 
 def handle_issue(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[str]:
@@ -691,17 +921,308 @@ def handle_issue(gh: GitHub, event: dict[str, Any], mention: list[str]) -> list[
     return [f"#{number}: {form.name if form else 'no form'}{', closed' if closing else ''}"] + problems
 
 
+def handle_comment(gh: GitHub, event: dict[str, Any]) -> list[str]:
+    """Assigns a free issue to someone who comments on it, if they have an open PR that closes it"""
+    issue, user = event["issue"], event["comment"]["user"]
+    number, login = issue["number"], user["login"]
+    if issue.get("pull_request") or issue["state"] != "open" or issue["assignees"] or user.get("type") == "Bot":
+        return [f"#{number} is a pull request, closed, or assigned already, or {login} is a bot"]
+    report = [f"#{number}: {login} commented"]
+    for pr in gh.pages("pulls?state=open"):
+        if (pr["user"] or {}).get("login") != login:
+            continue
+        if number not in {closing["number"] for closing in closing_issues(gh, pr["number"])[1]}:
+            continue
+        # Checked again rather than read off the label, which the PR's own run may not have added yet
+        safe = (can_write(gh, pr["user"], pr.get("author_association"))
+                or CLEARED in {l["name"] for l in pr["labels"]}
+                or not pr_findings(gh, pr, gh.pages(f"pulls/{pr['number']}/files")))
+        report += match_linked_issues(gh, pr, assign=safe)
+    return report
+
+
+ACTIVITY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      state isDraft createdAt lastEditedAt body baseRefName mergeable authorAssociation
+      author { ...who }
+      editor { ...who }
+      labels(first: 100) { nodes { name } }
+      commits(last: 1) { nodes { commit { committedDate checkSuites(first: 1) { nodes { createdAt } } } } }
+      timelineItems(last: 100, itemTypes: [
+        ISSUE_COMMENT, PULL_REQUEST_REVIEW, HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_REQUESTED_EVENT, REOPENED_EVENT,
+        READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, RENAMED_TITLE_EVENT, LABELED_EVENT, UNLABELED_EVENT
+      ]) {
+        nodes {
+          __typename
+          ... on IssueComment { createdAt authorAssociation by: author { ...who } }
+          ... on PullRequestReview { submittedAt state authorAssociation by: author { ...who } }
+          ... on HeadRefForcePushedEvent { createdAt by: actor { ...who } }
+          ... on ReviewRequestedEvent { createdAt by: actor { ...who } }
+          ... on ReopenedEvent { createdAt by: actor { ...who } }
+          ... on ReadyForReviewEvent { createdAt by: actor { ...who } }
+          ... on ConvertToDraftEvent { createdAt by: actor { ...who } }
+          ... on RenamedTitleEvent { createdAt by: actor { ...who } }
+          ... on LabeledEvent { createdAt by: actor { ...who } label { name } }
+          ... on UnlabeledEvent { createdAt by: actor { ...who } label { name } }
+        }
+      }
+    }
+  }
+}
+fragment who on Actor { __typename login }"""
+
+
+@dataclass(frozen=True)
+class Activity:
+    """What the staleness rules need to know about a PR"""
+    # The last time anyone did something, and the last time the author did (or anyone pushed)
+    anyone: datetime
+    author: datetime
+    # Comments and reviews by others since the author's last activity, oldest first
+    since: list[dict[str, Any]]
+    # When each label it has was added, as far back as the timeline was read
+    labeled: dict[str, datetime]
+
+
+def pushed_at(pr: dict[str, Any]) -> datetime:
+    """When the PR's last commit was pushed. GitHub only says so for a force-push, and a commit's
+    own date can be weeks older, but each push starts check suites."""
+    commit = pr["commits"]["nodes"][0]["commit"]
+    suites = commit["checkSuites"]["nodes"]
+    return parse_time(suites[0]["createdAt"] if suites else commit["committedDate"])
+
+
+def activity(pr: dict[str, Any]) -> Activity:
+    login = pr["author"]["login"]
+    anyone = author = parse_time(pr["createdAt"])
+    if pr["commits"]["nodes"]:
+        anyone = author = max(author, pushed_at(pr))
+    if pr["lastEditedAt"] and pr["editor"] and pr["editor"]["__typename"] != "Bot":
+        edited = parse_time(pr["lastEditedAt"])
+        anyone = max(anyone, edited)
+        if pr["editor"]["login"] == login:
+            author = max(author, edited)
+
+    said: list[dict[str, Any]] = []
+    labeled: dict[str, datetime] = {}
+    for item in pr["timelineItems"]["nodes"]:
+        stamp = item["submittedAt"] if item["__typename"] == "PullRequestReview" else item["createdAt"]
+        # A review nobody submitted yet
+        if stamp is None:
+            continue
+        at, by = parse_time(stamp), item["by"] or {"__typename": "User", "login": "ghost"}
+        kind, person = item["__typename"], by["__typename"] != "Bot"
+        if kind == "LabeledEvent":
+            labeled[item["label"]["name"]] = at
+        elif kind == "UnlabeledEvent":
+            labeled.pop(item["label"]["name"], None)
+            # Someone decided it isn't stale, or that the wait is over
+            if person and item["label"]["name"] in (STALE, ON_HOLD):
+                anyone, author = max(anyone, at), max(author, at)
+        elif person:
+            anyone = max(anyone, at)
+            if by["login"] == login or kind == "HeadRefForcePushedEvent":
+                author = max(author, at)
+            elif kind in ("IssueComment", "PullRequestReview"):
+                said.append({**item, "at": at, "by": by})
+    since = sorted((item for item in said if item["at"] > author), key=lambda item: item["at"])
+    return Activity(anyone, author, since, labeled)
+
+
+def staleness(gh: GitHub, number: int, pr: dict[str, Any], now: datetime) -> tuple[list[str], bool]:
+    """Why the PR is stale, if it is, and whether it's a maintainer it waits for rather than its author"""
+    seen = activity(pr)
+    writers: dict[str, bool] = {}
+
+    def writes(user: dict[str, Any], association: str) -> bool:
+        login = user["login"]
+        if login not in writers:
+            writers[login] = can_write(gh, {"login": login, "type": user["__typename"]}, association)
+        return writers[login]
+
+    def overdue(start: datetime, days: int) -> bool:
+        return now - start >= timedelta(days=days)
+
+    # Always plural, as no rule applies sooner than ANSWER_DAYS
+    def age(start: datetime) -> str:
+        return f"{(now - start).days} days"
+
+    # Anyone can review a PR here, but only a maintainer's review is one to act on
+    asked = [item for item in seen.since if writes(item["by"], item["authorAssociation"])]
+    reviews = [item for item in asked if item["__typename"] == "PullRequestReview"
+               and item["state"] in ("APPROVED", "CHANGES_REQUESTED", "COMMENTED")]
+    approved = bool(reviews) and reviews[-1]["state"] == "APPROVED"
+
+    reasons = []
+    if reviews and not approved and overdue(asked[-1]["at"], ANSWER_DAYS):
+        reasons.append(f"It was reviewed {age(reviews[-1]['at'])} ago, and the review hasn't been answered.")
+
+    from_writer = writes(pr["author"], pr["authorAssociation"])
+    # The checks skip these PRs, so on one of them the label was copied from an issue
+    if not from_writer and not pr["isDraft"]:
+        def still(name: str) -> bool:
+            return name in seen.labeled and overdue(max(seen.labeled[name], seen.author), ANSWER_DAYS)
+
+        # Issue triage can copy this one from an issue too, so the description is checked again
+        if still(NEEDS_TEMPLATE) and pr_template_problems(
+                pr["body"] or "", [f["filename"] for f in gh.pages(f"pulls/{number}/files")]):
+            reasons.append("Its description has been missing parts of the template for "
+                           f"{age(seen.labeled[NEEDS_TEMPLATE])}.")
+        if still(NEEDS_SIGNING):
+            reasons.append("It has had commits without a verified signature for "
+                           f"{age(seen.labeled[NEEDS_SIGNING])}.")
+    if reasons:
+        return reasons, False
+
+    if overdue(seen.anyone, QUIET_DAYS):
+        ours = not from_writer and not pr["isDraft"] and (approved or not asked)
+        return [f"The last activity on it was {age(seen.anyone)} ago."], ours
+    return [], False
+
+
+def update_stale(gh: GitHub, number: int, mention: list[str], now: datetime, *, mark: bool) -> list[str]:
+    """Adds or takes off "stale". With `mark` off, it only takes it off."""
+    owner, name = gh.repo.split("/")
+    pr = gh.graphql(ACTIVITY, owner=owner, name=name, number=number)["repository"]["pullRequest"]
+    # Nobody to wait for: a bot, or an account that's gone
+    if pr["state"] != "OPEN" or not pr["author"] or pr["author"]["__typename"] == "Bot":
+        return []
+    have = {l["name"] for l in pr["labels"]["nodes"]}
+    reasons, ours = ([], False) if ON_HOLD in have else staleness(gh, number, pr, now)
+    if not reasons:
+        label(gh, number, have, STALE, False)
+        return [f"#{number}: no longer {STALE}"] if STALE in have else []
+    if STALE in have:
+        return [f"#{number}: still {STALE}"]
+    if not mark:
+        return []
+    # The comment goes first: if one of the two fails, being told twice beats never being told
+    post(gh, number, None, stale_comment(pr["author"]["login"], reasons, mention=mention if ours else [],
+                                         conflicts=pr["baseRefName"] if pr["mergeable"] == "CONFLICTING" else None))
+    label(gh, number, have, STALE, True)
+    return [f"#{number}: marked {STALE}"] + reasons
+
+
+def sweep(gh: GitHub, mention: list[str], now: datetime) -> list[str]:
+    numbers = [pr["number"] for pr in gh.pages("pulls?state=open")]
+    report = [line for number in numbers for line in update_stale(gh, number, mention, now, mark=True)]
+    return [f"{len(numbers)} open pull requests"] + report
+
+
+def attempt_jobs(gh: GitHub, run: dict[str, Any]) -> list[dict[str, Any]]:
+    path = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100"
+    return gh.request("GET", path)["jobs"]
+
+
+def got_no_runner(job: dict[str, Any]) -> bool:
+    """Whether GitHub gave up on a macOS job of a failed run before a runner took it.
+
+    It's cancelled without a single step, while the run counts as failed. When a person or a
+    newer push cancels a run, the run counts as cancelled, even if some of its jobs failed.
+    """
+    return (job["conclusion"] == "cancelled" and not job["steps"]
+            and any(name.startswith("macos") for name in job["labels"]))
+
+
+def timed_out_now(jobs: list[dict[str, Any]]) -> bool:
+    """Whether a macOS job got no runner in this attempt, rather than in one before it. A restart copies
+    the jobs it leaves alone into the new attempt, where one like that ended before it started."""
+    return any(got_no_runner(job) and job["completed_at"] >= job["started_at"] for job in jobs)
+
+
+def timeouts(gh: GitHub, run: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """How many of gatekeeper's restarts of `run` timed out again, and who started it before those.
+
+    Approving a run from outside also starts a new attempt, in the name of who approved it.
+    """
+    count, attempt = 0, run
+    while attempt["triggering_actor"]["login"] == BOT and attempt["run_attempt"] > 1:
+        count += timed_out_now(attempt_jobs(gh, attempt))
+        attempt = gh.request("GET", f"actions/runs/{run['id']}/attempts/{attempt['run_attempt'] - 1}")
+    return count, attempt["triggering_actor"]
+
+
+def pr_of_run(gh: GitHub, run: dict[str, Any]) -> int | None:
+    """The open PR that `run` is the latest run of its workflow for. The run itself doesn't name a fork's PR"""
+    # The fork can be gone
+    if not run["head_repository"]:
+        return None
+    head = urllib.parse.quote(f"{run['head_repository']['owner']['login']}:{run['head_branch']}", safe="")
+    number = next((pr["number"] for pr in gh.request("GET", f"pulls?state=open&head={head}")
+                   if pr["head"]["sha"] == run["head_sha"]), None)
+    # A label change starts another run on the same commit, which restarting this one would cancel
+    same = gh.request("GET", f"actions/workflows/{run['workflow_id']}/runs?event=pull_request"
+                             f"&head_sha={run['head_sha']}&per_page=100")["workflow_runs"]
+    # One that waits for approval hasn't started
+    newer = any(r["run_number"] > run["run_number"] and r["conclusion"] != "action_required" for r in same)
+    return None if newer else number
+
+
+def handle_run(gh: GitHub, event: dict[str, Any], mention: list[str],
+               sleep: Callable[[float], None] = time.sleep) -> list[str]:
+    """Restarts the macOS jobs of a CI run that got no runner, or says on the PR that it gave up"""
+    run = event["workflow_run"]
+    name = f"{run['name']} ({run['html_url']})"
+    jobs = attempt_jobs(gh, run) if run["conclusion"] == "failure" else []
+    waiting = [job for job in jobs if got_no_runner(job)]
+    if not waiting:
+        return [f"{name}: no macOS job timed out waiting for a runner"]
+    on_pr = run["event"] == "pull_request"
+    count, starter = timeouts(gh, run)
+    if on_pr and not can_write(gh, starter, None):
+        return [f"{name}: not restarted, as {starter['login']}, who started it, can't write to the repository"]
+
+    waits = PR_WAITS if on_pr else MAIN_WAITS
+    if count < len(waits):
+        # The last job it restarted got a runner, so there may be one for the next
+        wait = waits[count] if timed_out_now(jobs) else 0
+        print(f"{name}: restarting in {wait} minutes", flush=True)
+        sleep(wait * 60)
+    latest = gh.request("GET", f"actions/runs/{run['id']}")
+    if latest["status"] != "completed" or latest["run_attempt"] != run["run_attempt"]:
+        return [f"{name}: someone else restarted it"]
+    number = pr_of_run(gh, run) if on_pr else None
+    if on_pr and number is None:
+        return [f"{name}: not restarted, as its pull request is closed or has a newer run"]
+
+    if count < len(waits):
+        alone = all(job in waiting or job["conclusion"] in ("success", "skipped", "neutral") for job in jobs)
+        restarted = waiting if alone else waiting[:1]
+        gh.request("POST", f"actions/runs/{run['id']}/rerun-failed-jobs" if alone
+                   else f"actions/jobs/{restarted[0]['id']}/rerun")
+        return [f"{name}: restarted after {count + 1} of {len(waits) + 1} timeouts"] + [j["name"] for j in restarted]
+    if not on_pr:
+        number = next((pr["number"] for pr in gh.request("GET", f"commits/{run['head_sha']}/pulls")), None)
+    if number is not None:
+        post(gh, number, None, gave_up_comment(run, [job["name"] for job in waiting], count + 1, mention))
+    return [f"{name}: gave up after {count + 1} timeouts"] + [job["name"] for job in waiting]
+
+
 def main() -> int:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     gh = GitHub(os.environ["GITHUB_TOKEN"], os.environ["GITHUB_REPOSITORY"],
                 os.environ.get("GITHUB_API_URL", "https://api.github.com"),
                 os.environ.get("GITHUB_GRAPHQL_URL", "https://api.github.com/graphql"))
-    mention = maintainers(os.environ.get("MAINTAINERS", ""), event["repository"]["owner"]["login"])
+    # Not from the event, as GitHub documents no payload for a scheduled run
+    mention = maintainers(os.environ.get("MAINTAINERS", ""), gh.repo.split("/")[0])
     name = os.environ["GITHUB_EVENT_NAME"]
-    if name == "pull_request_target":
+    now = datetime.now(timezone.utc)
+    if name in ("schedule", "workflow_dispatch"):
+        report = sweep(gh, mention, now)
+    elif name == "workflow_run":
+        report = handle_run(gh, event, mention)
+    elif name == "pull_request_target":
         report = handle_pr(gh, event, mention)
+        if STALE in {l["name"] for l in event["pull_request"]["labels"]}:
+            report += update_stale(gh, event["pull_request"]["number"], mention, now, mark=False)
     elif name == "issues":
         report = handle_issue(gh, event, mention)
+    elif name == "issue_comment" and event["issue"].get("pull_request"):
+        report = update_stale(gh, event["issue"]["number"], mention, now, mark=False)
+    elif name == "issue_comment":
+        report = handle_comment(gh, event)
     else:
         report = [f"nothing to do for {name}"]
 
