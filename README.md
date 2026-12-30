@@ -78,7 +78,7 @@
 
 Want an app version? [Youpdated for Mac](https://void1-1.github.io/youpdated/macos-app/) and [Youpdated for Windows](https://void1-1.github.io/youpdated/windows-app/) are in beta.
 
-> Youpdated CLI v1.0.0 and full App releases are planned for January 1, 2027!
+> Youpdated CLI v1.0.0 and full App releases are releasing January 1, 2027!
 
 ### 1. Install
 
