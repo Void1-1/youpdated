@@ -233,6 +233,22 @@ def test_steam_news_resolves_app_name(client):
 
 
 @respx.mock
+def test_steam_news_unescapes_brackets_only(client):
+    feed = """<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>CS2</title>
+    <item><title>Update</title><guid>https://store.steampowered.com/news/app/730/view/1</guid>
+    <description>&lt;p class=&quot;bb_paragraph&quot;&gt;\\[ MAPS ]&lt;/p&gt;&lt;p&gt;Fixed \\demos\\animations&lt;/p&gt;</description>
+    </item></channel></rss>"""
+    respx.get(url__startswith="https://store.steampowered.com/feeds/news/app/730/").mock(
+        return_value=httpx.Response(200, text=feed)
+    )
+    source = get_source("steam")
+    (target,) = source.targets([{"appid": 730, "name": "Counter-Strike 2"}])
+    (update,) = source.fetch(target, client)
+
+    assert update.body == "[ MAPS ]\nFixed \\demos\\animations"
+
+
+@respx.mock
 def test_steam_app_name_is_cached_after_first_lookup(client, state):
     details = respx.get(url__startswith="https://store.steampowered.com/api/appdetails").mock(
         return_value=httpx.Response(

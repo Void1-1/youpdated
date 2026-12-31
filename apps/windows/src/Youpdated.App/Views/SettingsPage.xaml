@@ -336,8 +336,7 @@
                                 <FontIcon Glyph="&#xE8A7;" />
                             </controls:SettingsCard.ActionIcon>
                         </controls:SettingsCard>
-                        <!-- HeaderIcon: UpdateDialogs.GitHubIcon, set in code -->
-                        <controls:SettingsCard x:Name="SourceCard" x:Uid="SettingsSource" IsClickEnabled="True" Click="OnSourceCode">
+                        <controls:SettingsCard x:Uid="SettingsSource" IsClickEnabled="True" Click="OnSourceCode">
                             <controls:SettingsCard.ActionIcon>
                                 <FontIcon Glyph="&#xE8A7;" />
                             </controls:SettingsCard.ActionIcon>
