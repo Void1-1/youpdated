@@ -66,6 +66,8 @@ The same bot assigns you the issues your PR closes if nobody has them yet. GitHu
 
 A PR is labeled `stale`, with a comment that mentions you, after a week without an answer to a maintainer's review, a week with `needs template` or `needs signing` still on it, or a month without any activity. Pushing, replying, or editing the PR takes the label off, and nothing is closed for being stale. If it was a maintainer's turn, the comment mentions them too. A maintainer can add the `on hold` label to a PR that's waiting on purpose, so it's never marked.
 
+The bot comments when your PR has conflicts with `main`. A maintainer can also have it keep your PR up to date, which adds the `auto update` label: whenever `main` changes, the bot merges it into your branch, so pull before you push again. To stop that, comment `/bellpull stop-updates`. If your PR comes from a fork, it only works with **Allow edits by maintainers** ticked. Nothing is updated while the PR is `on hold` or has conflicts.
+
 GitHub often runs short of macOS runners, and cancels a job that has waited too long for one. That isn't your PR's fault, and there's nothing you need to do: once a maintainer has started or approved the run, the bot restarts it right away, then after 30 minutes, then after an hour. If there's still no runner, it comments and leaves the rest to a maintainer.
 
 ## Tests

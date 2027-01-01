@@ -11,9 +11,12 @@ name: docs
 # An app release publishes the latest CLI release's docs again, so the app
 # pages' download buttons (website/versions.py) get its version.
 #
-# App releases deploy from their tags, so the github-pages environment has to
-# allow the tags app-* (and v*, to run this by hand from a release's tag), not
-# only main. After the release workflow, this runs on main.
+# Both wait for the release workflow, which runs for every release and skips all
+# but CLI ones, because a deploy from a `release` event reports success but is
+# never served if its commit was already deployed, as a release's usually is
+# (https://github.com/actions/deploy-pages/issues/383). After it, this runs on
+# main. The github-pages environment also has to allow the tags v*, to run this
+# by hand from a release's tag.
 #
 # News (docs/blog/), the banner (overrides/announcement.html), and Google
 # Search Console's ownership check (docs/google*.html) are the exception:
@@ -46,10 +49,8 @@ on:
       - "ADDING_SOURCES.md"
       - "SECURITY.md"
       - ".github/workflows/docs.yml"
-  # App releases. CLI releases come through the release workflow, below
-  release:
-    types: [published]
-  # After PyPI has the release. This runs main's copy of this file
+  # After PyPI has a CLI release, or right after an app release. This runs
+  # main's copy of this file
   workflow_run:
     workflows: [release]
     types: [completed]
@@ -65,10 +66,9 @@ permissions:
 concurrency:
   group: >-
     docs-${{ github.event.pull_request.number
-    || (((github.event_name == 'release' && !github.event.release.prerelease
-    && startsWith(github.event.release.tag_name, 'app-'))
     || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'release'
-    && github.event.workflow_run.conclusion == 'success'
+    && (startsWith(github.event.workflow_run.head_branch, 'app-')
+    || (github.event.workflow_run.conclusion == 'success'
     && startsWith(github.event.workflow_run.head_branch, 'v'))) && 'release')
     || (github.event_name == 'workflow_run' && github.run_id)
     || github.ref }}
@@ -77,13 +77,12 @@ concurrency:
 jobs:
   build:
     name: build and check
-    # The release workflow runs for every release, and skips all but CLI ones
+    # For an app release, the release workflow's conclusion is `skipped`
     if: >-
-      (github.event_name != 'release' || (!github.event.release.prerelease
-      && startsWith(github.event.release.tag_name, 'app-')))
-      && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'release'
-      && github.event.workflow_run.conclusion == 'success'
-      && startsWith(github.event.workflow_run.head_branch, 'v')))
+      github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'release'
+      && (startsWith(github.event.workflow_run.head_branch, 'app-')
+      || (github.event.workflow_run.conclusion == 'success'
+      && startsWith(github.event.workflow_run.head_branch, 'v'))))
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.publish.outputs.deploy }}
@@ -96,7 +95,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
-          RELEASE: ${{ github.event.release.tag_name || github.event.workflow_run.head_branch }}
+          RELEASE: ${{ github.event.workflow_run.head_branch }}
           REF: ${{ github.ref }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -104,9 +103,8 @@ jobs:
           deploy=false
           latest=false
           case "$EVENT:$RELEASE" in
-            release:*) latest=true ;;
             workflow_run:*)
-              # A pre-release on PyPI leaves the published docs as they are
+              # A pre-release leaves the published docs as they are
               if [ "$(gh release view "$RELEASE" --json isPrerelease --jq .isPrerelease)" = false ]; then
                 latest=true
               else
