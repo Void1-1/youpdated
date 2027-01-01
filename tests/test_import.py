@@ -1,4 +1,4 @@
-"""`import`: entries read from a package.json, composer.json, requirements.txt, pyproject.toml, Cargo.toml, Gemfile, or Brewfile"""
+"""`import`: entries read from a package.json, composer.json, requirements.txt, pyproject.toml, Cargo.toml, Gemfile, Brewfile, OPML, or winget export"""
 
 from __future__ import annotations
 
@@ -1143,7 +1143,7 @@ def test_a_file_is_known_by_its_name(tmp_path, name, kind):
 
 @pytest.mark.parametrize("name", ["deps.json", "Brewfile.lock.json", "notes.txt", "constraints.txt"])
 def test_a_file_named_otherwise_needs_a_format(tmp_path, name):
-    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| composer.json \| requirements.txt \| pyproject.toml \| go.mod \| Cargo.toml \| Brewfile \| Gemfile \| OPML\)"):
+    with pytest.raises(ConfigError, match=r"name with --format \(package.json \| composer.json \| requirements.txt \| pyproject.toml \| go.mod \| Cargo.toml \| Brewfile \| Gemfile \| OPML \| winget\)"):
         file_kind(tmp_path / name)
 
 
@@ -1461,6 +1461,118 @@ def test_import_adds_a_feed_readers_subscriptions(config, tmp_path, capsys):
 def test_import_without_a_file_is_a_usage_error(config, capsys):
     with pytest.raises(SystemExit):
         main(["import", "-c", str(config)])
+
+
+# winget export
+
+WINGET_EXPORT = Path(__file__).parent / "fixtures" / "winget-export.json"
+WINGET_PACKAGES = ["Audacity.Audacity", "BlenderFoundation.Blender", "Git.Git"]
+
+
+def winget_export(tmp_path, name="packages.json", text: str | None = None) -> Path:
+    path = tmp_path / name
+    path.write_text(text if text is not None else WINGET_EXPORT.read_text(encoding="utf-8"), encoding="utf-8")
+    return path
+
+
+def winget_document(**extra) -> str:
+    doc = {"$schema": "https://aka.ms/winget-packages.schema.2.0.json", "Sources": [], **extra}
+    return json.dumps(doc)
+
+
+def test_winget_export_adds_winget_packages_and_skips_other_sources(tmp_path):
+    found = read(winget_export(tmp_path))
+    assert found.entries == {"winget": WINGET_PACKAGES}
+    assert found.skipped == [("XP9KHM4BK9FZ7Q", "from winget source `msstore`, not winget")]
+
+
+@pytest.mark.parametrize("name", ["my-export.json", "packages.txt"])
+def test_winget_export_is_detected_by_schema_whatever_the_name(tmp_path, name):
+    path = winget_export(tmp_path, name=name)
+    assert file_kind(path) == "winget"
+    assert read(path).entries == {"winget": WINGET_PACKAGES}
+
+
+def test_winget_export_can_be_read_with_format_without_the_schema(tmp_path):
+    doc = json.loads(WINGET_EXPORT.read_text(encoding="utf-8"))
+    del doc["$schema"]
+    path = winget_export(tmp_path, name="packages.txt", text=json.dumps(doc))
+    with pytest.raises(ConfigError, match="can't tell what kind of file"):
+        file_kind(path)
+    assert read(path, "winget").entries == {"winget": WINGET_PACKAGES}
+
+
+def test_winget_export_can_be_read_with_format_whatever_the_name(tmp_path):
+    path = winget_export(tmp_path, name="packages.bak")
+    assert file_kind(path, "requirements.txt") == "requirements.txt"
+    assert read(path, "winget").entries == {"winget": WINGET_PACKAGES}
+
+
+def test_winget_packages_without_versions_are_read(tmp_path):
+    path = winget_export(
+        tmp_path,
+        text=winget_document(Sources=[{
+            "SourceDetails": {"Name": "winget"},
+            "Packages": [{"PackageIdentifier": "Git.Git"}],
+        }]),
+    )
+    assert read(path).entries == {"winget": ["Git.Git"]}
+
+
+def test_winget_export_skips_invalid_packages_and_malformed_sources(tmp_path):
+    path = winget_export(
+        tmp_path,
+        text=winget_document(Sources=[
+            "not an object",
+            {"SourceDetails": {"Name": "winget"}, "Packages": "not a list"},
+            {"SourceDetails": {}, "Packages": [{"PackageIdentifier": "Other.Source"}]},
+            {"SourceDetails": {"Name": "winget"}, "Packages": [
+                "not an object",
+                {"PackageIdentifier": 5},
+                {"PackageIdentifier": " "},
+                {"PackageIdentifier": " Git.Git "},
+                {"PackageIdentifier": "not a winget id"},
+            ]},
+        ]),
+    )
+    found = read(path)
+    assert found.entries == {"winget": ["Git.Git"]}
+    assert found.skipped == [
+        ("Other.Source", "from a source other than winget"),
+        ("not a winget id", "`not a winget id` is not a winget package id, expected `Publisher.Package` as `winget show` names it"),
+    ]
+    assert found.warnings == [
+        f"{path} has a source entry that is not an object",
+        f"{path} has a source without a Packages list",
+    ]
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ("[]", "its top level is not an object"),
+        ("{}", "expected a Sources list"),
+        (winget_document(Sources={}), "expected a Sources list"),
+    ],
+)
+def test_winget_export_with_a_wrong_shape_is_an_error(tmp_path, text, message):
+    path = winget_export(tmp_path, name="packages.json", text=text)
+    with pytest.raises(ConfigError, match=message):
+        read(path, "winget")
+
+
+def test_winget_export_that_is_not_json_is_an_error(tmp_path):
+    path = winget_export(tmp_path, name="packages.json", text="{ nope")
+    with pytest.raises(ConfigError, match="is not valid JSON"):
+        read(path, "winget")
+
+
+def test_import_adds_winget_packages_and_skips_other_sources(config, tmp_path, capsys):
+    assert main(["import", "-c", str(config), str(winget_export(tmp_path))]) == 0
+    sources = load_config(config).sources
+    assert set(sources["winget"]) == set(WINGET_PACKAGES)
+    assert "XP9KHM4BK9FZ7Q" not in sources["winget"]
+    assert "XP9KHM4BK9FZ7Q" in capsys.readouterr().out
 
 
 @pytest.mark.skipif(not crypto.available(), reason="cryptography is not installed")

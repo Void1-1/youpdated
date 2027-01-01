@@ -241,11 +241,11 @@ def build_parser() -> argparse.ArgumentParser:
     imports = sub.add_parser(
         "import",
         help="watch dependencies from a package.json, composer.json, requirements.txt, pyproject.toml, go.mod, Cargo.toml, Gemfile, or Brewfile, "
-        "or a feed reader's OPML",
+        "a feed reader's OPML, or a winget export",
     )
     imports.add_argument(
         "files", nargs="+", metavar="FILE",
-        help="package.json, composer.json, requirements.txt, pyproject.toml, go.mod, Cargo.toml, Gemfile, Brewfile, or .opml",
+        help="package.json, composer.json, requirements.txt, pyproject.toml, go.mod, Cargo.toml, Gemfile, Brewfile, .opml, or winget export JSON",
     )
     imports.add_argument(
         "--format", choices=list(READERS),

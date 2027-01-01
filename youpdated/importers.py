@@ -167,6 +167,8 @@ def file_kind(path: Path, fallback: str | None = None) -> str:
         return "OPML"
     if fallback is not None:
         return fallback
+    if _looks_like_winget_export(path):
+        return "winget"
     raise ConfigError(
         f"can't tell what kind of file {path} is; name with --format "
         f"({' | '.join(READERS)})"
@@ -1107,6 +1109,62 @@ def _youtube_entry(url: str) -> str | None:
         return f"https://www.youtube.com/playlist?list={query['playlist_id'][0]}"
     return None
 
+# winget export
+
+_WINGET_EXPORT_SCHEMA = "https://aka.ms/winget-packages.schema.2.0.json"
+
+
+def _looks_like_winget_export(path: Path) -> bool:
+    """True when a file is a winget export (by $schema)."""
+    try:
+        doc = json.loads(_read(path))
+    except (ConfigError, json.JSONDecodeError):
+        return False
+    return isinstance(doc, dict) and doc.get("$schema") == _WINGET_EXPORT_SCHEMA
+
+
+def read_winget_export(path: Path, found: Found) -> None:
+    """packages from a `winget export` JSON file"""
+    try:
+        doc = json.loads(_read(path))
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"{path} is not valid JSON: {exc}") from exc
+    if not isinstance(doc, dict):
+        raise ConfigError(f"{path} is not a winget export: its top level is not an object")
+    sources = doc.get("Sources")
+    if not isinstance(sources, list):
+        raise ConfigError(f"{path} is not a winget export: expected a Sources list")
+    for source in sources:
+        if not isinstance(source, dict):
+            found.warn(f"{path} has a source entry that is not an object")
+            continue
+        details = source.get("SourceDetails")
+        name = details.get("Name") if isinstance(details, dict) else None
+        source_name = name.strip() if isinstance(name, str) else ""
+        packages = source.get("Packages")
+        if not isinstance(packages, list):
+            found.warn(f"{path} has a source without a Packages list")
+            continue
+        if source_name != "winget":
+            why = (
+                f"from winget source `{source_name}`, not winget"
+                if source_name
+                else "from a source other than winget"
+            )
+            for pkg in packages:
+                if not isinstance(pkg, dict):
+                    continue
+                ident = pkg.get("PackageIdentifier")
+                if isinstance(ident, str) and ident.strip():
+                    found.skip(ident.strip(), why)
+            continue
+        for pkg in packages:
+            if not isinstance(pkg, dict):
+                continue
+            ident = pkg.get("PackageIdentifier")
+            if isinstance(ident, str) and ident.strip():
+                found.add("winget", ident.strip())
+
 
 READERS: dict[str, Callable[[Path, Found], None]] = {
     "package.json": read_package_json,
@@ -1118,4 +1176,5 @@ READERS: dict[str, Callable[[Path, Found], None]] = {
     "Brewfile": read_brewfile,
     "Gemfile": read_gemfile,
     "OPML": read_opml,
+    "winget": read_winget_export,
 }
