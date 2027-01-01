@@ -73,7 +73,7 @@ link = "youpdated://add?url=" + quote("https://github.com/owner/repo", safe="")
     youpdated add https://github.com/owner/repo
     ```
 
-The command-line tool doesn't open `youpdated://` links, and the desktop apps are in beta, so many Youpdated users will need the command.
+The command-line tool doesn't open `youpdated://` links, so anyone without one of the desktop apps needs the command.
 
 ## In release notes and posts
 

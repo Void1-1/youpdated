@@ -15,6 +15,8 @@ from typing import Any
 
 failures = 0
 
+FORMAT = "about:\n  version: 1\n"
+
 
 def check(name: str, passed: Any, detail: Any = "") -> None:
     global failures
@@ -101,7 +103,7 @@ def main() -> int:
 
         if not args.offline:
             # certifi's bundle, the JSON path, then feedparser on a real feed
-            config.write_text("sources:\n  pypi:\n    - packaging\n  git:\n    - repo: python/cpython\n", encoding="utf-8")
+            config.write_text(FORMAT + "sources:\n  pypi:\n    - packaging\n  git:\n    - repo: python/cpython\n", encoding="utf-8")
             engine = serve()
             reply = engine("check")
             check("check over TLS", reply.get("ok") and not reply.get("errors"), reply)
@@ -109,16 +111,16 @@ def main() -> int:
             engine.close()
 
         # socksio: nothing listens there
-        config.write_text("settings:\n  privacy:\n    proxy: socks5://127.0.0.1:9\nsources:\n  pypi:\n    - packaging\n", encoding="utf-8")
+        config.write_text(FORMAT + "settings:\n  privacy:\n    proxy: socks5://127.0.0.1:9\nsources:\n  pypi:\n    - packaging\n", encoding="utf-8")
         proxied = cli("check", "--no-save")
         output = proxied.stdout + proxied.stderr
         check("SOCKS support is bundled", "proxy" in output and "socksio" not in output and "ModuleNotFound" not in output, output)
 
         # cryptography, there and back
-        config.write_text("sources:\n  pypi:\n    - packaging\n", encoding="utf-8")
+        config.write_text(FORMAT + "sources:\n  pypi:\n    - packaging\n", encoding="utf-8")
         encrypted = cli("encrypt", YOUPDATED_PASSPHRASE="smoke-test")
         check("encrypt", encrypted.returncode == 0, encrypted.stdout + encrypted.stderr)
-        check("config is encrypted on disk", not config.read_bytes().startswith(b"sources"))
+        check("config is encrypted on disk", b"sources" not in config.read_bytes())
         engine = serve()
         check("locked until unlocked", engine("status").get("locked") is True)
         wrong = engine("unlock", passphrase="wrong")

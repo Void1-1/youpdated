@@ -74,12 +74,9 @@ internal static class Text
     public static string DateAndTime(DateTimeOffset when) =>
         $"{ShortDate(when)}, {when.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)}";
 
-    /// <summary>"Oct 12"</summary>
-    public static string ShortDate(DateTimeOffset when)
-    {
-        var pattern = CultureInfo.CurrentCulture.DateTimeFormat.MonthDayPattern.Replace("MMMM", "MMM", StringComparison.Ordinal);
-        return when.ToLocalTime().ToString(pattern, CultureInfo.CurrentCulture);
-    }
+    /// <summary>"Oct 12", or the short date in another year</summary>
+    public static string ShortDate(DateTimeOffset when) =>
+        new FeedText { Culture = CultureInfo.CurrentCulture }.Date(when.ToLocalTime(), DateTimeOffset.Now);
 
     /// <summary>Priority names: High, Normal, Low</summary>
     public static string Priority(Priority priority) => Get(priority switch

@@ -20,7 +20,6 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
-        SourceCard.HeaderIcon = UpdateDialogs.GitHubIcon(16);
         _oneHeading.Children.Add(Heading("OnlyFor"));
         _oneHeading.Children.Add(_configPicker);
         _allHeading.Margin = new Thickness(1, 24, 0, 0);

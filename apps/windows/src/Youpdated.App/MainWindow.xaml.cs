@@ -104,7 +104,7 @@ public sealed partial class MainWindow : Window, IMainWindow
         Root.Loaded += (_, _) =>
         {
             var scale = Root.XamlRoot.RasterizationScale;
-            AppWindow.Resize(new SizeInt32((int)(DefaultWidth * scale), (int)(DefaultHeight * scale)));
+            PlaceWindow((int)(DefaultWidth * scale), (int)(DefaultHeight * scale));
             UpdateTitleBarRegions();
             CustomTitleBar.MatchTheme(this, Root.ActualTheme);
         };
@@ -295,6 +295,14 @@ public sealed partial class MainWindow : Window, IMainWindow
         }
         AppWindow.Show();
         Activate();
+    }
+
+    private void PlaceWindow(int width, int height)
+    {
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        var bounds = new WindowBounds(AppWindow.Position.X, AppWindow.Position.Y, width, height)
+            .Within(new WindowBounds(area.X, area.Y, area.Width, area.Height));
+        AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
     }
 
     /// <summary><paramref name="locked"/> asks for its passphrase</summary>

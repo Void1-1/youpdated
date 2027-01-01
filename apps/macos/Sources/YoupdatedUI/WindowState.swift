@@ -110,6 +110,7 @@ struct CardSurface: ViewModifier {
                     }
                     .brightness(hovering ? 0.02 : 0)
                     .shadow(color: .black.opacity(hovering ? 0.10 : 0.04), radius: hovering ? 8 : 2, y: hovering ? 3 : 1)
+                    .compositingGroup()
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)

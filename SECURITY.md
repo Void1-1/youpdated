@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-The latest release on [PyPI](https://pypi.org/project/youpdated/) and the `main` branch. This is a pre-1.0 project; fixes land in a new release rather than being backported.
+The latest release on [PyPI](https://pypi.org/project/youpdated/) and the `main` branch. Fixes typically land in a new release rather than being backported.
 
 ## Reporting a vulnerability
 
@@ -19,12 +19,12 @@ that ties its SHA-256 to the workflow run and commit that built it. PyPI serves 
 file, and [`pypi-attestations`](https://pypi.org/project/pypi-attestations/) checks it:
 
 ```sh
-pip download youpdated==0.7.0 --no-deps -d dist
+pip download youpdated==1.0.0 --no-deps -d dist
 pipx run pypi-attestations verify pypi --repository https://github.com/Void1-1/youpdated \
-    dist/youpdated-0.7.0-py3-none-any.whl
+    dist/youpdated-1.0.0-py3-none-any.whl
 ```
 
-`pip hash dist/youpdated-0.7.0-py3-none-any.whl` prints a downloaded file's SHA-256, to compare with
+`pip hash dist/youpdated-1.0.0-py3-none-any.whl` prints a downloaded file's SHA-256, to compare with
 the one PyPI lists for it (under **Download files**, or at `https://pypi.org/pypi/youpdated/<version>/json`).
 
 Releases on GitHub are immutable, so a release's files can't be changed or swapped after it's published,
@@ -33,8 +33,8 @@ and GitHub attests each of them.
 You can also verify a desktop app's download with the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh release verify-asset app-macos-v0.11.0 Youpdated-0.11.0-macOS.dmg -R Void1-1/youpdated
-gh release verify-asset app-windows-v0.11.0 Youpdated-0.11.0-Windows-x64.zip -R Void1-1/youpdated
+gh release verify-asset app-macos-v1.0.0 Youpdated-1.0.0-macOS.dmg -R Void1-1/youpdated
+gh release verify-asset app-windows-v1.0.0 Youpdated-1.0.0-Windows-x64.zip -R Void1-1/youpdated
 ```
 
 Release tags are signed, and GitHub marks them **Verified**.

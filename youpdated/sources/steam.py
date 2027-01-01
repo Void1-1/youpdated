@@ -8,6 +8,7 @@ Builds (``watch: [news, builds]``) come from Steam's product info, with an anony
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, ClassVar, Iterable
 from urllib.parse import quote
@@ -139,6 +140,7 @@ class SteamSource:
             tags=("news",),
             add_links=target.add_links,
         )
+        updates = [replace(u, body=u.body.replace("\\[", "[")) if u.body else u for u in updates]
         if target.track_latest:
             latest = self._latest_update_post(target, client)
             if latest is not None and all(u.uid != latest.uid for u in updates):

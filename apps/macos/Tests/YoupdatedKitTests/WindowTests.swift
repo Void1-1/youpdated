@@ -204,6 +204,9 @@ private var utc: Calendar {
         #expect(RelativeTime.short(date("2026-10-12T09:00:00Z"), now: now, calendar: utc) == "Oct 12")
         #expect(plain(Feed.time(date("2026-10-29T14:02:00Z"), times: .absolute, now: now, calendar: utc)) == "2:02 PM")
         #expect(plain(Feed.time(date("2026-10-28T14:02:00Z"), times: .absolute, now: now, calendar: utc)) == "Oct 28 at 2:02 PM")
+        // another year
+        #expect(RelativeTime.short(date("2025-10-28T14:02:00Z"), now: now, calendar: utc) == "Oct 28, 2025")
+        #expect(plain(Feed.time(date("2025-10-28T14:02:00Z"), times: .absolute, now: now, calendar: utc)) == "Oct 28, 2025 at 2:02 PM")
     }
 }
 
@@ -265,7 +268,8 @@ private var utc: Calendar {
         var targets = (try Fixtures.reply("targets.list/ok", as: TargetsReply.self)).targets
         let index = try #require(targets.firstIndex { $0.source == "npm" })
         targets[index].latest = Target.Latest(version: "v19.4.0", title: "19.4.0", published: nil)
-        let rows = Following.build(targets: targets, items: []).groups.flatMap(\.rows)
+        let rows = Following.build(targets: targets, items: [], now: date("2026-10-29T15:00:00Z"), calendar: utc)
+            .groups.flatMap(\.rows)
         #expect(rows.first { $0.target.source == "npm" }?.latest == "19.4.0")
         // no version: the date of the latest post
         #expect(rows.first { $0.target.source == "steam" }?.latest == "Oct 28")

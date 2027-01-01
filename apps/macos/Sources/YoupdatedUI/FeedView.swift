@@ -357,7 +357,7 @@ struct FeedCardView: View {
     }
 
     private var footer: String {
-        let when = expanded ? RelativeTime.full(card.date, calendar: model.calendar) : time(card.date)
+        let when = expanded ? RelativeTime.full(card.date, now: model.currentDate, calendar: model.calendar) : time(card.date)
         var parts = [card.label, when]
         if card.moreCount > 0 && !expanded { parts.append(String(localized: "+\(card.moreCount) more")) }
         return parts.joined(separator: " · ")

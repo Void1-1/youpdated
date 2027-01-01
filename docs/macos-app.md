@@ -1,6 +1,6 @@
-# Youpdated for Mac (beta)
+# Youpdated for Mac
 
-Youpdated for Mac lives in your menu bar, and tells you when the things you follow have updates automatically. It's an early test version, so expect rough edges and please [report any issues](#reporting-a-problem).
+Youpdated for Mac lives in your menu bar, and tells you when the things you follow have updates automatically. If something doesn't work, please [report it](#reporting-a-problem).
 
 It needs macOS 15 or newer on Apple silicon (M1 or later). Python isn't required.
 
@@ -33,7 +33,7 @@ Youpdated has no Dock icon by default. Look for the bell in your menu bar. To us
 - Give targets different priorities, and set a daily digest in Settings.
 - Right-click something you follow and choose **Filters...** to see only some of its versions.
 - Add a webhook or a command in **Settings → Notifications**, and use **Send test** before saving.
-- Turn on **Start at login**, then restart your Mac.
+- Turn on **Start at login**, so checks run without opening the app yourself.
 - Select a link in another app, then use **Watch with Youpdated** from the Services menu.
 - Use the Youpdated actions in Shortcuts.
 - Turn on holiday and season icons in **Settings → View → App Icons**, and right-click one to set it as your icon for the rest of the year.
@@ -66,13 +66,13 @@ Anything you follow while offline (**Follow Later** in +) goes under **Pending**
 
 A daily digest that can't reach any of its webhooks also waits, with its notification and command, and goes out once there's a connection. If other things can be reached but its webhooks still can't, it goes out anyway, and the webhooks are listed as problems. A digest with no webhooks goes out on time.
 
-## Not in this version
+## Good to know
 
 - **Intel Macs** aren't supported.
 - **The widget and Share extension** aren't included (signing restrictions).
 - **Updates install when you choose.** When there's a new version (you need to follow Youpdated's GitHub repo), **Update...** shows its release notes. **Install and Relaunch** downloads it, checks it against the SHA-256 in the release, replaces the app, and opens the new version, with your updates and settings kept. The release notes are shown again after it opens, and are under **Settings → About** at any time. If Youpdated can't replace itself, such as when it isn't in a folder you can change, the download opens for you to drag over instead, and goes to the Trash once the new version runs.
 
-Youpdated's own entry follows only the Mac app's releases. To also see the command-line tool, tick `v…` in its **Filters...**. If you followed Youpdated with 0.9.0, the entry has no filter yet, and every release will show up.
+Youpdated's own entry follows only the Mac app's releases. To also see the command-line tool, tick `v…` in its **Filters...**. If every release shows up, the entry has no filter: choose **Only versions like…** there and tick `app-macos-v…`.
 
 ## If you also use the command line
 
