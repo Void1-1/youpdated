@@ -1,6 +1,7 @@
 # Checks issues and PRs from people without write access, matches PRs with the issues they
-# close, marks stale PRs, and restarts macOS jobs that got no runner. The bot is
-# https://github.com/Void1-1/bellpull, and its settings are in .github/bellpull.yml.
+# close, marks stale PRs, keeps PRs up to date with main when asked to, and restarts macOS
+# jobs that got no runner. The bot is https://github.com/Void1-1/bellpull, and its settings
+# are in .github/bellpull.yml.
 #
 # pull_request_target runs this file from main, with a token that can write to issues and
 # PRs even for PRs from forks. Nothing here checks out or runs PR code.
@@ -14,7 +15,10 @@ on:
     types: [created]
   pull_request_target:
     types: [opened, edited, reopened, synchronize, ready_for_review]
-  # Marks stale PRs
+  # Updates PRs, and tells authors about conflicts, as soon as main moves
+  push:
+    branches: [main]
+  # Marks stale PRs, and does what a push does again in case one was missed
   schedule:
     - cron: "23 6 * * *"
   workflow_dispatch:
@@ -29,7 +33,7 @@ permissions:
 # Each comment has its own group: only one run can wait in a group, so a burst of comments
 # would otherwise cancel a waiting check of the issue or PR. So does each attempt of a CI run
 concurrency:
-  group: bellpull-${{ github.event.comment.id && format('comment-{0}', github.event.comment.id) || github.event.workflow_run.id && format('run-{0}-{1}', github.event.workflow_run.id, github.event.workflow_run.run_attempt) || github.event.issue.number || github.event.pull_request.number || 'stale' }}
+  group: bellpull-${{ github.event.comment.id && format('comment-{0}', github.event.comment.id) || github.event.workflow_run.id && format('run-{0}-{1}', github.event.workflow_run.id, github.event.workflow_run.run_attempt) || github.event.issue.number || github.event.pull_request.number || github.event_name == 'push' && 'push' || 'stale' }}
   cancel-in-progress: false
 
 jobs:
@@ -38,7 +42,7 @@ jobs:
     # A comment on a PR only matters when it can take "stale" off
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'pull_request_target' ||
+      github.event_name == 'push' || github.event_name == 'pull_request_target' ||
       (github.event_name == 'issues' && github.event.issue.author_association != 'OWNER') ||
       (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
        github.event.issue.state == 'open' && !github.event.issue.assignees[0] &&
@@ -70,6 +74,23 @@ jobs:
       pull-requests: write
     steps:
       - uses: Void1-1/bellpull@v1
+
+  # Keeps the PRs up to date that a maintainer wrote `/bellpull automate-updates` on.
+  # Its own job, as it can write to the code. No comment or PR starts it directly
+  update:
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # Starts CI after an update, which GitHub holds otherwise
+      actions: write
+      # Updates the branches. GitHub needs both
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: Void1-1/bellpull@v1
+        with:
+          job: update
 
   # Its own job, as it can sleep for hours before a restart
   restart:
