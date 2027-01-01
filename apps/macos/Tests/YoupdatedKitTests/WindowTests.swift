@@ -204,6 +204,9 @@ private var utc: Calendar {
         #expect(RelativeTime.short(date("2026-10-12T09:00:00Z"), now: now, calendar: utc) == "Oct 12")
         #expect(plain(Feed.time(date("2026-10-29T14:02:00Z"), times: .absolute, now: now, calendar: utc)) == "2:02 PM")
         #expect(plain(Feed.time(date("2026-10-28T14:02:00Z"), times: .absolute, now: now, calendar: utc)) == "Oct 28 at 2:02 PM")
+        // another year
+        #expect(RelativeTime.short(date("2025-10-28T14:02:00Z"), now: now, calendar: utc) == "Oct 28, 2025")
+        #expect(plain(Feed.time(date("2025-10-28T14:02:00Z"), times: .absolute, now: now, calendar: utc)) == "Oct 28, 2025 at 2:02 PM")
     }
 }
 

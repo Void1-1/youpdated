@@ -384,7 +384,7 @@ public enum Feed {
         case .absolute:
             return calendar.isDate(date, inSameDayAs: now)
                 ? clock(date, calendar: calendar)
-                : RelativeTime.full(date, calendar: calendar)
+                : RelativeTime.full(date, now: now, calendar: calendar)
         }
     }
 
@@ -414,8 +414,8 @@ public enum Feed {
     }
 
     /// "Oct 12", with the year when it isn't this one
-    static func day(_ date: Date, now: Date, calendar: Calendar) -> String {
-        var style = Date.FormatStyle(date: .omitted, time: .omitted).month(.abbreviated).day()
+    static func day(_ date: Date, now: Date, calendar: Calendar, time: Date.FormatStyle.TimeStyle = .omitted) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: time).month(.abbreviated).day()
         if !calendar.isDate(date, equalTo: now, toGranularity: .year) { style = style.year() }
         return format(date, calendar: calendar, style: style)
     }
@@ -445,9 +445,8 @@ public enum RelativeTime {
         return Feed.day(date, now: now, calendar: calendar)
     }
 
-    /// "Oct 28, 2:02 PM", for an expanded card and absolute times
-    public static func full(_ date: Date, calendar: Calendar = .current) -> String {
-        Feed.format(date, calendar: calendar,
-                    style: Date.FormatStyle(date: .omitted, time: .shortened).month(.abbreviated).day())
+    /// "Oct 28 at 2:02 PM", with the year when it isn't this one, for an expanded card and absolute times
+    public static func full(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        Feed.day(date, now: now, calendar: calendar, time: .shortened)
     }
 }

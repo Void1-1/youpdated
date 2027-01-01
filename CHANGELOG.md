@@ -32,6 +32,7 @@ The first stable release, along with 1.0.0 of the Mac and Windows apps. **Upgrad
 - **The Mac app's window opens in front.** Opened from the menu bar, it could end up behind other apps.
 - In the Mac app, a long config path in **Settings → About** stays on one line, with the full path on hover, and hovering over an older, dimmed update no longer shows its shadow through the card.
 - **The Windows app's window opens clear of the taskbar.** On a small screen its bottom could be behind it, along with the welcome's **Continue** and **Skip**.
+- **Dates from another year show the year in the apps.** On Mac, expanded updates and absolute times left it out, and on Windows all updates and Following did.
 - Steam posts no longer show a backslash before a bracket, like `\[ MAPS ]`.
 - `youpdated add` says which option Enter picks when it asks `Add which?`.
 
